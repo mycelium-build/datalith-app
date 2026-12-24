@@ -22,13 +22,25 @@ struct Passage {
   }
 }
 
+struct SearchRow: Identifiable {
+  let item: Entry
+  var hit: RankedHit?
+  var id: String { (hit == nil ? "name:" : "text:") + item.path }
+}
+
+@Observable final class SearchResults {
+  var rows: [SearchRow] = []
+  var status: TextKey?
+  var query = ""
+  var pendingReturn: String?
+}
+
 struct Search: View {
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
   @Environment(\.colors) var colors
   @FocusState private var focused: Bool
-  @State private var matches: [RankedHit] = []
-  @State private var status: TextKey?
+  @State private var results = SearchResults()
 
   private struct Request: Equatable {
     let generation: Int
@@ -37,24 +49,100 @@ struct Search: View {
     let index: ObjectIdentifier?
   }
 
-  private func open(_ hit: RankedHit) {
+  private var request: Request {
+    Request(
+      generation: vault.generation, query: vault.query.trimmingCharacters(in: .whitespacesAndNewlines),
+      state: vault.indexState, index: vault.catalog.map(ObjectIdentifier.init))
+  }
+
+  private func open(_ row: SearchRow) {
+    results.pendingReturn = nil
     focused = false
     dismiss()
-    vault.select(hit.item, hit: hit)
+    vault.select(row.item, hit: row.hit)
+  }
+
+  private func submit() {
+    let term = request.query
+    guard !term.isEmpty else { return }
+    if results.query == term, let first = results.rows.first {
+      open(first)
+    } else {
+      results.pendingReturn = term
+    }
+  }
+
+  private func update(_ key: Request) async {
+    let term = key.query
+    if results.pendingReturn != term { results.pendingReturn = nil }
+    if results.query != term {
+      results.rows = []
+      results.status = nil
+      results.query = term
+    }
+    guard !term.isEmpty else { return }
+    let entries = vault.entries
+    let names = await Task.detached(priority: .userInitiated) {
+      searchNames(entries: entries, query: term).map { SearchRow(item: $0) }
+    }.value
+    guard !Task.isCancelled, key == request else { return }
+    results.rows = names
+    results.status = nil
+    if results.pendingReturn == term, let first = names.first { return open(first) }
+    if term.count >= 3 {
+      switch key.state {
+      case .loading: results.status = .indexing
+      case .error: results.status = .unavailable
+      case .empty: break
+      case .ready:
+        guard let index = vault.catalog else { return }
+        do {
+          let excerpts = try await Task.detached(priority: .userInitiated) {
+            try index.search(query: term).filter { !$0.highlights.isEmpty }
+              .prefix(25).map { SearchRow(item: $0.item, hit: $0) }
+          }.value
+          guard !Task.isCancelled, key == request else { return }
+          results.rows += excerpts
+          if results.pendingReturn == term, let first = results.rows.first { return open(first) }
+        } catch {
+          guard !Task.isCancelled, key == request else { return }
+          switch error {
+          case VaultError.CacheBusy:
+            results.status = .indexing
+            vault.foreground()
+          case VaultError.Indexing: results.status = .indexing
+          default: results.status = .unavailable
+          }
+        }
+      }
+    }
+    if results.rows.isEmpty && results.status == nil { results.status = .noResults }
+    if results.status != .indexing { results.pendingReturn = nil }
   }
 
   var body: some View {
     @Bindable var vault = vault
+    let key = request
     VStack(spacing: 0) {
-      List(matches, id: \.item.path) { hit in
-        Button {
-          open(hit)
-        } label: {
-          SearchResult(hit: hit)
-        }.buttonStyle(.plain)
-      }.listStyle(.plain).scrollDismissesKeyboard(.never)
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          if results.query == key.query {
+            ForEach(results.rows.reversed()) { row in
+              Button { open(row) } label: {
+                SearchResult(item: row.item, hit: row.hit)
+                  .padding(.vertical, Tokens.space2)
+                  .frame(minHeight: Tokens.rowIos)
+                  .contentShape(Rectangle())
+              }.buttonStyle(.plain)
+                .accessibilityIdentifier(row.id)
+              Divider()
+            }
+          }
+        }.padding(.horizontal, Tokens.space4)
+      }.defaultScrollAnchor(.bottom).scrollDismissesKeyboard(.never)
+        .id(key.query)
         .overlay {
-          if let status {
+          if results.rows.isEmpty, results.query == key.query, let status = results.status {
             if status == .indexing {
               ProgressView(text(key: status))
             } else {
@@ -67,7 +155,7 @@ struct Search: View {
           Pixel("search", Tokens.iconSm).foregroundStyle(.secondary)
           TextField(text(key: .search), text: $vault.query)
             .focused($focused)
-            .submitLabel(.search).onSubmit { if let first = matches.first { open(first) } }
+            .submitLabel(.search).onSubmit(submit)
             .tint(Color(rgba: colors.accent))
         }
         .padding(.horizontal, Tokens.space3).frame(minHeight: Tokens.rowIos)
@@ -80,50 +168,16 @@ struct Search: View {
       }.padding(Tokens.space4)
     }
     .onAppear { focused = true }
-    .task(
-      id: Request(
-        generation: vault.generation, query: vault.query, state: vault.indexState,
-        index: vault.catalog.map(ObjectIdentifier.init)
-      )
-    ) {
-      matches = []
-      status = nil
-      let term = vault.query.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !term.isEmpty else { return }
-      guard term.count >= 3 else {
-        status = .keepTyping
-        return
-      }
-      switch vault.indexState {
-      case .loading: status = .indexing
-      case .error: status = .unavailable
-      case .empty: status = .noResults
-      case .ready:
-        guard let index = vault.catalog else { return }
-        do {
-          let hits = try await Task.detached { try index.search(query: term) }.value
-          guard !Task.isCancelled, index === vault.catalog, vault.indexState == .ready else {
-            return
-          }
-          matches = Array(hits.prefix(25))
-          if matches.isEmpty { status = .noResults }
-        } catch VaultError.CacheBusy {
-          guard !Task.isCancelled, index === vault.catalog else { return }
-          status = .indexing
-          vault.foreground()
-        } catch VaultError.Indexing {
-          if !Task.isCancelled { status = .indexing }
-        } catch { if !Task.isCancelled { status = .unavailable } }
-      }
-    }
+    .task(id: key) { await update(key) }
   }
 }
 
 private struct SearchResult: View {
   @Environment(\.colors) var colors
-  let hit: RankedHit
+  let item: Entry
+  let hit: RankedHit?
 
-  private var excerpt: AttributedString {
+  private func excerpt(_ hit: RankedHit) -> AttributedString {
     var value = AttributedString(hit.snippet)
     for match in hit.highlights {
       let range = NSRange(location: Int(match.start), length: Int(match.end - match.start))
@@ -137,20 +191,22 @@ private struct SearchResult: View {
 
   var body: some View {
     HStack(alignment: .top) {
-      Pixel(hit.item.icon)
+      Pixel(item.icon)
       VStack(alignment: .leading, spacing: Tokens.space1) {
         HStack(alignment: .firstTextBaseline) {
-          Text(hit.item.title).bold()
+          Text(item.title).bold()
           Spacer()
-          Text(hit.displayScore, format: .number)
-            .fixedSize()
-            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            .padding(.horizontal, Tokens.space2).background(.quaternary, in: Capsule())
+          if let hit {
+            Text(hit.displayScore, format: .number)
+              .fixedSize()
+              .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+              .padding(.horizontal, Tokens.space2).background(.quaternary, in: Capsule())
+          }
         }
-        if !hit.item.parent.isEmpty {
-          Text(hit.item.parent).font(.caption).foregroundStyle(.secondary)
+        if !item.parent.isEmpty {
+          Text(item.parent).font(.caption).foregroundStyle(.secondary)
         }
-        if !hit.snippet.isEmpty { Text(excerpt).font(.subheadline) }
+        if let hit { Text(excerpt(hit)).font(.subheadline) }
       }
     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
   }
