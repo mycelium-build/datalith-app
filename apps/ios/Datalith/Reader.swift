@@ -597,6 +597,7 @@ struct NoteImage: View {
               .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                   Button { preview = false } label: { commandLabel(.close, "close") }
+                    .tint(Color(rgba: palette(dark: true).text))
                 }
               }
           }.preferredColorScheme(.dark)
