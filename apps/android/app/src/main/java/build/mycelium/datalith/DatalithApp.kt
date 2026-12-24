@@ -92,6 +92,11 @@ fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String
                         }
                     }
                     Recovery(vault)
+                    var interrupted by remember { mutableStateOf(ShareJournal(context).pending) }
+                    if (interrupted) ShareSheet(null) {
+                        interrupted = false
+                        vault.resume()
+                    }
                     Box(Modifier.fillMaxSize()) { LinkRequests(vault, links) }
                     PreferenceNotice(vault.preferences)
                 }

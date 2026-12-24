@@ -352,14 +352,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     internal val back = mutableStateListOf<Visit>()
     internal val forward = mutableStateListOf<Visit>()
     val readOnly get() = folder?.writable != true
-    var recents by mutableStateOf(
-        JSONArray(prefs.getString("trees", "[]")).let { list ->
-            List(list.length()) { i ->
-                val row = list.getJSONArray(i)
-                Recent(row.getString(0).toUri(), row.getString(1))
-            }
-        }
-    )
+    var recents by mutableStateOf(context.recentVaults())
 
     private fun update(items: List<Recent>) {
         recents = items
