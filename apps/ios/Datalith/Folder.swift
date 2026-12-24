@@ -441,6 +441,9 @@ final class Folder: DocumentProvider {
       // Publish only complete bytes. A killed writer can leave a hidden staging file,
       // but never a partial document occupying the name required by Undo.
       let parent = shareDirectory ?? item.deletingLastPathComponent()
+      if shareDirectory != nil {
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+      }
       let reservation = try Stage(reserving: path, parent: parent)
       let staged = parent.appending(component: reservation.name).path
       if let stageRecord {

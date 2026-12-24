@@ -143,3 +143,16 @@ extension ShareNoteTests {
     XCTAssertEqual(try Data(contentsOf: file), Data([1, 2, 3]))
   }
 }
+
+extension ShareNoteTests {
+  func testFirstShareWithoutAnAttachment() throws {
+    let stage = directory.appending(component: "Temporary")
+    let session = ShareSession(folder: Folder(root: root, shareDirectory: stage))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: stage.path))
+    let body = ShareContent.body("First share")
+    let path = try body.save(in: session, folder: "Inbox", title: "Day")
+    XCTAssertTrue(try session.readText(path: path).hasSuffix("First share"))
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: stage.path).isEmpty)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Inbox").path), ["Day.md"])
+  }
+}
