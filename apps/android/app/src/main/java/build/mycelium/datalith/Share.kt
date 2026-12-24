@@ -36,7 +36,7 @@ internal fun Context.shareFolder(tree: Uri, step: (String) -> Unit = {}): Folder
 
 internal class SharedFileTooLarge : IOException()
 
-internal data class SharedContent(val preview: String, val suggestion: String, val file: File?, val plain: Boolean) {
+internal data class SharedContent(val preview: String, val suggestion: String, val file: File?, val plain: Boolean, val caption: String? = null) {
     fun release() {
         if (file?.name?.startsWith("received-") == true) file.delete()
     }
@@ -47,12 +47,14 @@ internal data class SharedContent(val preview: String, val suggestion: String, v
             val suggested = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
             val clip = intent.clipData
             require(clip == null || clip.itemCount == 1)
-            val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                ?: clip?.getItemAt(0)?.uri
+            val body = (intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clip?.getItemAt(0)?.text)?.toString()
+                ?.takeUnless { it.isBlank() }
+            require(body == null || '\u0000' !in body)
+            val stream = if (intent.hasExtra(Intent.EXTRA_STREAM)) {
+                requireNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            } else if (body == null) clip?.getItemAt(0)?.uri else null
             if (stream == null) {
-                require(!intent.hasExtra(Intent.EXTRA_STREAM))
-                val body = (intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clip?.getItemAt(0)?.text)?.toString()
-                require(!body.isNullOrBlank() && '\u0000' !in body)
+                requireNotNull(body)
                 return SharedContent(body, sharedNoteTitle(suggested, body), null, true)
             }
             require(stream.scheme == "content")
@@ -68,10 +70,14 @@ internal data class SharedContent(val preview: String, val suggestion: String, v
             }
             val name = safeSharedFilename(metadata?.first ?: (text(TextKey.SHARED_NOTE) +
                 (android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { ".$it" } ?: "")))
-            val plain = mime.startsWith("text/") || name.substringAfterLast('.').lowercase() in setOf("txt", "md", "markdown", "todotxt")
+            val extension = name.substringAfterLast('.').lowercase()
+            val document = extension in setOf("md", "markdown", "todotxt")
             val title = sharedNoteTitle(suggested, name.substringBeforeLast('.'))
+            val caption = body?.takeUnless { it.trim() in setOf(title, name, metadata?.first) }
+            require(!document || caption == null)
+            val plain = caption == null && (document || mime.startsWith("text/") || extension == "txt")
             val copy = receive(context, metadata?.second) { resolver.openInputStream(stream) ?: throw IOException() }
-            return SharedContent(name, title, copy, plain)
+            return SharedContent(name, title, copy, plain, caption)
         }
 
         internal fun receive(context: Context, size: Long?, open: () -> InputStream): File {
@@ -107,8 +113,13 @@ internal data class Share(val content: SharedContent, val tree: Uri, val folder:
 
 // Save the confirmed input before the first provider call. The source grant can
 // disappear on process death. A retry only reuses this share's exact, verified bytes.
-internal class ShareJournal(private val context: Context) {
-    private val dir = File(context.noBackupFilesDir, "incoming")
+internal class ShareJournal(private val context: Context, id: String? = null) {
+    private val root = File(context.noBackupFilesDir, "incoming")
+    private val dir = if (id != null) File(root, id) else {
+        val records = listOf(root) + root.listFiles().orEmpty().filter { it.isDirectory }
+        records.map { File(it, "pending") }.filter { it.isFile }.minByOrNull { it.lastModified() }?.parentFile
+            ?: File(root, java.util.UUID.randomUUID().toString())
+    }
     private val record = File(dir, "pending")
     private val stream = File(dir, "stream")
     private val attempts = File(dir, "paths")
@@ -127,7 +138,7 @@ internal class ShareJournal(private val context: Context) {
     fun read(): Share {
         val json = JSONObject(record.readText())
         val content = SharedContent(json.getString("preview"), json.getString("title"),
-            if (json.getBoolean("file")) stream else null, json.getBoolean("plain"))
+            if (json.getBoolean("file")) stream else null, json.getBoolean("plain"), json.optString("caption").takeIf { it.isNotEmpty() })
         return Share(content, json.getString("tree").toUri(), json.getString("folder"), json.getString("title"))
     }
 
@@ -135,6 +146,7 @@ internal class ShareJournal(private val context: Context) {
         check(!record.exists() || record.delete())
         stream.delete()
         attempts.delete()
+        if (dir != root) dir.delete()
     }
 
     fun save(share: Share, step: (String) -> Unit = {}) = synchronized(ShareJournal::class.java) {
@@ -154,11 +166,13 @@ internal class ShareJournal(private val context: Context) {
             }
             val json = JSONObject().put("preview", content.preview).put("plain", content.plain)
                 .put("file", content.file != null).put("tree", tree.toString()).put("folder", folder).put("title", title)
+            content.caption?.let { json.put("caption", it) }
             replace(record, json.toString().toByteArray())
             content.release()
         } else {
             val previous = read()
             require(previous.tree == tree && previous.folder == folder && previous.title == title &&
+                previous.content.caption == content.caption &&
                 previous.content.preview == content.preview && previous.content.plain == content.plain &&
                 previous.content.file?.inputStream()?.use(::digest) == content.file?.inputStream()?.use(::digest))
         }
@@ -215,7 +229,10 @@ internal class ShareJournal(private val context: Context) {
         }
         MobileVault(provider, false).use { session ->
             when {
-                attachment != null -> session.saveSharedNote(folder, title, sharedAttachmentMarkdown(attachment.substringAfterLast('/')))
+                attachment != null -> {
+                    val link = sharedAttachmentMarkdown(attachment.substringAfterLast('/'))
+                    session.saveSharedNote(folder, title, listOfNotNull(content.caption, link).joinToString("\n\n"))
+                }
                 content.file != null -> session.saveSharedFile(folder, title, content.preview, stream.readBytes(), true)
                 else -> session.saveSharedNote(folder, title, content.preview)
             }

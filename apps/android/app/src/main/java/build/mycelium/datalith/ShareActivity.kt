@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
@@ -42,7 +43,8 @@ class ShareActivity : ComponentActivity() {
 @Composable
 internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
     val context = LocalContext.current
-    val journal = remember { ShareJournal(context) }
+    val id = if (intent != null) rememberSaveable(intent) { java.util.UUID.randomUUID().toString() } else null
+    val journal = remember(id) { ShareJournal(context, id) }
     val scope = rememberCoroutineScope()
     val vaults = remember { context.recentVaults() }
     var content by remember { mutableStateOf<SharedContent?>(null) }
@@ -119,17 +121,18 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
             }
         }
     }
-    val canDismiss = rememberUpdatedState(!saving && !pending)
+    val canDismiss = rememberUpdatedState(!saving)
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         confirmValueChange = { it != SheetValue.Hidden || canDismiss.value })
-    ModalBottomSheet(onDismissRequest = { if (!saving) cancel() }, sheetState = sheet, containerColor = rgba(colors().surface)) {
+    ModalBottomSheet(onDismissRequest = { if (!saving) close() }, sheetState = sheet, containerColor = rgba(colors().surface)) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(Tokens.space4),
             verticalArrangement = Arrangement.spacedBy(Tokens.space2)) {
             Text(text(TextKey.NEW_NOTE), style = LocalFonts.current.body(21, bold = true))
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), readOnly = saving || pending || content == null,
                 label = { Text(text(TextKey.NOTE_TITLE)) }, singleLine = true, shape = RectangleShape)
             content?.let {
+                it.caption?.let { caption -> Text(caption, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.space2)) {
                     Pixel("link")
                     Text(it.preview, color = rgba(colors().textMuted), maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -173,7 +176,8 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
             (error?.let(::text) ?: if (pending) text(TextKey.SAVE_FAILED) else issue?.takeIf { title.isNotEmpty() })?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (pending) TextButton(close, enabled = !saving) { Text(text(TextKey.LATER)) }
                 TextButton(cancel, enabled = !saving, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) }
                 TextButton(::save, enabled = !loading && !saving && issue == null && content != null &&
                     chosen != null && folder in folders) { Text(text(TextKey.SAVE)) }
