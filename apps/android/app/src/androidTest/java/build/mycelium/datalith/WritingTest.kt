@@ -101,7 +101,14 @@ class WritingTest {
         val path = "$name-new.md"
         val release = java.util.concurrent.CountDownLatch(1)
         val started = java.util.concurrent.CountDownLatch(1)
+        val saving = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        val disconnected = java.util.concurrent.atomic.AtomicBoolean()
         val vault = Vault(context, scope) { step ->
+            if (step == "prepared") {
+                saving.countDown()
+                finish.await(15, java.util.concurrent.TimeUnit.SECONDS)
+            }
             if (step == "renamed") {
                 started.countDown()
                 release.await()
@@ -117,7 +124,7 @@ class WritingTest {
             compose.setContent {
                 InterceptPlatformTextInput({ request, _ ->
                     connections.add(request.createInputConnection(EditorInfo()))
-                    awaitCancellation()
+                    try { awaitCancellation() } finally { disconnected.set(true) }
                 }) {
                     CompositionLocalProvider(LocalFonts provides fonts) {
                         MaterialExpressiveTheme { Workspace(vault) {} }
@@ -134,7 +141,19 @@ class WritingTest {
             assertTrue(started.await(15, java.util.concurrent.TimeUnit.SECONDS))
             compose.onNode(hasSetTextAction()).assertIsFocused()
             assertEquals("first", DraftFile(context, tree).read()?.value)
+            compose.runOnIdle { vault.pause(); vault.resume() }
             release.countDown()
+            assertTrue(saving.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertTrue("expected a pending resume", vault.busy)
+                assertTrue(vault.rereading)
+                assertNull(vault.draft?.renamingTo)
+                assertFalse("Resume disconnected the keyboard while the body save held the writer", disconnected.get())
+                assertTrue(input.commitText(" while saving", 1))
+                assertEquals("first while saving", DraftFile(context, tree).read()?.value)
+            }
+            finish.countDown()
             compose.waitUntil(15_000) { !vault.busy && vault.current?.path == path }
             compose.runOnIdle {
                 assertEquals(1, connections.size)
@@ -143,8 +162,9 @@ class WritingTest {
             compose.runOnIdle { vault.finishEditing() }
             compose.waitUntil(15_000) { !vault.busy && !vault.editing }
             folder.list()
-            assertEquals("first second", String(folder.read(path)))
+            assertEquals("first while saving second", String(folder.read(path)))
         } finally {
+            finish.countDown()
             release.countDown()
             compose.waitUntil(15_000) { !vault.busy }
             compose.runOnUiThread {

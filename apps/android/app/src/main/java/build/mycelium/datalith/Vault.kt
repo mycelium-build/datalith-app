@@ -260,6 +260,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         prefs.edit { putStringSet("folders:$identity", expanded.toSet()) }
     }
     private var resumePending = false
+    var rereading by mutableStateOf(false)
+        private set
 
     fun resume() {
         foreground = true
@@ -268,7 +270,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (busy || lostAccess != null || removing != null) return
         if (name.isNotEmpty()) perform(leave = false) {
             val item = current
-            if (item != null && core != null) writing.withLock { reread(item) }
+            if (item != null && core != null) {
+                rereading = true
+                try {
+                    writing.withLock { reread(item) }
+                } finally {
+                    rereading = false
+                }
+            }
             refreshIndex()
         }
         else when (val last = prefs.getString("last", null)) {

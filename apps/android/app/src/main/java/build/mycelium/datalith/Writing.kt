@@ -301,7 +301,7 @@ internal fun WritingPage(
                 if (top > 0) Spacer(Modifier.height(with(density) { top.toDp() }))
                 BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus)
                     .then(if (naming) Modifier.named(TextKey.TITLE) else Modifier),
-                    inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && vault.draft?.renamingTo == null),
+                    inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && !vault.rereading && vault.draft?.renamingTo == null),
                     outputTransformation = transform,
                     onTextLayout = { layout = it() }, textStyle = style)
                 Spacer(Modifier.fillMaxWidth().height(space).pointerInput(editor) {
