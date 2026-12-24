@@ -23,7 +23,52 @@ extension UITextInput {
   }
 }
 
-private final class EditingView: UITextView {
+private final class EditingView: UITextView, UIGestureRecognizerDelegate {
+  private var keyboardHeight: CGFloat = 0
+  private weak var panelTap: UITapGestureRecognizer?
+
+  func trackKeyboard() {
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(frameChanged), name: UIResponder.keyboardDidChangeFrameNotification,
+      object: nil)
+    let tap = UITapGestureRecognizer(target: self, action: #selector(showKeyboard))
+    tap.cancelsTouchesInView = false
+    tap.isEnabled = false
+    panelTap = tap
+    tap.delegate = self
+    addGestureRecognizer(tap)
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool { true }
+
+  @objc private func frameChanged(_ notification: Notification) {
+    guard isFirstResponder, inputView == nil,
+      let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+      let accessory = inputAccessoryView, frame.height > 0 else { return }
+    keyboardHeight = frame.height - accessory.bounds.height
+  }
+
+  @objc func showKeyboard() {
+    guard inputView != nil else { return }
+    panelTap?.isEnabled = false
+    inputView = nil
+    reloadInputViews()
+    (delegate as? SourceEditor.Coordinator)?.update(self)
+  }
+
+  func showPanel(_ coordinator: SourceEditor.Coordinator) {
+    let height = keyboardHeight > Tokens.rowIos ? keyboardHeight : Tokens.rowIos * CGFloat(PanelKey.rows.count)
+    panelTap?.isEnabled = true
+    inputView = FormatPanel(height: height) { [weak self, weak coordinator] key in
+      if let self { coordinator?.performPanel(key, in: self) }
+    }
+    coordinator.stylePanel(self)
+    reloadInputViews()
+  }
+
   private var divided = false
   private var lastHeight: CGFloat = 0
   var pendingFocus = false
@@ -87,6 +132,7 @@ struct SourceEditor: UIViewRepresentable {
 
   func makeTextView(coordinator: Coordinator) -> UITextView {
     let view = EditingView(usingTextLayoutManager: true)
+    if note { view.trackKeyboard() }
     document.editor = view
     view.smartQuotesType = .no
     view.smartDashesType = .no
@@ -137,6 +183,8 @@ struct SourceEditor: UIViewRepresentable {
     coordinator.path = path
     coordinator.catalog = catalog
     coordinator.toolbar.tintColor = ink
+    coordinator.colors = colors
+    coordinator.stylePanel(view)
     if let title = vault?.newTitle {
       view.font = Heading.fittedFont(
         fonts, serif: fonts.serifTitle, scale: view.traitCollection.displayScale, bodyPoints: bodyPoints,
@@ -165,6 +213,12 @@ struct SourceEditor: UIViewRepresentable {
   @MainActor final class Coordinator: NSObject, UITextViewDelegate {
     weak var vault: Vault?
     let toolbar = UIToolbar()
+    var colors = palette(dark: false)
+
+    func stylePanel(_ view: UITextView) {
+      (view.inputView as? FormatPanel)?.configure(
+        colors: colors, face: fonts?.interface ?? .plex, points: max(points, UIFont.labelFontSize))
+    }
 
     func showBody(_ view: UITextView) {
       guard view.returnKeyType == .next else { return }
@@ -460,19 +514,27 @@ struct SourceEditor: UIViewRepresentable {
       contextTask = Task { [weak self, weak view, catalog, path, note] in
         let result = await Task.detached {
           let styles = activeStyles(source: source, start: start, end: end)
-          let inList = styles.list
+          let active = note ? activeNoteActions(source: source, start: start, end: end) : []
+          let inList = styles.list || active.contains(.task) || active.contains(.number) || active.contains(.bullet)
           let indentation = inList ? listIndentation(source: source, start: start, end: end) : nil
           let links =
             note && start == end
             ? catalog?.linkSuggestions(current: path, source: source, cursor: start) : nil
-          return (styles, indentation, links ?? [])
+          return (styles, indentation, links ?? [], active, inList)
         }.value
         guard !Task.isCancelled, let self, let view, document.editor === view,
           range == view.selectedRange, source.utf8.elementsEqual(view.text.utf8)
         else { return }
-        let (styles, indentation, links) = result
-        configure(view, inList: styles.list)
-        for (command, button) in buttons {
+        let (styles, indentation, links, active, inList) = result
+        configure(view, inList: inList)
+        let panel = view.inputView as? FormatPanel
+        @MainActor func highlight(_ button: UIButton, selected: Bool) {
+          button.isSelected = selected
+          button.tintColor = selected ? accent : toolbar.tintColor
+          button.setTitleColor(button.tintColor, for: .normal)
+          button.alpha = button.isEnabled ? 1 : Tokens.opacityDisabled
+        }
+        @MainActor func reflect(_ command: TextKey, on button: UIButton) {
           switch command {
           case .undo: button.isEnabled = view.undoManager?.canUndo == true
           case .redo: button.isEnabled = view.undoManager?.canRedo == true
@@ -481,15 +543,25 @@ struct SourceEditor: UIViewRepresentable {
           case .bold: button.isSelected = styles.bold
           case .italic: button.isSelected = styles.italic
           case .heading: button.isSelected = styles.heading
-          case .addTask: button.isSelected = styles.task
+          case .addTask: button.isSelected = styles.task || active.contains(.task)
+          case .format:
+            button.isSelected = panel != nil
+            button.accessibilityLabel = text(key: panel == nil ? .format : .showKeyboard)
+            button.setTitle(panel == nil ? "Aa" : nil, for: .normal)
+            button.setImage(panel == nil ? nil : Pixel("shortcuts").artworkImage, for: .normal)
           case .link: button.isSelected = styles.link
           default: break
           }
-          button.tintColor = button.isSelected ? accent : toolbar.tintColor
-          button.layer.borderWidth = button.isSelected ? Tokens.focusWidth : 0
-          button.layer.borderColor = accent.cgColor
-          button.backgroundColor =
-            button.isSelected ? accent.withAlphaComponent(Tokens.opacityDisabled) : .clear
+          highlight(button, selected: button.isSelected)
+        }
+        for (command, button) in buttons { reflect(command, on: button) }
+        if let panel {
+          for (key, button) in panel.keys {
+            switch key {
+            case .command(let command): reflect(command, on: button)
+            case .style(let action): highlight(button, selected: active.contains(action))
+            }
+          }
         }
         let shown = view.isFirstResponder && view.markedTextRange == nil ? links : []
         if document.suggestions != shown { document.suggestions = shown }
@@ -526,11 +598,11 @@ struct SourceEditor: UIViewRepresentable {
       buttons = [:]
       let row = KeyRow()
       row.distribution = .fillEqually
-      for command in commands {
+      for command in commands + (note ? [.format] : []) {
         let button = UIButton(
-          type: .system,
+          type: .custom,
           primaryAction: UIAction { [weak self, weak view] _ in
-            if let view, view.isEditable, view.markedTextRange == nil {
+            if let view, view.isEditable {
               self?.perform(command, in: view)
             }
           })
@@ -538,12 +610,8 @@ struct SourceEditor: UIViewRepresentable {
         switch command {
         case .colon, .dash:
           button.setTitle(command == .colon ? ":" : "-", for: .normal)
-        case .bold, .italic, .heading:
-          button.setTitle(command == .bold ? "B" : command == .italic ? "I" : "H", for: .normal)
-          button.titleLabel?.font =
-            command == .italic
-            ? .italicSystemFont(ofSize: UIFont.labelFontSize)
-            : .boldSystemFont(ofSize: UIFont.labelFontSize)
+        case .bold, .italic, .heading, .format:
+          PanelKey.command(command).label(button, face: fonts?.interface ?? .plex, size: UIFont.labelFontSize)
         case .indent, .outdent:
           button.setImage(FormatKey.indent(out: command == .outdent), for: .normal)
         case .redo:
@@ -552,13 +620,22 @@ struct SourceEditor: UIViewRepresentable {
         default: button.setImage(Pixel(Self.icon(command)).artworkImage, for: .normal)
         }
         buttons[command] = button
-        row.addArrangedSubview(button)
+        if command != .format { row.addArrangedSubview(button) }
         button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
       }
       let item = UIBarButtonItem(customView: row)
       item.hidesSharedBackground = true
       item.isPaddingRemoved = true
-      toolbar.items = [.flexibleSpace(), item, .flexibleSpace()]
+      var items: [UIBarButtonItem] = [.flexibleSpace(), item]
+      if let button = buttons[.format] {
+        button.widthAnchor.constraint(equalToConstant: Tokens.rowIos).isActive = true
+        button.heightAnchor.constraint(equalToConstant: Tokens.rowIos).isActive = true
+        let format = UIBarButtonItem(customView: button)
+        format.hidesSharedBackground = true
+        format.isPaddingRemoved = true
+        items.append(format)
+      }
+      toolbar.items = items + [.flexibleSpace()]
     }
 
     static func icon(_ key: TextKey) -> String {
@@ -570,7 +647,58 @@ struct SourceEditor: UIViewRepresentable {
       }
     }
 
+    func performPanel(_ key: PanelKey, in view: UITextView) {
+      guard view.isEditable, view.markedTextRange == nil else { return }
+      switch key {
+      case .command(let command): perform(command, in: view)
+      case .style(let action):
+        let range = view.selectedRange
+        guard Range(range, in: view.text) != nil,
+          let change = applyNoteAction(
+            source: view.text, start: UInt32(range.location), end: UInt32(NSMaxRange(range)),
+            action: action)
+        else { return }
+        apply(change, in: view)
+      }
+    }
+
+    private func moveCaret(_ key: TextKey, in view: UITextView) {
+      guard let selection = view.selectedTextRange else { return }
+      let forward = key == .nextWord || key == .lineEnd
+      let origin = forward ? selection.end : selection.start
+      let target: UITextPosition?
+      if key == .lineStart || key == .lineEnd {
+        var start = 0
+        var end = 0
+        (view.text as NSString).getLineStart(
+          &start, end: nil, contentsEnd: &end,
+          for: NSRange(location: view.offset(from: view.beginningOfDocument, to: origin), length: 0))
+        target = view.position(from: view.beginningOfDocument, offset: forward ? end : start)
+      } else {
+        let direction = UITextDirection(rawValue: (forward ? UITextStorageDirection.forward : .backward).rawValue)
+        var position = origin
+        while !view.tokenizer.isPosition(position, withinTextUnit: .word, inDirection: direction) {
+          guard let next = view.tokenizer.position(
+            from: position, toBoundary: .character, inDirection: direction),
+            view.compare(position, to: next) != .orderedSame else { break }
+          position = next
+        }
+        target = view.tokenizer.position(from: position, toBoundary: .word, inDirection: direction) ?? position
+      }
+      if let target {
+        view.selectedTextRange = view.textRange(from: target, to: target)
+        (view as? EditingView)?.revealCaret()
+      }
+    }
+
     func perform(_ key: TextKey, in view: UITextView) {
+      guard view.isEditable else { return }
+      if view.markedTextRange != nil {
+        // A live composition belongs to the IME. Dismiss only an unaccepted prediction.
+        guard view.showsPrediction(in: view.text, over: document.value) else { return }
+        view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+        view.unmarkText()
+      }
       let range = view.selectedRange
       guard range.location != NSNotFound else { return }
       let start = UInt32(range.location)
@@ -580,9 +708,15 @@ struct SourceEditor: UIViewRepresentable {
       case .undo: view.undoManager?.undo()
       case .redo: view.undoManager?.redo()
       case .bold, .italic, .link:
-        change = formatSelection(
+        guard Range(range, in: view.text) != nil else { return }
+        change = applyNoteAction(
           source: view.text, start: start, end: end,
-          style: key == .bold ? .bold : key == .italic ? .italic : .wikiLink)
+          action: key == .bold ? .bold : key == .italic ? .italic : .wikiLink)
+      case .format:
+        guard let editor = view as? EditingView else { return }
+        if editor.inputView == nil { editor.showPanel(self) } else { editor.showKeyboard() }
+      case .lineStart, .lineEnd, .previousWord, .nextWord:
+        moveCaret(key, in: view)
       case .heading, .addTask:
         change = applyNoteAction(
           source: view.text, start: start, end: end,

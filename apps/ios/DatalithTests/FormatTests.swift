@@ -47,3 +47,69 @@ import XCTest
     }
   }
 }
+
+extension FormatTests {
+  func testFormattingSelectionAndUndo() async throws {
+    let source = "a\ne\u{301}\n🍋\nb"
+    let selection = NSRange(location: 2, length: 5)
+    let cases: [(PanelKey, String)] = [
+      (.style(.h1), "# e\u{301}\n# 🍋"),
+      (.style(.h2), "## e\u{301}\n## 🍋"),
+      (.style(.h3), "### e\u{301}\n### 🍋"),
+      (.style(.h4), "#### e\u{301}\n#### 🍋"),
+      (.style(.h5), "##### e\u{301}\n##### 🍋"),
+      (.command(.bold), "**e\u{301}**\n**🍋**"),
+      (.command(.italic), "*e\u{301}*\n*🍋*"),
+      (.command(.link), "[[e\u{301}]]\n[[🍋]]"),
+      (.style(.strike), "~~e\u{301}~~\n~~🍋~~"),
+      (.style(.inlineCode), "`e\u{301}`\n`🍋`"),
+      (.style(.codeBlock), "```\ne\u{301}\n🍋\n```"),
+      (.style(.quote), "> e\u{301}\n> 🍋"),
+      (.style(.bullet), "- e\u{301}\n- 🍋"),
+      (.style(.number), "1. e\u{301}\n2. 🍋"),
+      (.command(.addTask), "- [ ] e\u{301}\n- [ ] 🍋"),
+    ]
+    try await exercise(source, selection) { coordinator, view in
+      for (key, expected) in cases {
+        view.selectedRange = selection
+        coordinator.performPanel(key, in: view)
+        XCTAssertEqual(Array(view.text.utf8), Array("a\n\(expected)\nb".utf8), key.name)
+        XCTAssertGreaterThanOrEqual(view.selectedRange.length, selection.length)
+        coordinator.perform(.undo, in: view)
+        XCTAssertEqual(Array(view.text.utf8), Array(source.utf8), key.name)
+      }
+    }
+  }
+
+  func testParagraphsAndUndo() async throws {
+    let cases: [(PanelKey, String, String)] = [
+      (.style(.plain), "a\n## é\n## 🍋", "a\né\n🍋"),
+      (.style(.moveUp), "a\né\n🍋", "é\n🍋\na"),
+      (.style(.moveDown), "a\né\n🍋\nz", "a\nz\né\n🍋"),
+      (.command(.indent), "- a\n- é\n- 🍋", "- a\n  - é\n  - 🍋"),
+      (.command(.outdent), "- a\n  - é\n  - 🍋", "- a\n- é\n- 🍋"),
+    ]
+    for (key, source, expected) in cases {
+      let start = (source as NSString).range(of: "é").location
+      let end = NSMaxRange((source as NSString).range(of: "🍋"))
+      try await exercise(source, NSRange(location: start, length: end - start)) { coordinator, view in
+        coordinator.performPanel(key, in: view)
+        XCTAssertEqual(view.text, expected, key.name)
+        XCTAssertEqual((view.text as NSString).substring(with: view.selectedRange).first, "é")
+        coordinator.perform(.undo, in: view)
+        XCTAssertEqual(view.text, source, key.name)
+      }
+    }
+  }
+
+  func testCaretKeys() async throws {
+    let source = "🍋\nété déjà\nfin"
+    try await exercise(source, NSRange(location: 3, length: 0)) { coordinator, view in
+      for (key, position) in [(TextKey.nextWord, 6), (.lineEnd, 11), (.previousWord, 7), (.lineStart, 3)] {
+        coordinator.perform(key, in: view)
+        XCTAssertEqual(view.selectedRange, NSRange(location: position, length: 0))
+        XCTAssertEqual(view.text, source)
+      }
+    }
+  }
+}
