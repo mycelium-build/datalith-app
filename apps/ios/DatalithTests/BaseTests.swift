@@ -287,6 +287,10 @@ extension BaseTests {
     XCTAssertNil(BaseTable([columns[0]], table: true).pinned)
     XCTAssertEqual(BaseTable.nameWidth(viewport: 320, unit: 88), 128)
     XCTAssertEqual(BaseTable.nameWidth(viewport: 960, unit: 44), 176)
+    let widths = table.widths([5, 600, 205], viewport: 400, unit: 44)
+    XCTAssertEqual(widths, [88, 160, 221])
+    XCTAssertEqual(table.widths([900, 45, 205], viewport: 400, unit: 44), [312, 88, 221])
+    XCTAssertEqual(table.widths([900, 45, 205], viewport: 960, unit: 44), [480, 88, 221])
   }
 }
 

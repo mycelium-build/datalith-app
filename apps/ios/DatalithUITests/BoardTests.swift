@@ -5,9 +5,7 @@ final class BoardTests: XCTestCase {
   private let app = XCUIApplication()
   private let original = "---\nstatus: Backlog\n---\nPlan the trip.\n"
 
-  private func openBoard(_ property: String = "status", columns: [String] = ["Backlog", "Done"])
-    throws -> URL
-  {
+  private func temporaryVault() throws -> URL {
     continueAfterFailure = false
     let id = UUID().uuidString
     let root = URL.temporaryDirectory.appending(path: id, directoryHint: .isDirectory)
@@ -16,6 +14,27 @@ final class BoardTests: XCTestCase {
       app.terminate()
       try FileManager.default.removeItem(at: root)
     }
+    return root
+  }
+
+  private func launch(_ root: URL) throws {
+    let id = root.lastPathComponent
+    let recent = [
+      "id": id, "name": id, "location": root.path,
+      "bookmark": try root.bookmarkData().base64EncodedString(),
+    ]
+    let data = try JSONEncoder().encode([recent]).map { String(format: "%02x", $0) }.joined()
+    app.launchArguments = [
+      "-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, "Projects.base", "-showFiles",
+      "NO",
+    ]
+    app.launch()
+  }
+
+  private func openBoard(_ property: String = "status", columns: [String] = ["Backlog", "Done"])
+    throws -> URL
+  {
+    let root = try temporaryVault()
     let board = """
       filters: 'file.ext == "md"'
       views:
@@ -40,18 +59,68 @@ final class BoardTests: XCTestCase {
         try Data(note.utf8).write(to: folder.appending(path: title + ".md"))
       }
     }
-    let recent = [
-      "id": id, "name": id, "location": root.path,
-      "bookmark": try root.bookmarkData().base64EncodedString(),
-    ]
-    let data = try JSONEncoder().encode([recent]).map { String(format: "%02x", $0) }.joined()
-    app.launchArguments = [
-      "-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, "Projects.base", "-showFiles",
-      "NO",
-    ]
-    app.launch()
+    try launch(root)
     XCTAssertTrue(atlas.waitForExistence(timeout: 20))
     return root.appending(path: "Backlog/Atlas.md")
+  }
+
+  func testTableKeepsHeadingsAndNamesWhileScrollingTwoThousandRows() throws {
+    let root = try temporaryVault()
+    let source = """
+      filters: 'file.ext == "md"'
+      formulas: {twice: 'rating * 2'}
+      properties:
+        file.name: {displayName: Book}
+        formula.twice: {displayName: Points}
+      views:
+        - type: table
+          name: Library
+          order: [file.name, formula.twice, author, publisher, collection, rating, file.size, file.ext]
+      """
+    try Data(source.utf8).write(to: root.appending(path: "Projects.base"))
+    let note = """
+      ---
+      rating: 7
+      author: Ursula K. Le Guin
+      publisher: University of California Press
+      collection: Contemporary fiction and essays
+      ---
+      """
+    for i in 0..<2000 {
+      try Data(note.utf8).write(to: root.appending(path: String(format: "Volume %04d.md", i)))
+    }
+    try launch(root)
+    let heading = app.staticTexts["Book"].firstMatch
+    XCTAssertTrue(heading.waitForExistence(timeout: 40))
+    let origin = heading.frame.origin
+    let points = app.staticTexts["14"].firstMatch
+    XCTAssertTrue(points.isHittable)
+    points.tap()
+    XCTAssertFalse(app.alerts.firstMatch.exists)
+    let table = app.scrollViews.containing(.staticText, identifier: "Book").firstMatch
+    let books = table.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Volume '"))
+    let first = books.firstMatch.label
+    table.swipeUp()
+    XCTAssertEqual(heading.frame.minY, origin.y, accuracy: 1)
+    let book = try XCTUnwrap(books.allElementsBoundByIndex.first {
+      $0.frame.midY > heading.frame.maxY && $0.isHittable
+    })
+    XCTAssertNotEqual(book.label, first)
+    let name = book.label
+    let x = book.frame.minX
+    table.swipeLeft()
+    XCTAssertTrue(app.staticTexts["rating"].firstMatch.isHittable)
+    XCTAssertEqual(heading.frame.minX, origin.x, accuracy: 1)
+    let pinned = table.buttons[name].firstMatch
+    XCTAssertEqual(pinned.frame.minX, x, accuracy: 1)
+    XCTAssertTrue(pinned.isHittable)
+    table.swipeRight()
+    XCTAssertTrue(app.staticTexts["Points"].firstMatch.isHittable)
+    if app.frame.width < 600 {
+      let start = pinned.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: table.frame.width * 0.7, dy: 0)))
+      XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 5))
+    }
   }
 
   private var atlas: XCUIElement { app.buttons["Atlas"].firstMatch }

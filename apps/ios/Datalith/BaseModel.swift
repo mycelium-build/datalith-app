@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 import Observation
 
 extension MobileCatalog {
@@ -25,6 +25,7 @@ final class BasePages {
   let request: BaseRequest
   let info: BaseInfo
   let groups: [BaseGroup]
+  private(set) var measuredWidths: [CGFloat] = []
   private let pageSize: UInt32 = 64
   private var pages: [UInt32: [BaseRecord]] = [:]
   private var order: [UInt32] = []
@@ -37,6 +38,9 @@ final class BasePages {
       items += request.groups(offset: offset, count: 128)
     }
     groups = items
+    if request.views().dropFirst(Int(info.selected)).first?.kind == .table {
+      measuredWidths = BaseTable.measure(self)
+    }
   }
 
   func row(_ index: UInt32) -> BaseRecord? {
@@ -249,6 +253,51 @@ struct BaseTable {
       pinned = nil
     }
     order = indices
+  }
+
+  // Measure once, while loading pages off the main thread. The viewport can change
+  // without reading the records again.
+  static func measure(_ pages: BasePages) -> [CGFloat] {
+    let traits = UITraitCollection(preferredContentSizeCategory: .large)
+    let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+    let title = UIFont.boldSystemFont(ofSize: body.pointSize)
+    let caption = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
+    func width(_ text: String, _ font: UIFont) -> CGFloat {
+      text.split(whereSeparator: \.isNewline).map {
+        (String($0) as NSString).size(withAttributes: [.font: font]).width
+      }.max() ?? 0
+    }
+
+    let columns = pages.info.columns
+    var widths = columns.map { width($0.label, caption) }
+    for index in 0..<pages.info.count {
+      guard !Task.isCancelled, let row = pages.row(index) else { break }
+      for i in columns.indices where widths[i] < Tokens.measure * 2 / 3 {
+        let cell = row.cells[i]
+        let font = columns[i].source == "file.name" ? title : body
+        if cell.links.isEmpty {
+          widths[i] = max(widths[i], width(cell.text, font))
+        } else {
+          let edit = cell.editable ? Tokens.rowIos : 0
+          for link in cell.links { widths[i] = max(widths[i], width(link.label, font) + edit) }
+        }
+      }
+    }
+    return widths
+  }
+
+  func widths(_ measured: [CGFloat], viewport: CGFloat, unit: CGFloat) -> [CGFloat] {
+    let padding = Tokens.space2 * 2
+    let scale = unit / Tokens.rowIos
+    var result = measured.map {
+      min(Tokens.measure * 2 / 3, max(unit * 2, ceil($0 * scale) + padding))
+    }
+    if let pinned {
+      result[pinned] = min(result[pinned], Self.nameWidth(viewport: viewport, unit: unit))
+    }
+    let room = viewport - (pinned.map { result[$0] } ?? 0)
+    for i in result.indices where i != pinned { result[i] = min(room, result[i]) }
+    return result
   }
 
   static func nameWidth(viewport: CGFloat, unit: CGFloat) -> CGFloat {

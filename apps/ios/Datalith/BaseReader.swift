@@ -16,7 +16,6 @@ struct BaseReader: View {
   @Environment(\.colors) var colors
   @Environment(\.openURL) private var openURL
   @ScaledMetric private var unit = Tokens.rowIos
-  @ScaledMetric private var propertyWidth = Tokens.measure / 6
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var media = NSCache<NSString, UIImage>()
@@ -151,7 +150,8 @@ struct BaseReader: View {
         request = cell.request
         views = cell.request.views()
         selected = views[Int(info.selected)].name
-        pages = BasePages(cell.request, info: info)
+        let current = cell.request
+        pages = await Task.detached { BasePages(current, info: info) }.value
       }
       return
     }
@@ -193,63 +193,64 @@ struct BaseReader: View {
   private func rows(_ pages: BasePages, table: Bool) -> some View {
     GeometryReader { geo in
       let columns = BaseTable(pages.info.columns, table: table)
-      let width = BaseTable.nameWidth(viewport: geo.size.width, unit: unit)
-      scrollingRows(pages, table: table, columns: columns, nameWidth: width, viewport: geo.size.width)
-        .preference(
-          key: FixedColumnFrame.self,
-          value: columns.pinned == nil ? .null : geo.frame(in: .global).divided(
-            atDistance: width, from: .minXEdge).slice)
+      let widths = columns.widths(pages.measuredWidths, viewport: geo.size.width, unit: unit)
+      scrollingRows(pages, table: table, columns: columns, widths: widths, viewport: geo.size.width)
     }
   }
 
-  private func scrollingRows(_ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat, viewport: CGFloat)
-    -> some View
-  {
+  private func scrollingRows(
+    _ pages: BasePages, table: Bool, columns: BaseTable, widths: [CGFloat], viewport: CGFloat
+  ) -> some View {
     let info = pages.info
-    let offset = table ? scrollX : 0
-    let room = viewport - (columns.pinned == nil ? 0 : nameWidth)
-    let columnWidth = min(propertyWidth, room)
+    let room = viewport - (columns.pinned.map { widths[$0] } ?? 0)
     let editRange: ClosedRange<CGFloat>? = vault.cell.flatMap { draft in
       guard table, draft.request === pages.request,
         let index = columns.order.firstIndex(of: Int(draft.column))
       else { return nil }
-      let start = CGFloat(index - (columns.pinned == nil ? 0 : 1)) * columnWidth
-      return (start - (room - columnWidth))...start
+      let start = columns.order.prefix(index).filter { $0 != columns.pinned }
+        .reduce(CGFloat.zero) { $0 + widths[$1] }
+      return (start - (room - widths[Int(draft.column)]))...start
     }
     func revealField() {
       guard let editRange, !editRange.contains(scrollX) else { return }
       tablePosition.scrollTo(x: max(0, min(max(scrollX, editRange.lowerBound), editRange.upperBound)))
     }
     return ScrollView(table ? [.horizontal, .vertical] : .vertical) {
-      LazyVStack(alignment: .leading, spacing: 0) {
-        if table {
-          HStack(spacing: 0) {
-            ForEach(columns.order, id: \.self) { i in
-              let fixed = columns.pinned == i
-              Text(info.columns[i].label).font(.caption).foregroundStyle(.secondary)
-                .padding(Tokens.space2)
-                .lineLimit(fixed ? 2 : nil)
-                .frame(width: fixed ? nameWidth : columnWidth, alignment: .leading)
-                .frame(maxHeight: .infinity, alignment: .leading)
-                .background(Color(rgba: colors.surface))
-                .overlay(alignment: .trailing) { columnRule }
-                .offset(x: fixed ? scrollX : 0)
-                .zIndex(fixed ? 1 : 0)
+      LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+        Section {
+          if pages.groups.isEmpty {
+            records(pages, table: table, columns: columns, widths: widths, start: 0, count: info.count)
+          } else {
+            ForEach(pages.groups.indices, id: \.self) { i in
+              let group = pages.groups[i]
+              groupTitle(group).frame(width: viewport).pinLeading(table)
+              records(pages, table: table, columns: columns, widths: widths,
+                      start: group.offset, count: group.count)
+              summary(group.summaries).frame(width: viewport, alignment: .leading).pinLeading(table)
             }
           }
-          Divider()
-        }
-        if pages.groups.isEmpty {
-          records(pages, table: table, columns: columns, nameWidth: nameWidth, columnWidth: columnWidth, start: 0, count: info.count)
-        } else {
-          ForEach(pages.groups.indices, id: \.self) { i in
-            let group = pages.groups[i]
-            groupTitle(group).frame(width: viewport).offset(x: offset)
-            records(pages, table: table, columns: columns, nameWidth: nameWidth, columnWidth: columnWidth, start: group.offset, count: group.count)
-            summary(group.summaries).frame(width: viewport, alignment: .leading).offset(x: offset)
+          summary(info.summaries).frame(width: viewport, alignment: .leading).pinLeading(table)
+        } header: {
+          if table {
+            HStack(spacing: 0) {
+              ForEach(columns.order, id: \.self) { i in
+                let fixed = columns.pinned == i
+                Text(info.columns[i].label).font(.caption).foregroundStyle(.secondary)
+                  .padding(Tokens.space2)
+                  .lineLimit(fixed ? 2 : nil)
+                  .frame(width: widths[i], alignment: .leading)
+                  .frame(maxHeight: .infinity, alignment: .leading)
+                  .background(Color(rgba: colors.surface))
+                  .overlay(alignment: .trailing) { columnRule }
+                  .offset(x: fixed ? scrollX : 0)
+                  .zIndex(fixed ? 1 : 0)
+              }
+            }
+            .frame(minWidth: viewport, alignment: .leading)
+            .background(Color(rgba: colors.surface))
+            .overlay(alignment: .bottom) { Divider() }
           }
         }
-        summary(info.summaries).frame(width: viewport, alignment: .leading).offset(x: offset)
       }
     }.scrollEdgeEffectStyle(.hard, for: .vertical)
       .scrollPosition($tablePosition)
@@ -273,7 +274,7 @@ struct BaseReader: View {
   }
 
   private func records(
-    _ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat, columnWidth: CGFloat, start: UInt32, count: UInt32
+    _ pages: BasePages, table: Bool, columns: BaseTable, widths: [CGFloat], start: UInt32, count: UInt32
   ) -> some View {
     let info = pages.info
     let stack =
@@ -317,13 +318,12 @@ struct BaseReader: View {
                 .padding(.leading, stack && i > 0 ? Tokens.space4 : 0)
                 .padding(.horizontal, table ? Tokens.space2 : 0)
                 .lineLimit(fixed ? 2 : nil)
-                .frame(width: table ? (fixed ? nameWidth : columnWidth) : nil, alignment: .leading)
+                .frame(width: table ? widths[i] : nil, alignment: .leading)
                 .frame(maxWidth: table ? nil : .infinity, minHeight: height, alignment: .leading)
                 .frame(maxHeight: table ? .infinity : nil, alignment: .leading)
                 .background { if fixed { Color(rgba: colors.surface) } }
                 .overlay(alignment: .trailing) { if table { columnRule } }
-                .offset(x: fixed ? scrollX : 0)
-                .zIndex(fixed ? 1 : 0)
+                .pinLeading(fixed)
               }
             }
           }.padding(.horizontal, table ? 0 : Tokens.space3)
@@ -341,6 +341,8 @@ struct BaseReader: View {
       draft.row == row.index, draft.column == UInt32(column)
     {
       CellField(draft: draft)
+    } else if cell.links.isEmpty && !cell.editable {
+      value(cell, title: title)
     } else if cell.links.isEmpty {
       Button {
         vault.beginCell(pages.request, record: row, column: column)
@@ -642,6 +644,18 @@ struct BaseReader: View {
     case .missing: vault.error = text(key: .linkMissing)
     case .loading: vault.error = text(key: .stillLoading)
     case .failed: vault.error = text(key: .unavailable)
+    }
+  }
+}
+
+private extension View {
+  @ViewBuilder func pinLeading(_ pinned: Bool) -> some View {
+    if pinned {
+      visualEffect { content, geometry in
+        content.offset(x: -geometry.frame(in: .scrollView).minX)
+      }.zIndex(1)
+    } else {
+      self
     }
   }
 }
