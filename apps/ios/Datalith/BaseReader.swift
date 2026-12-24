@@ -39,12 +39,12 @@ struct BaseReader: View {
       if vault.cell == nil {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: Tokens.space2) {
-            Heading(AttributedString(file.title), singleLine: true)
+            FileTitle(file: file, singleLine: true)
             Spacer(minLength: 0)
             viewSelector
           }
           VStack(alignment: .trailing, spacing: Tokens.space2) {
-            Heading(AttributedString(file.title))
+            FileTitle(file: file)
             viewSelector
           }
         }
@@ -429,9 +429,11 @@ struct BaseReader: View {
 
   private func board(_ pages: BasePages, layout: BaseCardLayout, input: NoteRequest) -> some View {
     GeometryReader { proxy in
-      let single = sizeClass != .regular || proxy.size.width < unit * 7
-      let width =
-        single ? proxy.size.width : min(proxy.size.width, max(unit * 3, CGFloat(layout.width)))
+      let available = proxy.size.width
+      let preferred = max(unit * 4, CGFloat(layout.width))
+      let fitting = max(1, min(pages.groups.count, Int((available / preferred).rounded())))
+      let width = sizeClass == .compact && pages.groups.count > 1
+        ? available * 0.8 : available / CGFloat(fitting)
       ScrollView(.horizontal) {
         LazyHStack(alignment: .top, spacing: 0) {
           ForEach(pages.groups.indices, id: \.self) { i in
@@ -441,16 +443,6 @@ struct BaseReader: View {
             let accent = Color(rgba: colors.accent)
             VStack(alignment: .leading, spacing: Tokens.space2) {
               groupTitle(group)
-              let reason = pages.createReason(target)
-              Button {
-                vault.changeBoard(pages, column: target)
-              } label: {
-                commandLabel(.new, "plus").frame(minHeight: Tokens.rowIos)
-              }
-              .accessibilityValue(group.label)
-              .layoutPriority(1)
-              .disabled(reason != nil)
-              if let reason { Text(reason).foregroundStyle(.secondary).font(.caption) }
               if active {
                 Rectangle().fill(accent.opacity(0.12)).frame(height: Tokens.space6)
               }
@@ -462,8 +454,18 @@ struct BaseReader: View {
                   summary(group.summaries)
                 }
               }
+              let reason = pages.createReason(target)
+              Button {
+                vault.changeBoard(pages, column: target)
+              } label: {
+                commandLabel(.new, "plus").frame(minHeight: Tokens.rowIos)
+              }
+              .accessibilityValue(group.label)
+              .layoutPriority(1)
+              .disabled(reason != nil)
+              if let reason { Text(reason).foregroundStyle(.secondary).font(.caption) }
             }
-            .padding(.horizontal, Tokens.space2).frame(width: width)
+            .padding(.horizontal, Tokens.space2).frame(width: width, height: proxy.size.height)
             .overlay {
               if active { Rectangle().strokeBorder(accent, lineWidth: Tokens.focusWidth) }
             }
@@ -487,7 +489,7 @@ struct BaseReader: View {
           }
         }.scrollTargetLayout()
       }
-      .scrollTargetBehavior(.viewAligned(limitBehavior: single ? .alwaysByOne : .never))
+      .scrollTargetBehavior(.viewAligned(limitBehavior: .never, anchor: .leading))
       .accessibilityIdentifier("kanban")
       .scrollPosition($boardPosition)
       .onAppear {
@@ -522,7 +524,13 @@ struct BaseReader: View {
               .accessibilityHint(reason)
           } else {
             card
-              .draggable(BoardCard(board: pages.id, row: row.index, column: column))
+              .draggable(BoardCard(board: pages.id, row: row.index, column: column)) {
+                Text(cardName(pages, row: row))
+                  .font(.title.bold()).lineLimit(2)
+                  .padding(Tokens.space3)
+                  .frame(width: unit * 5, alignment: .leading)
+                  .background(Color(rgba: colors.surface))
+              }
               .dragConfiguration(.init(
                 operationsWithinApp: .init(allowMove: true),
                 operationsOutsideApp: .init(allowCopy: false)))
@@ -561,12 +569,17 @@ struct BaseReader: View {
     }
   }
 
+  private func cardName(_ pages: BasePages, row: BaseRecord) -> String {
+    let title = pages.info.columns.firstIndex { $0.source == "file.name" }
+    return title.map { row.cells[$0].text } ?? (row.path as NSString).lastPathComponent
+  }
+
   private func cardView(
     _ pages: BasePages, row: BaseRecord, layout: BaseCardLayout, input: NoteRequest, column: Int?
   ) -> some View {
     let columns = pages.info.columns
     let title = columns.firstIndex { $0.source == "file.name" }
-    let name = title.map { row.cells[$0].text } ?? (row.path as NSString).lastPathComponent
+    let name = cardName(pages, row: row)
     return VStack(alignment: .leading, spacing: 0) {
       if let destination = row.image {
         NoteImage(

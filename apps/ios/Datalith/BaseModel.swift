@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-extension Array where Element == BaseViewName {
-  var graphOnly: Bool { !isEmpty && allSatisfy { $0.kind == .graph } }
-}
-
 extension MobileCatalog {
   @MainActor
   func readableBase(

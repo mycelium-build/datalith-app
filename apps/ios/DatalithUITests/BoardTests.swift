@@ -63,6 +63,12 @@ final class BoardTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: file), Data(value.utf8))
   }
 
+  // The horizontal scroll view extends underneath the Duo's side toolbar.
+  private var boardEdge: XCUICoordinate {
+    app.buttons["Board"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+      .withOffset(CGVector(dx: 8, dy: 192))
+  }
+
   func testFolderDropAndUndo() throws {
     let source = try openBoard("file.folder")
     let target = source.deletingLastPathComponent().deletingLastPathComponent().appending(
@@ -73,8 +79,7 @@ final class BoardTests: XCTestCase {
     let destination =
       visible
       ? review.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      : atlas.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-        .withOffset(CGVector(dx: 0, dy: 56))
+      : boardEdge.withOffset(CGVector(dx: -28, dy: 0))
     atlas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       .press(
         forDuration: 0.6, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 2.5)
@@ -89,7 +94,7 @@ final class BoardTests: XCTestCase {
     let file = try openBoard()
     let start = atlas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     for destination in [
-      app.buttons["Dinner"].firstMatch, app.staticTexts["Projects.base"].firstMatch,
+      app.buttons["Dinner"].firstMatch, app.buttons["fileTitle"].firstMatch,
     ] {
       start.press(
         forDuration: 0.6,
@@ -125,10 +130,21 @@ final class BoardTests: XCTestCase {
     let board = app.scrollViews["kanban"].firstMatch
     let review = app.buttons["Review 1"].firstMatch
     let compact = !review.exists || !board.frame.contains(review.frame) || !review.isHittable
+    let add = board.buttons["New"].firstMatch
+    XCTAssertTrue(add.isHittable)
+    XCTAssertGreaterThan(add.frame.minY, board.frame.midY)
+    let footer = add.frame.minY
+    if compact {
+      let viewport = app.buttons["Board"].firstMatch.frame.maxX + 16 - board.frame.minX
+      XCTAssertEqual(board.scrollViews.firstMatch.frame.width + 16, viewport * 0.8, accuracy: 2)
+      XCTAssertLessThan(review.frame.minX, board.frame.minX + viewport)
+    }
     let end = app.buttons["Zoo"].firstMatch
     if !end.exists || !end.isHittable {
       board.scrollViews.firstMatch.swipeUp()
       XCTAssertTrue(end.isHittable)
+      XCTAssertTrue(add.isHittable)
+      XCTAssertEqual(add.frame.minY, footer, accuracy: 1)
       board.scrollViews.firstMatch.swipeDown()
       XCTAssertTrue(atlas.isHittable)
     }
@@ -148,10 +164,8 @@ final class BoardTests: XCTestCase {
   func testDragScrollsColumn() throws {
     let source = try openBoard()
     let board = app.scrollViews["kanban"].firstMatch
-    let sideToolbar = app.buttons["Board"].firstMatch.frame.maxX < board.frame.maxX - 40
     let start = atlas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    let height = board.frame.maxY - atlas.frame.midY - (sideToolbar ? 42 : 94)
-    let bottom = start.withOffset(CGVector(dx: 0, dy: height))
+    let bottom = board.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
     start.press(forDuration: 0.6, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 2.5)
     XCTAssertTrue(app.buttons["Zoo"].firstMatch.isHittable)
     XCTAssertEqual(try Data(contentsOf: source), Data(original.utf8))
@@ -159,12 +173,7 @@ final class BoardTests: XCTestCase {
 
   func testEdgeDropAndUndo() throws {
     let file = try openBoard(columns: ["Backlog", "Check", "Cook", "Copy", "Design", "Done"])
-    let board = app.scrollViews["kanban"].firstMatch
-    let destination =
-      atlas.frame.width > board.frame.width / 2
-      ? atlas.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-      : app.buttons["Board"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
-        .withOffset(CGVector(dx: 8, dy: 192))
+    let destination = boardEdge
     atlas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       .press(
         forDuration: 0.65, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 18)
