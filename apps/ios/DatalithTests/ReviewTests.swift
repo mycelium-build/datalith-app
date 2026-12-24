@@ -1113,3 +1113,23 @@ extension ReviewTests {
     XCTAssertEqual(try Data(contentsOf: list), Data("Map".utf8))
   }
 }
+
+extension ReviewTests {
+  @MainActor func testConflictRemainsPendingDuringLinkConfirmation() async throws {
+    let vault = try await openNote(Folder(root: root))
+    vault.linkRequest = .init(identity: identity, name: "Walks", path: "Other.md")
+    let window = try showDocument(vault)
+    defer { window.isHidden = true }
+    try Data("Outside".utf8).write(to: file)
+    vault.autosave?.edit("Mine")
+    _ = await vault.autosave?.flush()
+    XCTAssertTrue(vault.conflict)
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertNil(window.rootViewController?.presentedViewController)
+    vault.linkRequest = nil
+    let alert = try await waitForAlert(window)
+    XCTAssertEqual(alert.title, text(key: .conflict))
+    XCTAssertEqual(vault.autosave?.value, "Mine")
+    XCTAssertEqual(try Data(contentsOf: file), Data("Outside".utf8))
+  }
+}

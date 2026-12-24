@@ -303,7 +303,7 @@ struct Document: View {
       text(key: vault.autosave?.failure == .Conflict ? .conflict : .saveFailed),
       isPresented: Binding(
         get: {
-          vault.conflict && !searchSheet && !vault.taskEditing && !vault.lostAccess
+          vault.conflict && vault.linkRequest == nil && !searchSheet && !vault.taskEditing && !vault.lostAccess
             && vault.relocationPaths.isEmpty && vault.conflictCopies.isEmpty
             && (vault.error == nil || vault.autosave?.isNewNote == true)
         },
