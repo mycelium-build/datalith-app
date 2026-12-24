@@ -45,16 +45,6 @@ internal class DraftFile(context: Context, tree: Uri, creation: Boolean = false)
     private val local = File(context.noBackupFilesDir, file.name + ".local")
     val restored get() = !local.exists()
 
-    // Only the provider that created this exact name can authorize a resumed write.
-    fun created(path: String) = local.exists() && local.readText() == path
-
-    fun recordCreation(path: String) {
-        local.outputStream().use {
-            it.write(path.toByteArray())
-            it.fd.sync()
-        }
-    }
-
     companion object {
         private val legacy = Regex("[0-9a-f]{64}[.]draft([.]new|[.].+[.]json)?")
 

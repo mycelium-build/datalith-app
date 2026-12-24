@@ -222,6 +222,36 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun creationInterruptedBeforeProviderReturnsKeepsTheName() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val journal = DraftFile(context, tree, creation = true)
+        val vault = onMain { Vault(context, scope) }
+        try {
+            for (existing in listOf("", "red apple", "outside")) {
+                journal.write(Draft(path, "", "red apple", Input.NOTE))
+                folder.create(path, false, existing.toByteArray())
+                onMain { vault.open(tree) }
+                await("reopened") { !vault.busy && (vault.conflict || !vault.creating || vault.error != null) }
+                assertEquals(existing == "outside", vault.conflict)
+                assertEquals(path, vault.current?.path)
+                assertEquals("red apple", vault.draft?.value)
+                assertEquals(if (vault.conflict) existing else "red apple", String(folder.read(path)))
+                assertEquals(vault.conflict, journal.read() != null)
+                onMain { vault.close() }
+                journal.clear()
+                folder.delete(path, folder.read(path))
+            }
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            if (journal.read()?.path == path) journal.clear()
+            folder.list().filter { it.path == path }.forEach { folder.delete(path, folder.read(path)) }
+        }
+    }
+
     @Test fun killedWhileCreating() {
         val args = InstrumentationRegistry.getArguments()
         val path = args.getString("draftPath") ?: return

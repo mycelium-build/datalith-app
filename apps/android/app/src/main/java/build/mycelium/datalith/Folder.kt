@@ -227,16 +227,13 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         if (!DocumentsContract.deleteDocument(resolver, uri)) throw VaultException.Unavailable()
     }
 
-    internal var onNoteCreated: ((String) -> Unit)? = null
-
-    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray, newPath: String? = null): Uri {
+    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray): Uri {
         val mime = if (folder) Document.MIME_TYPE_DIR else "application/octet-stream"
         val uri = DocumentsContract.createDocument(resolver, directory, mime, name)
             ?: throw VaultException.Unavailable()
         try {
             if (nameOf(uri) != name) throw VaultException.Conflict()
             if (!folder) {
-                if (newPath != null) onNoteCreated?.invoke(newPath)
                 checkpoint("created")
                 resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
                 if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
@@ -414,7 +411,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         val directory = parent(path)
         val name = path.substringAfterLast('/')
         if (folder || data.isEmpty()) {
-            children[path] = stage(directory, name, folder, data, path)
+            children[path] = stage(directory, name, folder, data)
             return@mutating
         }
         val op = journal.begin(path, null, data)

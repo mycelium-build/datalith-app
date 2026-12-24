@@ -1088,8 +1088,6 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     private fun publishNote(reopening: Boolean = false, fallback: String? = null) {
         val session = requireNotNull(core)
-        val provider = requireNotNull(folder)
-        val journal = requireNotNull(creationFile)
         val initial = requireNotNull(pendingNote)
         val path = initial.path
         creationJob = scope.launch {
@@ -1099,19 +1097,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                 val existing = reopening && entries.any { it.path == path }
                 val saved = withContext(Dispatchers.IO) {
                     if (existing) {
-                        if (!journal.created(path)) throw VaultException.Conflict()
                         created = true
                         session.readText(path).also {
                             if (it != initial.expected && it != initial.saving && it != initial.value) throw VaultException.Conflict()
                         }
                     } else {
                         providerStep("before-create")
-                        provider.onNoteCreated = { if (it == path) journal.recordCreation(path) }
-                        try {
-                            check(session.createItem(entry.parent, TextKey.NEW_NOTE, path.substringAfterLast('/')) == path)
-                        } finally {
-                            provider.onNoteCreated = null
-                        }
+                        check(session.createItem(entry.parent, TextKey.NEW_NOTE, path.substringAfterLast('/')) == path)
                         created = true
                         providerStep("note-created")
                         ""
