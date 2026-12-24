@@ -137,7 +137,7 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
                 .background(if (selected) rgba(colors().selection) else Color.Transparent)
                 .then(if (selected) Modifier.border(Tokens.focusWidth, tint) else Modifier),
                 enabled = usable) {
-                if (key == TextKey.INDENT || key == TextKey.OUTDENT) IndentIcon(key == TextKey.OUTDENT, tint)
+                if (key == TextKey.INDENT || key == TextKey.OUTDENT) FormatIcon(key, tint)
                 else if (icon != null) Box(if (key == TextKey.REDO) Modifier.scale(-1f, 1f) else Modifier) {
                     Pixel(icon, tint = tint)
                 } else {

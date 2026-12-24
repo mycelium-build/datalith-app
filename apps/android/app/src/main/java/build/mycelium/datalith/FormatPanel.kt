@@ -50,19 +50,29 @@ private val groups = listOf(
     listOf(Key(TextKey.PLAIN_TEXT, "T", NoteAction.PLAIN)) +
         listOf(NoteAction.H1, NoteAction.H2, NoteAction.H3, NoteAction.H4, NoteAction.H5).map { Key(TextKey.HEADING, it.name, it) },
     listOf(Key(TextKey.BOLD, "B", NoteAction.BOLD), Key(TextKey.ITALIC, "I", NoteAction.ITALIC),
-        Key(TextKey.STRIKETHROUGH, "S", NoteAction.STRIKE), Key(TextKey.INLINE_CODE, "<>", NoteAction.INLINE_CODE),
-        Key(TextKey.QUOTE, "“", NoteAction.QUOTE), Key(TextKey.CODE_BLOCK, "{ }", NoteAction.CODE_BLOCK)),
-    listOf(Key(TextKey.BULLET_LIST, "• ≡", NoteAction.BULLET), Key(TextKey.NUMBER_LIST, "1.", NoteAction.NUMBER),
+        Key(TextKey.STRIKETHROUGH, "S", NoteAction.STRIKE), Key(TextKey.INLINE_CODE, "", NoteAction.INLINE_CODE),
+        Key(TextKey.QUOTE, "", NoteAction.QUOTE), Key(TextKey.CODE_BLOCK, "", NoteAction.CODE_BLOCK)),
+    listOf(Key(TextKey.BULLET_LIST, "", NoteAction.BULLET), Key(TextKey.NUMBER_LIST, "1.", NoteAction.NUMBER),
         Key(TextKey.TASK_LIST, "todo", NoteAction.TASK), Key(TextKey.INDENT, ""), Key(TextKey.OUTDENT, "")),
     listOf(Key(TextKey.MOVE_LINE_UP, "arrow-up", NoteAction.MOVE_UP), Key(TextKey.MOVE_LINE_DOWN, "arrow-down", NoteAction.MOVE_DOWN),
-        Key(TextKey.LINE_START, "⇤"), Key(TextKey.PREVIOUS_WORD, "arrow-left"), Key(TextKey.NEXT_WORD, "arrow-right"), Key(TextKey.LINE_END, "⇥")),
+        Key(TextKey.LINE_START, ""), Key(TextKey.PREVIOUS_WORD, "arrow-left"), Key(TextKey.NEXT_WORD, "arrow-right"), Key(TextKey.LINE_END, "")),
 )
 
 @Composable
-internal fun IndentIcon(out: Boolean, tint: Color) {
+internal fun FormatIcon(key: TextKey, tint: Color) {
+    val rows = when (key) {
+        TextKey.INDENT -> listOf(127, 71, 96, 119, 96, 71, 127)
+        TextKey.OUTDENT -> listOf(127, 23, 48, 119, 48, 23, 127)
+        TextKey.LINE_START -> listOf(64, 72, 80, 127, 80, 72, 64)
+        TextKey.LINE_END -> listOf(1, 9, 5, 127, 5, 9, 1)
+        TextKey.BULLET_LIST -> listOf(0, 95, 0, 95, 0, 95, 0)
+        TextKey.QUOTE -> listOf(0, 119, 119, 17, 34, 68, 0)
+        TextKey.INLINE_CODE -> listOf(0, 20, 34, 65, 34, 20, 0)
+        TextKey.CODE_BLOCK -> listOf(127, 0, 34, 65, 34, 0, 127)
+        else -> error("Unknown format icon $key")
+    }
     Canvas(Modifier.size(Tokens.iconMd)) {
         val unit = size.width / 7
-        val rows = if (out) listOf(127, 23, 48, 119, 48, 23, 127) else listOf(127, 71, 96, 119, 96, 71, 127)
         rows.forEachIndexed { y, bits ->
             for (x in 0..6) if (bits and (64 shr x) != 0) drawRect(tint, Offset(x * unit, y * unit), Size(unit, unit))
         }
@@ -99,7 +109,8 @@ internal fun FormatPanel(
                                 .clickable(enabled = possible, role = Role.Button) { perform(label, key.action) },
                                 contentAlignment = Alignment.Center) {
                                 when (label) {
-                                    TextKey.INDENT, TextKey.OUTDENT -> IndentIcon(label == TextKey.OUTDENT, tint)
+                                    TextKey.INDENT, TextKey.OUTDENT, TextKey.LINE_START, TextKey.LINE_END,
+                                    TextKey.BULLET_LIST, TextKey.QUOTE, TextKey.INLINE_CODE, TextKey.CODE_BLOCK -> FormatIcon(label, tint)
                                     TextKey.TASK_LIST, TextKey.MOVE_LINE_UP, TextKey.MOVE_LINE_DOWN,
                                     TextKey.PREVIOUS_WORD, TextKey.NEXT_WORD -> Pixel(key.glyph, tint = tint)
                                     else -> Text(key.glyph, color = tint, style = style,
