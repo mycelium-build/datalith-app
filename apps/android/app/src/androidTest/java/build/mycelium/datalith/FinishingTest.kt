@@ -151,6 +151,242 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun previewImageDoesNotReplaceTheSharedUrl() = run(mapOf("Preview.png" to "preview")) {
+        val link = "https://example.org/hike"
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+        send.clipData = android.content.ClipData.newRawUri("preview", folder.uri("$root/Preview.png"))
+        val content = SharedContent.read(context, send)
+        try {
+            assertEquals(link, content.preview)
+            assertNull(content.file)
+            ShareJournal(context).save(Share(content, tree, root, "Trip"))
+            assertEquals(2, folder.list().count { it.path.startsWith("$root/") })
+            assertTrue(String(folder.read("$root/Trip.md")).endsWith(link))
+        } finally { content.release() }
+    }
+
+    @Test fun realAttachmentKeepsCaptionAcrossInterruption() = run(mapOf("Bridge.png" to "image")) {
+        val caption = "A wooden bridge by the lake"
+        val send = Intent(Intent.ACTION_SEND).setType("image/png")
+            .putExtra(Intent.EXTRA_TEXT, caption).putExtra(Intent.EXTRA_STREAM, folder.uri("$root/Bridge.png"))
+        val content = SharedContent.read(context, send)
+        val journal = ShareJournal(context)
+        try {
+            assertThrows(IOException::class.java) {
+                journal.save(Share(content, tree, root, "Walk")) { if (it == "share-attached") throw IOException() }
+            }
+            journal.save(journal.read())
+            val files = folder.list().filter { it.path.startsWith("$root/") }
+            assertEquals(3, files.size)
+            val note = String(folder.read("$root/Walk.md"))
+            assertEquals(1, note.split(caption).size - 1)
+            assertTrue(note.contains(sharedAttachmentMarkdown("Bridge 1.png")))
+            assertEquals("image", String(folder.read("$root/Bridge 1.png")))
+        } finally {
+            content.release()
+            if (journal.pending && journal.read().folder == root) journal.clear()
+        }
+    }
+
+    @Test fun repeatedAttachmentLabelsDoNotBecomeCaptions() = run(mapOf("River.png" to "image")) {
+        for (extra in listOf("River.png", "Day trip")) {
+            val send = Intent(Intent.ACTION_SEND).setType("image/png")
+                .putExtra(Intent.EXTRA_SUBJECT, "Day trip").putExtra(Intent.EXTRA_TEXT, extra)
+                .putExtra(Intent.EXTRA_STREAM, folder.uri("$root/River.png"))
+            val content = SharedContent.read(context, send)
+            try {
+                assertNull(content.caption)
+                assertEquals("Day trip", content.suggestion)
+                assertEquals("River.png", content.preview)
+            } finally { content.release() }
+        }
+    }
+
+    @Test fun documentAndCaptionAreRefusedInsteadOfLosingEither() = run {
+        for (name in listOf("Trip.md", "Path.markdown", "Gear.todotxt")) {
+            folder.create("$root/$name", false, "original".toByteArray())
+            val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Keep this too")
+                .putExtra(Intent.EXTRA_STREAM, folder.uri("$root/$name"))
+            assertThrows(IllegalArgumentException::class.java) { SharedContent.read(context, send).release() }
+            assertEquals("original", String(folder.read("$root/$name")))
+        }
+    }
+
+    private fun failedShare(test: (ShareJournal) -> Unit) = run {
+        val journal = ShareJournal(context)
+        val lost = "$root/Removed"
+        assertFalse(journal.pending)
+        folder.create(lost, true, byteArrayOf())
+        try {
+            val share = Share(SharedContent("Old content", "Old", null, true), tree, lost, "Old")
+            assertThrows(IOException::class.java) {
+                journal.save(share) { if (it == "share-confirmed") throw IOException("offline") }
+            }
+            folder.delete(lost, null)
+            test(journal)
+        } finally {
+            if (journal.pending && journal.read().folder == lost) journal.clear()
+        }
+    }
+
+    @Test fun failedShareCanBePostponedWithoutDiscarding() = failedShare { journal ->
+        val fonts = Fonts(context)
+        var closed by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                MaterialExpressiveTheme { if (!closed) ShareSheet(null) { closed = true } }
+            }
+        }
+        await { compose.onAllNodesWithText("Old content").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Later").performClick()
+        await { closed }
+        assertEquals("Old content", journal.read().content.preview)
+        main { closed = false }
+        await { compose.onAllNodesWithText("Old content").fetchSemanticsNodes().isNotEmpty() }
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        await { closed }
+        assertEquals("Old content", journal.read().content.preview)
+    }
+
+    @Test fun newShareOpensAndSavesWhileAnotherIsPending() = failedShare { journal ->
+        val fonts = Fonts(context)
+        val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "New content").putExtra(Intent.EXTRA_SUBJECT, "Mountain")
+        var closed by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                MaterialExpressiveTheme { if (!closed) ShareSheet(send) { closed = true } }
+            }
+        }
+        await { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().any {
+            it.config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text.isNotEmpty()
+        } }
+        compose.onNodeWithText("New content").assertExists()
+        compose.onNodeWithText("Old content").assertDoesNotExist()
+        val title = "Other-" + UUID.randomUUID()
+        compose.onNode(hasSetTextAction()).performTextReplacement(title)
+        val save = hasText(text(TextKey.SAVE)) and hasClickAction() and isEnabled()
+        await { compose.onAllNodes(save).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(save).performClick()
+        await { closed }
+        val path = folder.list().single { it.path.substringAfterLast('/') == "$title.md" }.path
+        val bytes = folder.read(path)
+        assertTrue(String(bytes).endsWith("New content"))
+        folder.delete(path, bytes)
+        assertEquals("Old content", journal.read().content.preview)
+    }
+
+    @Test fun resumedCreationPublishesOnDoneAfterCrossVaultLink() = run(mapOf("Other.md" to "Other")) {
+        val request = LinkRequest(vault.recents.first(), "$root/Other.md")
+        val pending = Draft("$root/New.md", "", "Work", Input.NOTE)
+        DraftFile(context, tree, true).write(pending)
+        main { vault.documentation() }
+        await { !vault.busy && vault.readOnly }
+        main { vault.openLink(request) }
+        await { !vault.busy && vault.editingCreation }
+        assertFalse(folder.list().any { it.path == pending.path })
+        main { vault.error = null; vault.changeInput("Work continued"); vault.finishEditing() }
+        await { !vault.busy && !vault.creating }
+        folder.list()
+        assertEquals("Work continued", String(folder.read(pending.path)))
+        assertFalse(DraftFile.pending(context, tree))
+        main { vault.create(TextKey.NEW_NOTE, "Another", root) }
+        await { vault.naming }
+    }
+
+    @Test fun occupiedDefaultTitleNeverRedirectsBodyTyping() {
+        var once = true
+        val name = text(TextKey.NEW_NOTE)
+        run(step = {
+            if (it == "before-create" && once) {
+                once = false
+                folder.create("$root/$name.md", false, "outside".toByteArray())
+            }
+        }) {
+            main { vault.create(TextKey.NEW_NOTE, name, root) }
+            await { !vault.busy && vault.naming }
+            val editor = vault.editor
+            main { vault.enterTitle(); vault.changeInput("red") }
+            await { !vault.creating || vault.naming || vault.error != null }
+            assertFalse(vault.naming)
+            assertSame(editor, vault.editor)
+            assertNotNull(editor?.titleWarning?.value)
+            main { vault.changeInput("red apple"); vault.finishEditing() }
+            await { !vault.busy && !vault.creating }
+            folder.list()
+            assertEquals("outside", String(folder.read("$root/$name.md")))
+            assertEquals("red apple", String(folder.read("$root/$name 2.md")))
+        }
+    }
+
+    @Test fun renameWaitsForPublicationAndLeavesOneNote() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        run(step = {
+            if (it == "before-create") {
+                started.countDown()
+                check(release.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }) {
+            try {
+                main { vault.create(TextKey.NEW_NOTE, "Old", root) }
+                await { !vault.busy && vault.naming }
+                main { vault.enterTitle(); vault.changeInput("Exact body"); vault.finishEditing() }
+                assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                await { !vault.busy && !vault.editing }
+                main { vault.relocate(requireNotNull(vault.current), "Renamed") }
+                compose.waitForIdle()
+            } finally { release.countDown() }
+            await { !vault.busy && !vault.creating }
+            assertNull(vault.error)
+            assertEquals(listOf("$root/Renamed.md"), folder.list().map { it.path }.filter { it.startsWith("$root/") })
+            assertEquals("Exact body", String(folder.read("$root/Renamed.md")))
+        }
+    }
+
+    @Test fun bothDraftsAreOfferedBeforeRemoval() = run {
+        val recent = vault.recents.first()
+        val normal = Draft("$root/First.md", "", "First text", Input.NOTE)
+        val creation = Draft("$root/Second.md", "", "Second text", Input.NOTE)
+        DraftFile(context, tree).write(normal)
+        DraftFile(context, tree, true).write(creation)
+        main { vault.remove(recent) }
+        await { !vault.busy && vault.removing == recent }
+        val fonts = Fonts(context)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Recovery(vault) } }
+        }
+        await { compose.onAllNodesWithText(normal.path).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(creation.path).assertExists()
+        compose.onAllNodesWithText(text(TextKey.EXPORT_DRAFT)).assertCountEquals(2)
+        assertEquals(normal, DraftFile(context, tree).read())
+        assertEquals(creation, DraftFile(context, tree, true).read())
+    }
+
+    @Test fun damagedCreationIsKeptForExportAndVaultOpens() = run {
+        main { vault.home() }
+        await { !vault.busy && vault.activeTree == null }
+        val rootDir = java.io.File(context.filesDir, "mobile-recovery")
+        val broken = java.io.File(rootDir, "drafts/" + digest(tree.toString().toByteArray()) + ".creating")
+        val bytes = "{broken-$root".toByteArray()
+        val conflicts = java.io.File(rootDir, "conflicts")
+        check(broken.createNewFile())
+        broken.writeBytes(bytes)
+        try {
+            main { vault.open(tree) }
+            await { !vault.busy }
+            assertEquals(tree, vault.activeTree)
+            assertEquals(text(TextKey.DAMAGED_DRAFT), vault.error)
+            await { vault.recoveryCopies.any { it.originalPath.startsWith(broken.name + ".") } }
+            val copy = vault.recoveryCopies.single { it.originalPath.startsWith(broken.name + ".") }
+            assertArrayEquals(bytes, java.io.File(copy.backupPath).readBytes())
+            assertFalse(broken.exists())
+        } finally {
+            (listOf(broken) + conflicts.listFiles().orEmpty().filter { it.name.startsWith(broken.name + ".") }).forEach {
+                if (it.exists() && it.readBytes().contentEquals(bytes)) it.delete()
+            }
+        }
+    }
+
     @Test fun unchangedTaskReloadsWhileRealEditsStayProtected() = run(mapOf("List.todotxt" to "Call tel:0612")) {
         select("List.todotxt")
         main { vault.beginTask(0u) }

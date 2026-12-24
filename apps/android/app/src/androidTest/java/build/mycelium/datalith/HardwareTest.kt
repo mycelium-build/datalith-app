@@ -73,6 +73,36 @@ class HardwareTest(private val tree: Uri) {
         }
     }
 
+    @Test fun missingShareFolderAfterRestartStillAllowsEditing() {
+        compose.waitUntil(20_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        val journal = ShareJournal(context)
+        val lost = "$title-folder"
+        assertFalse(journal.pending)
+        folder.create(lost, true, byteArrayOf())
+        try {
+            val request = Share(SharedContent("A map for the trip", "Map", null, true), tree, lost, "Map")
+            assertThrows(java.io.IOException::class.java) {
+                journal.save(request) { if (it == "share-confirmed") throw java.io.IOException() }
+            }
+            folder.delete(lost, null)
+            compose.activityRule.scenario.recreate()
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithText(text(TextKey.UNAVAILABLE)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasText(text(TextKey.SAVE)) and hasClickAction()).assertIsNotEnabled()
+            compose.onNodeWithText(text(TextKey.LATER)).performClick()
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription(text(TextKey.EDIT)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription(text(TextKey.EDIT)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(request, ShareJournal(context).read())
+        } finally {
+            if (journal.pending && journal.read().folder == lost) journal.clear()
+            if (folder.list().any { it.path == lost }) folder.delete(lost, null)
+        }
+    }
+
     @Test fun hardwarePhraseAndNewIntent() {
         compose.waitUntil(20_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(text(TextKey.SEARCH) in help())
