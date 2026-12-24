@@ -47,8 +47,14 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  func titleDraft() throws -> (URL, Autosave.Draft)? {
-    for url in try Self.journals(in: .applicationSupportDirectory) where url.pathExtension == "draft" {
+  func titleDraft(directory: URL = .applicationSupportDirectory) throws -> (URL, Autosave.Draft)? {
+    let urls: [URL]
+    do {
+      urls = try Self.journals(in: directory)
+    } catch CocoaError.fileReadNoSuchFile {
+      return nil
+    }
+    for url in urls where url.pathExtension == "draft" {
       guard let data = try? Data(contentsOf: url),
         let draft = try? JSONDecoder().decode(Autosave.Draft.self, from: data),
         draft.identity == id, draft.path != nil, draft.renamingTo != nil || draft.renamedFrom != nil

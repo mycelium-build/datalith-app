@@ -639,6 +639,12 @@ extension ReviewTests {
 }
 
 extension ReviewTests {
+  func testTitleDraftOnlyIgnoresMissingDirectory() throws {
+    let recent = try Recent.identify(root, among: [])
+    XCTAssertNil(try recent.titleDraft(directory: root.appending(component: "Missing")))
+    XCTAssertThrowsError(try recent.titleDraft(directory: file))
+  }
+
   private func journal(_ path: String) -> URL {
     Autosave.journalURL(identity: identity, path: path, directory: .applicationSupportDirectory)
   }
