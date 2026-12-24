@@ -584,10 +584,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             val moved = entries.none { it.path == journal.path } && entries.any { it.path == journal.renamingTo }
             if (moved) journal.copy(path = journal.renamingTo, renamingTo = null) else journal
         } else journal
-        prefs.edit { putString("last", identity) }
         val next = creationFile
+        val vaultId = identity
         val pending = try {
-            withContext(Dispatchers.IO) { next?.read() }
+            withContext(Dispatchers.IO) {
+                prefs.edit(commit = true) { putString("last", vaultId) }
+                next?.read()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -598,7 +601,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
         if (pending != null) {
             pendingNote = pending
-            val show = saved == null && (pending.input == Input.NAME || path == null || path == pending.path)
+            // The last-viewed path may still name the previous document after a kill.
+            val show = saved == null
             if (show) openCreation(pending)
             if (next?.restored == true || readOnly) {
                 if (show) { restoredDraft = true; conflict = true }
