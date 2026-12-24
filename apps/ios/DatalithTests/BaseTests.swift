@@ -23,18 +23,26 @@ final class BaseTests: XCTestCase {
     XCTAssertEqual(pages.row(info.count - 1)?.index, info.count - 1)
   }
 
-  @MainActor func testGraphFirstOpensTheFirstSupportedViewAndGraphOnlyHasNoRows() async throws {
+  @MainActor func testGraphFirstAndGraphOnlyOpenTheirGraph() async throws {
     let source = try XCTUnwrap(documentationFile(name: "Overview.base"))
     let catalog = try documentationCatalog()
     let result = await catalog.readableBase(source: source, selectedName: nil)
     let request = try XCTUnwrap(result)
     let info = try XCTUnwrap(request.info())
-    XCTAssertEqual(request.views()[Int(info.selected)].name, "Notes")
-    XCTAssertEqual(request.views().first?.kind, .graph)
+    XCTAssertEqual(request.views()[Int(info.selected)].name, "Wiki")
+    XCTAssertEqual(request.views()[Int(info.selected)].kind, .graph)
+    let model = try XCTUnwrap(request.graph()).model()
+    XCTAssertFalse(model.nodes.isEmpty)
+    XCTAssertFalse(model.edges.isEmpty)
+    XCTAssertEqual(model.legend.map(\.name), ["Welcome", "Guides", "References", "Formats"])
+    let notes = await catalog.readableBase(source: source, selectedName: "Notes")
+    XCTAssertEqual(notes?.info()?.selected, 1)
+    XCTAssertNil(notes?.graph())
     let graph = await catalog.readableBase(
       source: "views: [{type: graph, name: Map}]", selectedName: nil)
     XCTAssertEqual(graph?.views().map(\.kind), [.graph])
-    XCTAssertNil(graph?.info())
+    XCTAssertEqual(graph?.info()?.selected, 0)
+    XCTAssertNotNil(graph?.graph())
   }
 
   private func waitForResult(_ request: BaseRequest) async throws {

@@ -63,9 +63,7 @@ struct BaseReader: View {
           }.disabled(vault.busy)
         }.padding(Tokens.space2).background(.regularMaterial)
       }
-      if views.graphOnly {
-        Text(text(key: .graphNotAvailable)).padding(Tokens.space4)
-      } else if let failure {
+      if let failure {
         ScrollView { Text(failure).textSelection(.enabled).padding(Tokens.space4) }
       } else if let pages {
         let info = pages.info
@@ -74,7 +72,9 @@ struct BaseReader: View {
             .font(.caption).padding(.horizontal, Tokens.space4)
         }
         let kind = views[Int(info.selected)].kind
-        if kind == .kanban, !pages.groups.isEmpty, let layout = pages.request.cardLayout() {
+        if kind == .graph, let graph = pages.request.graph() {
+          BaseGraph(graph: graph).id(ObjectIdentifier(pages))
+        } else if kind == .kanban, !pages.groups.isEmpty, let layout = pages.request.cardLayout() {
           board(pages, layout: layout, input: input).clipped().id(selected)
         } else if info.count == 0 {
           Text(text(key: .noMatchingFiles)).padding(Tokens.space4)
@@ -124,10 +124,8 @@ struct BaseReader: View {
             } icon: {
               Pixel(view.kind == .graph ? "graph" : view.name == current ? "check" : "base").image
             }
-            if view.kind == .graph { Text(text(key: .graphNotAvailable)) }
           }
-          .disabled(view.kind == .graph)
-          .accessibilityAddTraits(view.name == current && view.kind != .graph ? .isSelected : [])
+          .accessibilityAddTraits(view.name == current ? .isSelected : [])
         }
         Divider()
         Button {
@@ -177,7 +175,6 @@ struct BaseReader: View {
       self.selected = nil
       return
     }
-    if views.graphOnly { return }
     guard let info = next.info(), views.indices.contains(Int(info.selected)) else {
       failure = next.issue()?.explanation ?? text(key: .noCatalog)
       return
