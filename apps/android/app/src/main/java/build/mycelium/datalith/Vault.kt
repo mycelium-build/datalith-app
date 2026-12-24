@@ -617,6 +617,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             error = text(TextKey.UNKNOWN_VAULT)
             return
         }
+        if (tree != null && !composing && DraftFile.pending(context, tree)) {
+            open(tree, request.path)
+            return
+        }
         if (name.isNotEmpty() && tree == activeTree) {
             val entry = entries.firstOrNull { it.path == request.path && it.openable }
             if (entry == null) error = text(TextKey.INVALID_DATALITH_LINK)
@@ -677,7 +681,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             if (next?.restored == true || readOnly) {
                 if (show) { restoredDraft = true; conflict = true }
                 else creationError = text(TextKey.RESTORED_DRAFT) + "\n" + pending.path
-            } else if (pending.input == Input.NOTE) publishNote(reopening = true)
+            } else if (link == null && pending.input == Input.NOTE) publishNote(reopening = true)
             else if (!show) creationError = text(TextKey.UNAVAILABLE) + "\n" + pending.path
             if (show) return
         }
@@ -720,8 +724,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (restoredDraft || value == null || latest != restored.expected || readOnly ||
             restored.input == Input.TASK || restored.input == Input.CHANGE) {
             conflict = true
-        } else if (restored.queued.isNotEmpty()) drainTasks {}
-        else if (editing) background()
+        } else if (link == null) {
+            if (restored.queued.isNotEmpty()) drainTasks {}
+            else if (editing) background()
+        }
     }
 
     private fun read(path: String): String {
@@ -850,8 +856,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         editor = bound
     }
 
+    private fun unclaimedDraft(): Boolean {
+        if (draft != null || file?.pending != true && (creating || creationFile?.pending != true)) return false
+        error = text(TextKey.FINISH_EDITING_FIRST)
+        return true
+    }
+
     fun beginTask(line: ULong? = null) {
-        if (busy || composing || !canEdit) return
+        if (busy || composing || !canEdit || unclaimedDraft()) return
         val path = current?.path ?: return
         draft = if (line == null) Draft(path, source, "", Input.ADD)
             else Draft(path, source, source, Input.NOTE, line).also(::startTask)
@@ -1415,6 +1427,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun create(kind: TextKey, input: String, parent: String) = perform {
+        if (unclaimedDraft()) return@perform
         val name = freeName(parent, kind, input)
         if (kind == TextKey.NEW_NOTE) {
             if (creating) return@perform

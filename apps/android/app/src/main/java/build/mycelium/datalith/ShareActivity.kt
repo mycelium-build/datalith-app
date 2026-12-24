@@ -88,6 +88,8 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
             if (folder !in folders) {
                 if (pending) error = TextKey.UNAVAILABLE else folder = ""
             }
+        } catch (_: UnfinishedDraft) {
+            error = TextKey.FINISH_EDITING_FIRST
         } catch (_: Exception) {
             error = TextKey.SHARE_NEEDS_VAULT
         } finally { loading = false }
@@ -101,7 +103,11 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
             if (result.isSuccess) close() else {
                 saving = false
                 pending = journal.pending
-                error = if (result.exceptionOrNull() is VaultException.ReadOnly) TextKey.SHARE_NEEDS_VAULT else TextKey.SAVE_FAILED
+                error = when (result.exceptionOrNull()) {
+                    is VaultException.ReadOnly -> TextKey.SHARE_NEEDS_VAULT
+                    is UnfinishedDraft -> TextKey.FINISH_EDITING_FIRST
+                    else -> TextKey.SAVE_FAILED
+                }
             }
         }
     }

@@ -193,6 +193,60 @@ class FinishingTest(private val tree: Uri) {
         assertTrue(root in vault.expanded)
     }
 
+    @Test fun taskDraftWinsOverLinkShareAndPlus() = run(mapOf("List.todotxt" to "Earlier")) {
+        select("List.todotxt")
+        val pending = Draft("$root/List.todotxt", "Earlier", "Unpublished task", Input.ADD)
+        val file = DraftFile(context, tree)
+        file.write(pending)
+        val request = LinkRequest(vault.recents.first(), pending.path)
+        main { vault.beginTask() }
+        assertEquals(text(TextKey.FINISH_EDITING_FIRST), vault.error)
+        assertEquals(pending, file.read())
+        main { vault.error = null; vault.openLink(request) }
+        await { !vault.busy }
+        assertEquals(pending, vault.draft)
+        main { vault.beginTask() }
+        assertEquals(pending, vault.draft)
+        val journal = ShareJournal(context)
+        val share = Share(SharedContent("A text", "List", null, true), tree, root, "List")
+        assertThrows(UnfinishedDraft::class.java) { journal.save(share) }
+        assertFalse(journal.pending)
+        assertEquals(pending, file.read())
+        assertEquals("Earlier", String(folder.read(pending.path)))
+        assertFalse(folder.list().any { it.path == "$root/List.md" })
+    }
+
+    @Test fun crossVaultLinkRestoresNoteBeforeNavigationAndShare() = run(mapOf("Old.md" to "Original", "Other.md" to "Other")) {
+        val request = LinkRequest(vault.recents.first(), "$root/Other.md")
+        main { vault.documentation() }
+        await { !vault.busy && vault.readOnly }
+        val pending = Draft("$root/Old.md", "Original", "Keep this text", Input.NOTE)
+        val file = DraftFile(context, tree)
+        file.write(pending)
+        main { vault.openLink(request) }
+        await { !vault.busy }
+        assertEquals(pending.path, vault.current?.path)
+        assertEquals(pending.value, vault.editor?.field?.text.toString())
+        assertEquals(pending, file.read())
+        assertEquals("Original", String(folder.read(pending.path)))
+        assertThrows(UnfinishedDraft::class.java) { context.shareFolder(tree) }
+    }
+
+    @Test fun pendingCreationIsNotPublishedOrReplacedByALink() = run(mapOf("Other.md" to "Other")) {
+        val pending = Draft("$root/New.md", "", "Work in progress", Input.NOTE)
+        val file = DraftFile(context, tree, true)
+        file.write(pending)
+        main { vault.create(TextKey.NEW_NOTE, "Morning", root) }
+        await { !vault.busy }
+        assertEquals(pending, file.read())
+        main { vault.error = null; vault.openLink(LinkRequest(vault.recents.first(), "$root/Other.md")) }
+        await { !vault.busy }
+        assertEquals(pending, vault.draft)
+        assertEquals(pending, file.read())
+        assertFalse(folder.list().any { it.path == pending.path })
+        assertThrows(UnfinishedDraft::class.java) { context.shareFolder(tree) }
+    }
+
     @Test fun recentLimitAndConfirmedCloseKeepUnpublishedWork() = run {
         val active = vault.recents.single { it.tree == tree }
         val others = (1..11).map { Recent("content://example.org/tree/$it".toUri(), "Folder $it") }

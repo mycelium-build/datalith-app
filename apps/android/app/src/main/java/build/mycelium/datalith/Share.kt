@@ -21,11 +21,15 @@ internal fun Context.recentVaults(): List<Recent> {
     }
 }
 
+internal class UnfinishedDraft : IOException()
+
 internal fun Context.shareFolder(tree: Uri, step: (String) -> Unit = {}): Folder {
     if (tree.scheme != "content" || recentVaults().none { it.tree == tree } ||
         contentResolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission && it.isWritePermission }) {
         throw VaultException.ReadOnly()
     }
+    DraftFile.migrate(this)
+    if (DraftFile.pending(this, tree)) throw UnfinishedDraft()
     return Folder(this, tree, step)
 }
 

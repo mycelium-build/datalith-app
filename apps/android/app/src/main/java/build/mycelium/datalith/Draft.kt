@@ -44,8 +44,12 @@ internal class DraftFile(context: Context, tree: Uri, creation: Boolean = false)
     private val file = File(root, "drafts/" + digest(tree.toString().toByteArray()) + if (creation) ".creating" else ".draft")
     private val local = File(context.noBackupFilesDir, file.name + ".local")
     val restored get() = !local.exists()
+    val pending get() = file.exists()
 
     companion object {
+        fun pending(context: Context, tree: Uri) =
+            DraftFile(context, tree).pending || DraftFile(context, tree, true).pending
+
         private val legacy = Regex("[0-9a-f]{64}[.]draft([.]new|[.].+[.]json)?")
 
         @Synchronized
