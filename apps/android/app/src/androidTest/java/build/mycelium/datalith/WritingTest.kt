@@ -135,7 +135,13 @@ class WritingTest {
             val input = compose.runOnIdle { connections.single() }
             compose.runOnIdle {
                 assertTrue(input.commitText("$name-new", 1))
+                input.beginBatchEdit()
                 assertTrue(input.commitText("\n", 1))
+                assertTrue(input.setComposingText("f", 1))
+                input.endBatchEdit()
+                assertEquals("f", vault.draft?.value)
+                assertTrue(input.setComposingText("fi", 1))
+                assertEquals("fi", vault.draft?.value)
                 assertTrue(input.commitText("first", 1))
             }
             assertTrue(started.await(15, java.util.concurrent.TimeUnit.SECONDS))

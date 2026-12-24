@@ -1,5 +1,8 @@
 package build.mycelium.datalith
 
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -224,6 +227,33 @@ private fun FindText(field: TextFieldState, close: () -> Unit) {
     }
 }
 
+// Filtering the title out of a batch also clears its composing range. Finish Return
+// before the IME starts composing the first word of the body on the same connection.
+private class TitleConnection(input: InputConnection, private val vault: Vault) : InputConnectionWrapper(input, false) {
+    private var depth = 0
+
+    override fun beginBatchEdit(): Boolean {
+        depth++
+        return super.beginBatchEdit()
+    }
+
+    override fun endBatchEdit(): Boolean {
+        if (depth > 0) depth--
+        return super.endBatchEdit()
+    }
+
+    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+        val split = vault.naming && text?.toString() == "\n"
+        val result = super.commitText(text, newCursorPosition)
+        if (split) {
+            repeat(depth) { super.endBatchEdit() }
+            repeat(depth) { super.beginBatchEdit() }
+        }
+        return result
+    }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun WritingPage(
     vault: Vault, editor: Editor, focus: FocusRequester, model: ReaderModel?, blocks: List<NoteBlock>, position: Passage,
@@ -239,9 +269,16 @@ internal fun WritingPage(
                 val newline = value.indexOf('\n')
                 if (newline < 0) vault.changeInput(value)
                 else {
-                    if (value != "\n") vault.changeInput(value.removeRange(newline, newline + 1))
+                    // Return and the first composing letters can arrive in one IME batch.
+                    val end = (0 until changes.changeCount).map { changes.getRange(it) }
+                        .firstOrNull { newline in it }?.end ?: newline + 1
+                    if (value != "\n") vault.changeInput(value.removeRange(newline, end))
                     vault.enterTitle(fromKeyboard = true)
-                    if (vault.naming) revertAllChanges() else replace(0, length, vault.source)
+                    if (vault.naming) revertAllChanges() else {
+                        if (end < length) replace(end, length, "")
+                        replace(0, newline + 1, "")
+                        if (length > 0) vault.changeInput(asCharSequence().toString())
+                    }
                 }
             }
         }
@@ -299,11 +336,18 @@ internal fun WritingPage(
             }) else viewport - height
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = margin)) {
                 if (top > 0) Spacer(Modifier.height(with(density) { top.toDp() }))
-                BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus)
-                    .then(if (naming) Modifier.named(TextKey.TITLE) else Modifier),
-                    inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && !vault.rereading && vault.draft?.renamingTo == null),
-                    outputTransformation = transform,
-                    onTextLayout = { layout = it() }, textStyle = style)
+                InterceptPlatformTextInput({ request, next ->
+                    next.startInputMethod { info ->
+                        val connection = request.createInputConnection(info)
+                        if (vault.naming) TitleConnection(connection, vault) else connection
+                    }
+                }) {
+                    BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus)
+                        .then(if (naming) Modifier.named(TextKey.TITLE) else Modifier),
+                        inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && !vault.rereading && vault.draft?.renamingTo == null),
+                        outputTransformation = transform,
+                        onTextLayout = { layout = it() }, textStyle = style)
+                }
                 Spacer(Modifier.fillMaxWidth().height(space).pointerInput(editor) {
                     detectTapGestures {
                         if (!vault.busy && vault.canEdit) {
