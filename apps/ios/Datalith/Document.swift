@@ -404,7 +404,6 @@ private struct AddTaskField: UIViewRepresentable {
   func makeUIView(context: Context) -> UITextField {
     let field = UITextField()
     field.placeholder = text(key: .addTask)
-    field.inlinePredictionType = .no
     field.adjustsFontForContentSizeCategory = true
     field.font = .preferredFont(forTextStyle: .body)
     field.delegate = context.coordinator
@@ -415,14 +414,19 @@ private struct AddTaskField: UIViewRepresentable {
 
   func updateUIView(_ field: UITextField, context: Context) {
     context.coordinator.parent = self
-    if field.text != value { field.text = value }
+    if field.text != value, !field.showsPrediction(in: field.text ?? "", over: value) {
+      field.text = value
+    }
   }
 
   final class Coordinator: NSObject, UITextFieldDelegate {
     var parent: AddTaskField
     init(_ parent: AddTaskField) { self.parent = parent }
 
-    @objc func changed(_ field: UITextField) { parent.value = field.text ?? "" }
+    @objc func changed(_ field: UITextField) {
+      let text = field.text ?? ""
+      if !field.showsPrediction(in: text, over: parent.value) { parent.value = text }
+    }
 
     func textFieldShouldReturn(_ field: UITextField) -> Bool {
       changed(field)

@@ -1,4 +1,5 @@
 #if targetEnvironment(simulator)
+import CryptoKit
 import XCTest
 
 final class KeyboardTests: XCTestCase {
@@ -83,6 +84,65 @@ final class KeyboardTests: XCTestCase {
     let expected = "Le chat noir dort sur la table du petit jardin"
     try check(root.appending(path: expected + ".md"), expected)
     XCTAssertTrue(app.keyboards.firstMatch.exists)
+  }
+
+  // iOS can suppress a completion after a rejection. Require a real inline suffix.
+  private func showPrediction(_ view: XCUIElement) throws -> (typed: String, proposed: String) {
+    let prompts = [
+      "Bonne continuat", "Joyeux anniversa", "Bonne journ", "Merci beauc",
+      "Probableme", "Malheureuseme", "Exacteme", "Exceptionne", "Absolume",
+      "Normaleme", "Incroya", "Parfaiteme", "Formida", "Actuelleme", "Naturelleme",
+      "Justeme", "Finaleme", "Extraordina", "Fantasti", "Je suis content de te voir aujourd",
+    ]
+    for start in prompts.shuffled() {
+      let typed = try XCTUnwrap(view.value as? String) + start
+      try rapidTap(start.lowercased())
+      let visible = NSPredicate { _, _ in
+        guard let value = view.value as? String else { return false }
+        return value.hasPrefix(typed) && value != typed
+      }
+      let prediction = XCTNSPredicateExpectation(predicate: visible, object: nil)
+      if XCTWaiter.wait(for: [prediction], timeout: 1.5) == .completed {
+        let proposed = try XCTUnwrap(view.value as? String)
+        print("PREDICTION", start, "→", proposed.dropFirst(typed.count - start.count))
+        XCTAssertTrue(proposed.hasPrefix(typed) && proposed != typed)
+        return (typed, proposed)
+      }
+      XCTAssertEqual(view.value as? String, typed)
+      tap("\n")
+    }
+    throw NSError(domain: "No inline prediction from French keyboard", code: 1)
+  }
+
+  func testStopWithVisiblePrediction() throws {
+    let file = try open("note.md", action: "Edit")
+    let view = app.textViews.firstMatch
+    view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
+    var typed = ""
+    var proposed = ""
+    let id = file.deletingLastPathComponent().lastPathComponent
+    let digest = SHA256.hash(data: Data((id + "\0note.md").utf8))
+    let name = digest.map { String(format: "%02x", $0) }.joined() + ".draft"
+    let containers = try FileManager.default.contentsOfDirectory(
+      at: URL.homeDirectory.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+    var error: NSError?
+    // Hold the writer so the real checkpoint cannot be removed before we read it.
+    NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &error) { _ in
+      do {
+        (typed, proposed) = try showPrediction(view)
+        let draft = try XCTUnwrap(containers.lazy.map {
+          $0.appending(path: "Library/Application Support/" + name)
+        }.first { FileManager.default.fileExists(atPath: $0.path) })
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: draft)) as? [String: String]
+        XCTAssertEqual(json?["value"], typed)
+        XCTAssertFalse(json?.values.contains(proposed) == true)
+      } catch { XCTFail(String(describing: error)) }
+    }
+    XCTAssertNil(error)
+    try check(file, typed)
+    XCTAssertEqual(view.value as? String, proposed)
+    app.terminate()
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), typed)
   }
 
   func testNoteStopsAtLastKey() throws {

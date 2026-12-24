@@ -7,6 +7,22 @@ extension NSRange {
   }
 }
 
+extension UITextInput {
+  // UIKit inserts a prediction as marked text ahead of the caret, then replaces
+  // it with a normal edit on acceptance. Keep composition edits from other IMEs.
+  func showsPrediction(in text: String, over saved: String) -> Bool {
+    guard let marked = markedTextRange, !marked.isEmpty,
+      let selection = selectedTextRange, selection.isEmpty,
+      compare(selection.start, to: marked.start) == .orderedSame
+    else { return false }
+    let range = NSRange(
+      location: offset(from: beginningOfDocument, to: marked.start),
+      length: offset(from: marked.start, to: marked.end))
+    guard let range = Range(range, in: text) else { return false }
+    return text.replacingCharacters(in: range, with: "").utf8.elementsEqual(saved.utf8)
+  }
+}
+
 private final class EditingView: UITextView {
   private var divided = false
   private var lastHeight: CGFloat = 0
@@ -75,7 +91,6 @@ struct SourceEditor: UIViewRepresentable {
     view.smartQuotesType = .no
     view.smartDashesType = .no
     view.smartInsertDeleteType = .no
-    view.inlinePredictionType = .no
     let title = vault?.newTitle
     view.text = title ?? document.value
     if title != nil { view.returnKeyType = .next }
@@ -345,6 +360,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChange(_ view: UITextView) {
+      guard !view.showsPrediction(in: view.text, over: vault?.newTitle ?? document.value) else { return }
       if view.returnKeyType == .next {
         vault?.newTitle = view.text
         return

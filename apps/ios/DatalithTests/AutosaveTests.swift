@@ -527,8 +527,31 @@ final class AutosaveTests: XCTestCase {
       XCTAssertEqual(view.smartDashesType, .no)
       XCTAssertEqual(view.smartInsertDeleteType, .no)
       XCTAssertEqual(view.autocorrectionType, .default)
-      XCTAssertEqual(view.inlinePredictionType, .no)
+      XCTAssertEqual(view.inlinePredictionType, .default)
     }
+  }
+
+  @MainActor func testMarkedTextAtCaretAndComposition() async throws {
+    let save = try writer()
+    let editor = SourceEditor(document: save, note: true)
+    let coordinator = editor.makeCoordinator()
+    let view = editor.makeTextView(coordinator: coordinator)
+    view.text = "👋 journ!"
+    view.selectedRange = NSRange(location: 8, length: 0)
+    coordinator.textViewDidChange(view)
+    view.setMarkedText("ée", selectedRange: NSRange(location: 0, length: 0))
+    coordinator.textViewDidChange(view)
+    XCTAssertEqual(view.text, "👋 journée!")
+    XCTAssertEqual(save.value, "👋 journ!")
+    XCTAssertEqual(view.selectedRange.location, 8)
+    view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0))
+    coordinator.textViewDidChange(view)
+    XCTAssertEqual(save.value, "👋 journに!")
+    view.unmarkText()
+    view.insertText("é")
+    XCTAssertEqual(save.value, "👋 journにé!")
+    let flushed = await save.flush()
+    XCTAssertTrue(flushed)
   }
 
   func testCatalogTimings() async throws {
