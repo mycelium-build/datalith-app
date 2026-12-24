@@ -4,6 +4,93 @@ extension RecoveryCopy {
   var exportURL: URL { URL(filePath: backupPath) }
 }
 
+private struct FilePrompt {
+  var kind: TextKey = .newNote
+  var creating = false
+  var name = ""
+  var parent = ""
+  var renaming: Entry?
+  var moving: Entry?
+}
+
+private struct FileDialog: ViewModifier {
+  @Environment(Vault.self) var vault
+  @Binding var prompt: FilePrompt
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(item: $prompt.moving) { MoveSheet(entry: $0) }
+      .alert(text(key: prompt.renaming == nil ? prompt.kind : .rename), isPresented: $prompt.creating) {
+        TextField(text(key: .name), text: $prompt.name)
+        Button(text(key: prompt.renaming == nil ? .create : .rename)) {
+          if let renaming = prompt.renaming {
+            vault.perform(.rename(renaming, prompt.name))
+          } else {
+            vault.perform(.create(prompt.kind, prompt.parent, prompt.name))
+          }
+        }.disabled(childName(kind: .newFolder, input: prompt.name) == nil)
+        Button(text(key: .cancel), role: .cancel) {}
+      }
+  }
+}
+
+private struct FileCommands: View {
+  @Environment(Vault.self) var vault
+  let entry: Entry
+  @Binding var prompt: FilePrompt
+
+  var body: some View {
+    let locked = vault.readOnly || vault.composing || vault.busy || vault.pendingCell != nil
+    Group {
+      Button {
+        let name = entry.folder ? entry.title
+          : ((entry.path as NSString).lastPathComponent as NSString).deletingPathExtension
+        prompt = FilePrompt(creating: true, name: name, renaming: entry)
+      } label: { commandLabel(.rename, "pen") }
+      Button { prompt.moving = entry } label: { commandLabel(.moveTo, "folder") }
+      Button { vault.perform(.duplicate(entry)) } label: { commandLabel(.duplicate, "copy") }
+    }.disabled(locked)
+    Button { UIPasteboard.general.string = entry.path } label: { commandLabel(.copyPath, "link") }
+    if let url = vault.shareURL(entry) {
+      ShareLink(item: url) { commandLabel(.share, "share") }
+    } else if entry == vault.current {
+      ShareLink(item: vault.source) { commandLabel(.share, "share") }
+    }
+    Divider()
+    Button(role: .destructive) {
+      vault.perform(.delete(entry))
+    } label: { commandLabel(.delete, "trash") }
+      .disabled(locked)
+  }
+}
+
+struct FileTitle: View {
+  let file: Entry
+  var singleLine = false
+  var find: (() -> Void)?
+  @State private var prompt = FilePrompt()
+
+  var body: some View {
+    Menu {
+      if let find {
+        Button(action: find) { commandLabel(.findInNote, "search") }
+        Divider()
+      }
+      FileCommands(entry: file, prompt: $prompt)
+    } label: {
+      Heading(AttributedString(file.title), singleLine: singleLine)
+        .underline(pattern: .dot, color: .secondary)
+        .multilineTextAlignment(.leading)
+    }
+    .buttonStyle(.plain)
+    .menuIndicator(.hidden)
+    .menuOrder(.fixed)
+    .accessibilityLabel(file.title)
+    .accessibilityIdentifier("fileTitle")
+    .modifier(FileDialog(prompt: $prompt))
+  }
+}
+
 struct Drawer: View {
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
@@ -12,74 +99,24 @@ struct Drawer: View {
   @Binding var settings: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.verticalSizeClass) private var heightClass
-  @State private var kind: TextKey = .newNote
-  @State private var creating = false
-  @State private var name = ""
-  @State private var parent = ""
-  @State private var renaming: Entry?
-  @State private var moving: Entry?
+  @State private var prompt = FilePrompt()
 
   private func create(_ key: TextKey, at folder: String) {
     if key == .newNote {
       vault.perform(.create(key, folder, text(key: key)))
     } else {
-      renaming = nil
-      parent = folder
-      kind = key
-      name = ""
-      creating = true
+      prompt = FilePrompt(kind: key, creating: true, parent: folder)
     }
   }
 
   @ViewBuilder private func actions(_ entry: Entry) -> some View {
     if !vault.readOnly && !vault.composing {
       let folder = entry.folder ? entry.path : entry.parent
-      Button {
-        create(.newNote, at: folder)
-      } label: {
-        commandLabel(.newNote, "note")
-      }
-      Button {
-        create(.newFolder, at: folder)
-      } label: {
-        commandLabel(.newFolder, "folder-plus")
-      }
+      Button { create(.newNote, at: folder) } label: { commandLabel(.newNote, "note") }
+      Button { create(.newFolder, at: folder) } label: { commandLabel(.newFolder, "folder-plus") }
       Divider()
-      Button {
-        renaming = entry
-        name =
-          entry.folder
-          ? entry.title
-          : ((entry.path as NSString).lastPathComponent as NSString).deletingPathExtension
-        creating = true
-      } label: {
-        commandLabel(.rename, "pen")
-      }
-      Button {
-        moving = entry
-      } label: {
-        commandLabel(.moveTo, "folder")
-      }
-      Button {
-        vault.perform(.duplicate(entry))
-      } label: {
-        commandLabel(.duplicate, "copy")
-      }
-      Button {
-        UIPasteboard.general.string = entry.path
-      } label: {
-        commandLabel(.copyPath, "link")
-      }
-      if let url = vault.shareURL(entry) {
-        ShareLink(item: url) { commandLabel(.share, "share") }
-      }
-      Divider()
-      Button(role: .destructive) {
-        vault.perform(.delete(entry))
-      } label: {
-        commandLabel(.delete, "trash")
-      }
     }
+    FileCommands(entry: entry, prompt: $prompt)
   }
 
   private func rows(_ parent: String) -> [Entry] {
@@ -241,18 +278,7 @@ struct Drawer: View {
       }.disabled(vault.editing).padding(.vertical, Tokens.space2)
     }.padding(.horizontal, large ? Tokens.space2 : Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
       .font(fonts.interface.font()).buttonStyle(.plain)
-      .sheet(item: $moving) { MoveSheet(entry: $0) }
-      .alert(text(key: renaming == nil ? kind : .rename), isPresented: $creating) {
-        TextField(text(key: .name), text: $name)
-        Button(text(key: renaming == nil ? .create : .rename)) {
-          if let renaming {
-            vault.perform(.rename(renaming, name))
-          } else {
-            vault.perform(.create(kind, parent, name))
-          }
-        }.disabled(childName(kind: .newFolder, input: name) == nil)
-        Button(text(key: .cancel), role: .cancel) {}
-      }
+      .modifier(FileDialog(prompt: $prompt))
   }
 }
 

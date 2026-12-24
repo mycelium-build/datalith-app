@@ -13,7 +13,8 @@ final class GestureTests: XCTestCase {
       app.terminate()
       try FileManager.default.removeItem(at: root)
     }
-    try Data("Map".utf8).write(to: root.appending(path: "Plans/Atlas.md"))
+    let body = "Map of Paris\n\n" + String(repeating: "A walk by the river.\n\n", count: 40) + "Another **map**."
+    try Data(body.utf8).write(to: root.appending(path: "Plans/Atlas.md"))
     let recent = ["id": id, "name": "Trips", "location": root.path,
                   "bookmark": try root.bookmarkData().base64EncodedString()]
     let data = try JSONEncoder().encode([recent]).map { String(format: "%02x", $0) }.joined()
@@ -42,6 +43,24 @@ final class GestureTests: XCTestCase {
       XCTAssertTrue(button(name).isEnabled)
     }
     keep("create")
+  }
+
+  func testFindInReading() throws {
+    try open("Plans/Atlas.md")
+    button("fileTitle").tap()
+    for name in ["Rename", "Move to…", "Duplicate", "Copy path", "Share", "Delete"] {
+      XCTAssertTrue(button(name).isEnabled)
+    }
+    button("Find in note").tap()
+    let field = app.textFields["Find in note"].firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.typeText("map")
+    XCTAssertTrue(app.staticTexts["1/2"].firstMatch.waitForExistence(timeout: 5))
+    button("nextMatch").tap()
+    XCTAssertTrue(app.staticTexts["2/2"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Another map."].firstMatch.isHittable)
+    XCTAssertFalse(app.textViews.firstMatch.exists)
+    keep("find")
   }
 
   func testFileRowAndCopyPath() throws {

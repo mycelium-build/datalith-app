@@ -221,6 +221,7 @@ struct Reader: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.noteQuery) private var query
   let source: String
   let place: NotePosition
   @Binding var position: ScrollPosition
@@ -279,9 +280,9 @@ struct Reader: View {
               ? AnyLayout(VStackLayout(alignment: .leading))
               : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
             layout {
-              Text(property.name).foregroundStyle(.secondary)
+              FindText(AttributedString(property.name)) { Text($0).foregroundStyle(.secondary) }
               if !typeSize.isAccessibilitySize { Spacer() }
-              Text(propertyText(property)).textSelection(.enabled)
+              FindText(propertyText(property)) { Text($0).textSelection(.enabled) }
             }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
           }
         }.padding(.horizontal, Tokens.space4).font(fonts.interface.font(15)).background(
@@ -377,7 +378,7 @@ struct Reader: View {
   }
 
   private func write(_ rendered: NoteRequest, offset: Int?, y: CGFloat) {
-    guard !vault.busy, !vault.readOnly, !vault.composing, !vault.drawer,
+    guard query == nil, !vault.busy, !vault.readOnly, !vault.composing, !vault.drawer,
       let offset, let current = vault.current, current.icon == "note",
       rendered.path.utf8.elementsEqual(current.path.utf8), rendered.index === vault.catalog,
       rendered.source.utf8.elementsEqual(vault.source.utf8) else { return }
@@ -408,12 +409,16 @@ struct Reader: View {
               .id(ImageKey(destination: destination, cache: ObjectIdentifier(media)))
           } else if i == 0 || parts[i - 1].media != nil {
             let run = parts[i...].prefix { $0.media == nil }
-            label(formatted(Array(run), codeSize: codeSize), action(Array(run), rendered: rendered, table: table))
+            FindText(formatted(Array(run), codeSize: codeSize)) {
+              label($0, action(Array(run), rendered: rendered, table: table))
+            }
           }
         }
       }
     } else {
-      label(formatted(parts, codeSize: codeSize), action(parts, rendered: rendered, table: table))
+      FindText(formatted(parts, codeSize: codeSize)) {
+        label($0, action(parts, rendered: rendered, table: table))
+      }
     }
   }
 
@@ -426,7 +431,7 @@ struct Reader: View {
         Text($0).font(fonts.reading.font()).lineSpacing(Tokens.space1).writeOnTap(String($0.characters), $1)
       }
     case .quote(let callout):
-      Text(callout ?? "").bold().foregroundStyle(Color(rgba: colors.textLink))
+      FindText(AttributedString(callout ?? "")) { Text($0).bold() }.foregroundStyle(Color(rgba: colors.textLink))
     case .table(let headers, let rows):
       ScrollView(.horizontal) {
         Grid(alignment: .leading, horizontalSpacing: Tokens.space4, verticalSpacing: Tokens.space3)
@@ -444,7 +449,7 @@ struct Reader: View {
         }.padding(Tokens.space3)
       }.background(Color(rgba: colors.surfaceSunken))
     case .code(_, let value):
-      Text(value).font(fonts.code.font(15))
+      FindText(AttributedString(value)) { Text($0).font(fonts.code.font(15)) }
         .writeOnTap(value, vault.readOnly ? nil : { hit, y in
           write(rendered, offset: NoteAnchor.sourceOffset(
             in: rendered.source, start: block.sourceStart, end: block.sourceEnd,
@@ -720,5 +725,151 @@ final class RemoteImage: NSObject, URLSessionTaskDelegate {
       data.append(byte)
     }
     return data
+  }
+}
+
+private struct NoteMatch: Equatable {
+  let text: UUID
+  let offset: Int
+  let y: CGFloat
+}
+
+private struct NoteMatches: PreferenceKey {
+  static let defaultValue: [NoteMatch] = []
+  static func reduce(value: inout [NoteMatch], nextValue: () -> [NoteMatch]) {
+    value.append(contentsOf: nextValue())
+  }
+}
+
+struct NoteFind: ViewModifier {
+  @Binding var presented: Bool
+  @Binding var position: ScrollPosition
+  @FocusState private var focused: Bool
+  @State private var query = ""
+  @State private var matches: [NoteMatch] = []
+  @State private var index = 0
+
+  private func move(_ step: Int) {
+    guard !matches.isEmpty else { return }
+    index = (index + step + matches.count) % matches.count
+    position.scrollTo(y: max(0, matches[index].y - Tokens.space6))
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .environment(\.noteQuery, presented ? query : nil)
+      .environment(\.noteMatch, matches.indices.contains(index) ? matches[index] : nil)
+      .onPreferenceChange(NoteMatches.self) { hits in
+        matches = hits
+        if index >= hits.count { index = 0 }
+        move(0)
+      }
+      .onChange(of: query) {
+        index = 0
+        if !query.isEmpty { move(0) }
+      }
+      .onChange(of: presented) { if !presented { query = "" } }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        if presented {
+          HStack(spacing: Tokens.space1) {
+            TextField(text(key: .findInNote), text: $query)
+              .focused($focused).onAppear { focused = true }
+              .textInputAutocapitalization(.never).autocorrectionDisabled()
+              .submitLabel(.search).onSubmit { move(1) }
+            if !query.isEmpty {
+              Text(matches.isEmpty ? "0" : "\(index + 1)/\(matches.count)")
+                .font(.caption.monospacedDigit()).fixedSize()
+            }
+            Group {
+              Button { move(-1) } label: {
+                commandLabel(.back, "chevron-up").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+              }
+              Button { move(1) } label: {
+                commandLabel(.forward, "chevron-down").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+              }.accessibilityIdentifier("nextMatch")
+            }.disabled(matches.isEmpty)
+            Button { presented = false } label: {
+              commandLabel(.close, "close").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+            }
+          }
+          .labelStyle(.iconOnly).buttonStyle(.borderless)
+          .padding(.horizontal, Tokens.space3).background(.regularMaterial)
+        }
+      }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry fileprivate var noteQuery: String?
+  @Entry fileprivate var noteMatch: NoteMatch?
+}
+
+private struct FindText<Content: View>: View {
+  let value: AttributedString
+  let content: (AttributedString) -> Content
+  @Environment(\.noteQuery) private var query
+  @Environment(\.noteMatch) private var selected
+  @Environment(\.colors) private var colors
+  @State private var id = UUID()
+
+  init(_ value: AttributedString, @ViewBuilder content: @escaping (AttributedString) -> Content) {
+    self.value = value
+    self.content = content
+  }
+
+  var body: some View {
+    let (highlighted, offsets) = highlights()
+    content(highlighted)
+      .backgroundPreferenceValue(Text.LayoutKey.self) { layouts in
+        let lines = layouts.first?.layout.lineOffsets(in: String(value.characters)) ?? [:]
+        Color.clear
+          .background {
+            if !offsets.isEmpty {
+              GeometryReader { proxy in
+                let top = proxy.frame(in: .named("reading")).minY
+                Color.clear.preference(key: NoteMatches.self, value: offsets.map { offset in
+                  let line = lines.keys.filter { $0 <= offset }.max() ?? 0
+                  return NoteMatch(text: id, offset: offset, y: top + (lines[line] ?? 0))
+                })
+              }
+            }
+          }
+      }
+  }
+
+  private func highlights() -> (AttributedString, [Int]) {
+    guard let query, !query.isEmpty else { return (value, []) }
+    var result = value
+    var offsets: [Int] = []
+    let display = String(value.characters)
+    var start = display.startIndex
+    while let range = display.range(of: query, options: [.caseInsensitive, .diacriticInsensitive],
+                                    range: start..<display.endIndex),
+          !range.isEmpty, let part = Range(range, in: result) {
+      let offset = range.lowerBound.utf16Offset(in: display)
+      let active = selected?.text == id && selected?.offset == offset
+      result[part].backgroundColor = Color(rgba: active ? colors.accent : colors.selection)
+      result[part].foregroundColor = Color(rgba: active ? colors.textOnAccent : colors.text)
+      offsets.append(offset)
+      start = range.upperBound
+    }
+    return (result, offsets)
+  }
+}
+
+extension Text.Layout {
+  func lineOffsets(in display: String) -> [Int: CGFloat] {
+    guard let first = flatMap({ $0 }).flatMap(\.characterIndices).min() else { return [:] }
+    let text = display as NSString
+    var start = 0
+    var result: [Int: CGFloat] = [:]
+    for (number, line) in enumerated() {
+      let index = line.flatMap(\.characterIndices).min()
+      if number > 0 && (line.isEmpty || index == first) {
+        start = NSMaxRange(text.lineRange(for: NSRange(location: start, length: 0)))
+      }
+      if let index { result[start + first.distance(to: index)] = line.typographicBounds.rect.minY }
+    }
+    return result
   }
 }

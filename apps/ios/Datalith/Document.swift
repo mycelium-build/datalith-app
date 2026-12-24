@@ -12,6 +12,7 @@ struct Document: View {
   @State private var viewport = CGRect.zero
   @State private var readingRoom: CGFloat = 0
   @State private var searching = false
+  @State private var finding = false
   @State private var confirming = false
   @State private var discardDraft = false
   @State private var exporting = false
@@ -69,7 +70,7 @@ struct Document: View {
               Text(text(key: .olderCopy)).font(.caption).foregroundStyle(.secondary)
                 .padding(.horizontal, Tokens.space6)
             }
-            Heading(AttributedString(file.title))
+            FileTitle(file: file, find: file.icon == "note" ? { finding = true } : nil)
               .padding(.horizontal, Tokens.space6)
               .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
             if isList {
@@ -85,6 +86,7 @@ struct Document: View {
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
             .padding(.bottom, readingRoom)
+            .coordinateSpace(name: "reading")
         }.onScrollGeometryChange(for: CGFloat.self) { geo in
           let height = geo.containerSize.height - geo.contentInsets.top - geo.contentInsets.bottom
           return geo.contentSize.height - readingRoom > height
@@ -112,6 +114,7 @@ struct Document: View {
         .frame(
           maxWidth: .infinity
         )
+        .modifier(NoteFind(presented: $finding, position: $position))
         .onChange(of: vault.passage?.id) { if vault.passage != nil { options = TaskOptions() } }
         .onChange(of: options) { position.scrollTo(edge: .top) }
       } else {
@@ -164,7 +167,7 @@ struct Document: View {
           Button(action: appendTask) { commandLabel(.add, "plus") }
             .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
         }
-      } else {
+      } else if !finding {
         if vault.current != nil {
           ToolbarItemGroup(placement: vertical ? .topBarLeading : .bottomBar) {
             travel(back: true)
@@ -249,6 +252,7 @@ struct Document: View {
           .padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
       }
     }
+    .onChange(of: vault.editing) { if vault.editing { finding = false } }
     .onChange(of: sizeClass) {
       if vault.composing { focused = true }
     }
