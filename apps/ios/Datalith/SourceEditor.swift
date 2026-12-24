@@ -27,6 +27,7 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
   private var keyboardHeight: CGFloat = 0
   private var panelWidth: CGFloat = 0
   private var measuringKeyboard = false
+  private var restorePanel: Task<Void, Never>?
   private weak var panelTap: UITapGestureRecognizer?
 
   func trackKeyboard() {
@@ -51,16 +52,36 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
       let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
       let accessory = inputAccessoryView, frame.height > 0 else { return }
     let height = frame.height - accessory.bounds.height
-    // During a fold UIKit first announces the accessory alone on the new display.
-    guard !measuringKeyboard || (frame.width == window?.bounds.width && height > Tokens.rowIos) else { return }
-    keyboardHeight = height
     if measuringKeyboard {
-      DispatchQueue.main.async { [weak self] in
-        guard let self, measuringKeyboard, isFirstResponder,
+      guard let window, frame.width == window.bounds.width, height > Tokens.rowIos else { return }
+      // A rotating phone can report the new width but the old bottom edge.
+      // iPad keyboards can float or split and need not reach the screen edge.
+      if traitCollection.userInterfaceIdiom == .phone {
+        guard let screen = window.windowScene?.screen, frame.width == screen.bounds.width,
+          abs(frame.maxY - screen.bounds.maxY) <= 1 / screen.scale else { return }
+      }
+      // UIKit reports the old panel, then the keys, then the accessory and
+      // predictions. Restore only after the last of those frames settles.
+      restorePanel?.cancel()
+      let delay = height == keyboardHeight ? 450 : 100
+      restorePanel = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(delay))
+        guard !Task.isCancelled, let self, measuringKeyboard, isFirstResponder,
           let coordinator = delegate as? SourceEditor.Coordinator else { return }
+        // The last notification can describe the keys alone. The attached
+        // toolbar’s lower edge separates them from the accessory itself.
+        self.keyboardHeight = height
+        if traitCollection.userInterfaceIdiom == .phone, let screen = window.windowScene?.screen,
+          accessory.window != nil {
+          let bottom = accessory.convert(accessory.bounds, to: screen.coordinateSpace).maxY
+          let measured = screen.bounds.maxY - bottom
+          if bottom > 0, measured > Tokens.rowIos { self.keyboardHeight = measured }
+        }
         UIView.performWithoutAnimation { self.showPanel(coordinator) }
         coordinator.update(self)
       }
+    } else {
+      keyboardHeight = height
     }
   }
 
@@ -85,6 +106,7 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
 
   @objc func showKeyboard() {
     guard inputView != nil || measuringKeyboard else { return }
+    restorePanel?.cancel()
     measuringKeyboard = false
     panelTap?.isEnabled = false
     inputView = nil
