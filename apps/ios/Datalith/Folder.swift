@@ -14,11 +14,13 @@ struct CloudItem: Sendable {
   var size: Int?
   var modified: Date?
 
+  static let keys: Set<URLResourceKey> = [
+    .ubiquitousItemDownloadingStatusKey, .ubiquitousItemHasUnresolvedConflictsKey,
+    .fileSizeKey, .contentModificationDateKey,
+  ]
+
   static func metadata(_ url: URL) throws -> CloudItem {
-    let values = try url.resourceValues(forKeys: [
-      .ubiquitousItemDownloadingStatusKey,
-      .ubiquitousItemHasUnresolvedConflictsKey, .fileSizeKey, .contentModificationDateKey,
-    ])
+    let values = try url.resourceValues(forKeys: keys)
     return CloudItem(
       status: values.ubiquitousItemDownloadingStatus,
       conflicts: values.ubiquitousItemHasUnresolvedConflicts, size: values.fileSize,
@@ -275,11 +277,13 @@ final class Folder: DocumentProvider {
     try coordinatedRead(root) { root in
       var entries: [DocumentInfo] = []
       let localFolder = localRoot.withLock { $0 } == root.resolvingSymlinksInPath()
-      var keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey]
-      if !localFolder { keys.insert(.ubiquitousItemDownloadingStatusKey) }
+      let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey]
+      // Foundation caches prefetched values on each returned URL. Keep the
+      // optional provider metadata out of the mandatory directory checks.
+      let prefetched = Array(localFolder ? keys : keys.union(CloudItem.keys))
       func visit(_ dir: URL, prefix: String) throws {
         for child in try FileManager.default.contentsOfDirectory(
-          at: dir, includingPropertiesForKeys: Array(keys), options: [])
+          at: dir, includingPropertiesForKeys: prefetched, options: [])
         {
           let info = try child.resourceValues(forKeys: keys)
           let path = prefix + child.lastPathComponent
