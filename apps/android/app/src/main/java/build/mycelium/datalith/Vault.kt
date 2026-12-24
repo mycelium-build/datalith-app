@@ -204,7 +204,28 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     val activeTree get() = folder?.tree
     var name by mutableStateOf("")
     var current by mutableStateOf<Entry?>(null)
-    var entries by mutableStateOf(emptyList<Entry>())
+    private var treeEntries by mutableStateOf(emptyList<Entry>())
+    private var preparingNames: Job? = null
+    internal var nameIndex by mutableStateOf<NameIndex?>(null)
+        private set
+    var entries: List<Entry>
+        get() = treeEntries
+        set(value) {
+            if (value == treeEntries) return
+            treeEntries = value
+            preparingNames?.cancel()
+            nameIndex?.close()
+            nameIndex = null
+            if (value.isEmpty()) return
+            preparingNames = scope.launch {
+                var prepared: NameIndex? = null
+                try {
+                    withContext(Dispatchers.Default) { prepared = NameIndex(value) }
+                    nameIndex = prepared
+                    prepared = null
+                } finally { prepared?.close() }
+            }
+        }
     private var content by mutableStateOf("")
     var source: String
         get() = content

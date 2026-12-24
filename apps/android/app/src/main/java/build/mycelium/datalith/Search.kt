@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
@@ -20,8 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalFocusManager
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,6 +33,24 @@ internal fun SearchSheet(vault: Vault) {
     }
 }
 
+private class NameRows(private val entries: List<Entry>, private val matches: NameMatches) {
+    val size = matches.count().toInt()
+    private val pages = object : android.util.LruCache<Int, List<UInt>>(8) {
+        override fun create(key: Int) = matches.indices((key * 64).toUInt(), 64u)
+    }
+    operator fun get(index: Int) = entries[requireNotNull(pages.get(index / 64))[index % 64].toInt()]
+    fun firstOrNull() = if (size == 0) null else get(0)
+}
+
+@Composable
+private fun matchingNames(vault: Vault, term: String): NameRows? {
+    if (term.isEmpty()) return null
+    val index = vault.nameIndex ?: return null
+    val matches = remember(index, term) { index.find(term) }
+    DisposableEffect(matches) { onDispose { matches.close() } }
+    return remember(matches) { NameRows(vault.entries, matches) }
+}
+
 @Composable
 internal fun Search(vault: Vault, wide: Boolean) {
     val term = vault.query.trim()
@@ -42,7 +59,7 @@ internal fun Search(vault: Vault, wide: Boolean) {
     val manager = LocalFocusManager.current
     val entries = vault.entries
     val state = vault.indexState
-    var names by remember(term, entries) { mutableStateOf<List<Entry>?>(null) }
+    val names = matchingNames(vault, term)
     var failure by remember(term, state) { mutableStateOf<TextKey?>(null) }
     val content = term.codePointCount(0, term.length) >= 3
     fun open(item: Entry, hit: RankedHit? = null) {
@@ -56,17 +73,14 @@ internal fun Search(vault: Vault, wide: Boolean) {
         val first = names?.firstOrNull()
         val hit = vault.results?.firstOrNull()
         if (first != null) open(first)
-        else if (names != null && hit != null) open(hit.item, hit)
+        else if ((names != null || entries.isEmpty()) && hit != null) open(hit.item, hit)
         else vault.pendingReturn = term
     }
     BackHandler(onBack = vault::closeSearch)
     LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
-    LaunchedEffect(term, entries, state, vault.generation, vault.catalog) {
-        if (term.isEmpty()) return@LaunchedEffect
-        val found = withContext(Dispatchers.Default) { searchNames(entries, term) }
-        if (vault.query.trim() != term) return@LaunchedEffect
-        names = found
-        if (vault.pendingReturn == term && found.isNotEmpty()) return@LaunchedEffect submit()
+    LaunchedEffect(term, names, state, vault.generation, vault.catalog) {
+        if (term.isEmpty() || names == null && entries.isNotEmpty() || vault.query.trim() != term) return@LaunchedEffect
+        if (vault.pendingReturn == term && names != null && names.size > 0) return@LaunchedEffect submit()
         if (content && state == IndexState.READY && vault.results == null) {
             try {
                 val hits = vault.search(term).filter { it.highlights.isNotEmpty() }.take(25)
@@ -87,13 +101,23 @@ internal fun Search(vault: Vault, wide: Boolean) {
         val hits = if (content) vault.results else emptyList()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = vault.searchPosition, reverseLayout = true) {
             if (term.isNotEmpty()) {
-                items(names.orEmpty(), key = { "name:" + it.path }) { item ->
-                    SearchResult(item, null) { open(item) }
+                if (names != null) items(names.size, key = { "name:" + names[it].path }) { index ->
+                    val item = names[index]
+                    Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable { open(item) }
+                        .padding(horizontal = Tokens.space4, vertical = Tokens.space2),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.space4)) {
+                        Pixel(item.icon)
+                        Column {
+                            Text(item.title, style = LocalFonts.current.body(bold = true))
+                            if (item.parent.isNotEmpty()) Text(item.parent, color = rgba(colors().textMuted),
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
                 items(hits.orEmpty(), key = { "text:" + it.item.path }) { hit ->
                     SearchResult(hit.item, hit) { open(hit.item, hit) }
                 }
-                if (names?.isEmpty() == true && hits.isNullOrEmpty()) item {
+                if ((names?.size == 0 || entries.isEmpty()) && hits.isNullOrEmpty()) item {
                     val status = when {
                         failure != null -> failure
                         content && state == IndexState.LOADING -> TextKey.INDEXING
@@ -126,11 +150,10 @@ internal fun Search(vault: Vault, wide: Boolean) {
 }
 
 @Composable
-private fun SearchResult(item: Entry, hit: RankedHit?, open: () -> Unit) {
+private fun SearchResult(item: Entry, hit: RankedHit, open: () -> Unit) {
     val muted = rgba(colors().textMuted)
     val selection = rgba(colors().warning).copy(alpha = .3f)
     val snippet = remember(hit, selection) {
-        if (hit == null) return@remember null
         val highlight = SpanStyle(background = selection, fontWeight = FontWeight.SemiBold)
         buildAnnotatedString {
             append(hit.snippet)
@@ -141,7 +164,7 @@ private fun SearchResult(item: Entry, hit: RankedHit?, open: () -> Unit) {
     }
     ListItem(onClick = open, leadingContent = { Pixel(item.icon) },
         trailingContent = {
-            if (hit != null) Surface(shape = if (LocalSquare.current) RectangleShape else CircleShape, color = rgba(colors().surfaceSunken)) {
+            Surface(shape = if (LocalSquare.current) RectangleShape else CircleShape, color = rgba(colors().surfaceSunken)) {
                 val score = hit.displayScore.toString()
                 Text(score, Modifier.padding(horizontal = Tokens.space2, vertical = Tokens.spaceHalf),
                     color = muted, style = MaterialTheme.typography.labelSmall)
@@ -150,7 +173,7 @@ private fun SearchResult(item: Entry, hit: RankedHit?, open: () -> Unit) {
         supportingContent = {
             Column {
                 if (item.parent.isNotEmpty()) Text(item.parent, color = muted)
-                if (snippet != null) Text(snippet)
+                Text(snippet)
             }
         }
     ) {
