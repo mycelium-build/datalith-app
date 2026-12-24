@@ -428,6 +428,10 @@ struct SourceEditor: UIViewRepresentable {
         with: NSRange(location: prefix, length: after.length - prefix - suffix))
       applying = true
       view.selectedRange = old
+      let undo = view.undoManager
+      let automatic = undo?.groupsByEvent == true
+      if automatic { undo?.groupsByEvent = false }
+      undo?.beginUndoGrouping()
       if replacement.isEmpty {
         if old.length > 0 { view.deleteBackward() }
       } else {
@@ -435,6 +439,8 @@ struct SourceEditor: UIViewRepresentable {
       }
       view.selectedRange = NSRange(
         location: Int(change.start), length: Int(change.end - change.start))
+      undo?.endUndoGrouping()
+      if automatic { undo?.groupsByEvent = true }
       applying = false
       document.selection = view.selectedRange
       if !document.value.utf8.elementsEqual(view.text.utf8) { document.edit(view.text) }
@@ -510,7 +516,7 @@ struct SourceEditor: UIViewRepresentable {
       var keys: [TextKey] = [.undo, .redo]
       if note {
         keys += [.bold, .italic, .link]
-        keys += inList ? [.indent, .outdent] : [.heading, .addTask]
+        keys += inList ? [.indent, .outdent, .addTask] : [.heading, .addTask]
       } else {
         keys += [.indent, .outdent, .colon, .dash]
       }
@@ -538,6 +544,8 @@ struct SourceEditor: UIViewRepresentable {
             command == .italic
             ? .italicSystemFont(ofSize: UIFont.labelFontSize)
             : .boldSystemFont(ofSize: UIFont.labelFontSize)
+        case .indent, .outdent:
+          button.setImage(FormatKey.indent(out: command == .outdent), for: .normal)
         case .redo:
           button.setImage(
             Pixel("undo").artworkImage.withHorizontallyFlippedOrientation(), for: .normal)
@@ -558,8 +566,6 @@ struct SourceEditor: UIViewRepresentable {
       case .undo, .redo: return "undo"
       case .link: return "link"
       case .addTask: return "todo"
-      case .indent: return "arrow-right"
-      case .outdent: return "arrow-left"
       default: return "search"
       }
     }
@@ -578,14 +584,9 @@ struct SourceEditor: UIViewRepresentable {
           source: view.text, start: start, end: end,
           style: key == .bold ? .bold : key == .italic ? .italic : .wikiLink)
       case .heading, .addTask:
-        let marker = key == .heading ? "# " : "- [ ] "
-        let source = view.text as NSString
-        let location = source.lineRange(for: range).location
-        let count = UInt32(marker.utf16.count)
-        change = EditorChange(
-          source: source.replacingCharacters(
-            in: NSRange(location: location, length: 0), with: marker), start: start + count,
-          end: end + count)
+        change = applyNoteAction(
+          source: view.text, start: start, end: end,
+          action: key == .heading ? .cycleHeading : .task)
       case .colon, .dash:
         view.insertText(key == .colon ? ":" : "-")
       case .indent, .outdent:
