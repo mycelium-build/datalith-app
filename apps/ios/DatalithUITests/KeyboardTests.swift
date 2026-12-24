@@ -180,3 +180,38 @@ final class KeyboardTests: XCTestCase {
   }
 }
 #endif
+
+#if targetEnvironment(simulator)
+extension KeyboardTests {
+  func testTaskDraftAcrossTerminationAndExternalVaultSwitch() throws {
+    let list = try open("list.todotxt", action: "Add")
+    let first = list.deletingLastPathComponent()
+    let second = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: second, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: second) }
+    try Data("Another vault".utf8).write(to: second.appending(component: "Other.md"))
+    try rapidTap("ticket")
+    XCTAssertEqual(app.textFields.firstMatch.value as? String, "Ticket")
+    app.terminate()
+    let recents = try [first, second].map { root in
+      ["id": root.lastPathComponent, "name": root.lastPathComponent, "location": root.path,
+       "bookmark": try root.bookmarkData().base64EncodedString()]
+    }
+    let data = try JSONEncoder().encode(recents).map { String(format: "%02x", $0) }.joined()
+    let id = second.lastPathComponent
+    app.launchArguments = ["-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, "Other.md", "-showFiles", "NO"]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Another vault"].waitForExistence(timeout: 10))
+    app.open(try XCTUnwrap(URL(string: "datalith://open?vault=\(first.lastPathComponent)&path=list.todotxt")))
+    let confirm = app.alerts.buttons["Open Datalith link"].firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
+    let field = app.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    XCTAssertEqual(field.value as? String, "Ticket")
+    XCTAssertEqual(try Data(contentsOf: list), Data())
+    app.buttons["Add"].firstMatch.tap()
+    try check(list, "Ticket\n")
+  }
+}
+#endif
