@@ -3586,3 +3586,56 @@ fn check_missing_move() {
     assert_eq!(fs::read_to_string(links).unwrap(), "[[Old]]");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn shared_files_preserve_bytes_and_never_replace_an_existing_item() {
+    let dir = scratch("shared-files");
+    let vault = open(&dir, false);
+    fs::create_dir(dir.join("Inbox")).unwrap();
+    let original = "🌲\r\nLast line  ";
+    let path = vault
+        .save_shared_file(
+            "Inbox",
+            "Trip",
+            "Trip.txt",
+            original.as_bytes().to_vec(),
+            true,
+        )
+        .unwrap();
+    assert!(
+        fs::read_to_string(dir.join(&path))
+            .unwrap()
+            .ends_with(original)
+    );
+    fs::write(dir.join("Inbox/Trail.png"), b"keep").unwrap();
+    let bytes = vec![0, 0xff, 5];
+    let new = vault
+        .save_shared_file("Inbox", "Trip", "Trail.png", bytes.clone(), false)
+        .unwrap();
+    assert_ne!(path, new);
+    assert_eq!(fs::read(dir.join("Inbox/Trail.png")).unwrap(), b"keep");
+    assert_eq!(fs::read(dir.join("Inbox/Trail 1.png")).unwrap(), bytes);
+    assert!(
+        fs::read_to_string(dir.join(new))
+            .unwrap()
+            .ends_with("![Trail 1.png](./Trail%201%2Epng)")
+    );
+    for (folder, title, name) in [
+        ("../", "Trip", "a.txt"),
+        ("Inbox", "bad/title", "a.png"),
+        ("Inbox", "Trip", "../a.png"),
+        ("gone", "Trip", "a.png"),
+    ] {
+        assert!(
+            vault
+                .save_shared_file(folder, title, name, bytes.clone(), false)
+                .is_err()
+        );
+    }
+    assert!(matches!(
+        open(&dir, true).save_shared_file("", "Trip", "Trail.png", bytes, false),
+        Err(VaultError::ReadOnly)
+    ));
+    assert_eq!(fs::read_dir(dir.join("Inbox")).unwrap().count(), 4);
+    fs::remove_dir_all(dir).unwrap();
+}

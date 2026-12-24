@@ -276,7 +276,7 @@ impl MobileVault {
         self.create_available_bytes(path, data.as_bytes(), fallback)
     }
 
-    fn create_available_bytes(
+    pub(crate) fn create_available_bytes(
         &self,
         path: &str,
         data: &[u8],

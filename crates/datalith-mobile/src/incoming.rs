@@ -103,8 +103,70 @@ pub fn shared_note_title(title: &str, content: &str) -> String {
     }
 }
 
+fn note_path(folder: &str, title: &str) -> Result<String, VaultError> {
+    if !folder.is_empty() && !safe_relative(folder) {
+        return Err(VaultError::Unavailable);
+    }
+    let name = child_name(TextKey::NewNote, title)
+        .filter(|n| n.len() <= 240)
+        .ok_or(VaultError::Unavailable)?;
+    Ok(if folder.is_empty() {
+        name
+    } else {
+        format!("{folder}/{name}")
+    })
+}
+
 #[uniffi::export]
 impl MobileVault {
+    /// Import text verbatim or keep an attachment beside a new Markdown note.
+    /// Both creations are exclusive. A failed second write never removes a file.
+    /// # Errors
+    /// Refuses invalid names, a missing folder or a read-only grant.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI maps owned bytes to Kotlin ByteArray like DocumentProvider.read"
+    )]
+    pub fn save_shared_file(
+        &self,
+        folder: &str,
+        title: &str,
+        filename: &str,
+        data: Vec<u8>,
+        is_text: bool,
+    ) -> Result<String, VaultError> {
+        use datalith_core::file_types::FileKind;
+        let _ = note_path(folder, title)?;
+        if crate::invalid_name_text(filename).is_some() || filename.len() > 240 {
+            return Err(VaultError::Unavailable);
+        }
+        if is_text
+            && let Ok(body) = std::str::from_utf8(&data)
+            && !body.trim().is_empty()
+            && !body.contains('\0')
+        {
+            return self.save_shared_note(folder, title, body);
+        }
+        let path = if folder.is_empty() {
+            filename.to_owned()
+        } else {
+            format!("{folder}/{filename}")
+        };
+        let saved = self.create_available_bytes(&path, &data, false)?;
+        let leaf = saved.rsplit('/').next().ok_or(VaultError::Unavailable)?;
+        let prefix = if matches!(
+            FileKind::for_path(std::path::Path::new(leaf)),
+            Some(FileKind::Image)
+        ) {
+            "!"
+        } else {
+            ""
+        };
+        let label = leaf.replace('[', r"\[").replace(']', r"\]");
+        let target = utf8_percent_encode(leaf, NON_ALPHANUMERIC);
+        self.save_shared_note(folder, title, &format!("{prefix}[{label}](./{target})"))
+    }
+
     /// Invoke only after the user confirms the destination and title.
     /// # Errors
     /// Rejects missing folders, invalid titles, empty content and read-only grants.
@@ -114,20 +176,10 @@ impl MobileVault {
         title: &str,
         content: &str,
     ) -> Result<String, VaultError> {
-        if (!folder.is_empty() && !safe_relative(folder))
-            || content.trim().is_empty()
-            || content.contains('\0')
-        {
+        if content.trim().is_empty() || content.contains('\0') {
             return Err(VaultError::Unavailable);
         }
-        let name = child_name(TextKey::NewNote, title)
-            .filter(|n| n.len() <= 240)
-            .ok_or(VaultError::Unavailable)?;
-        let path = if folder.is_empty() {
-            name
-        } else {
-            format!("{folder}/{name}")
-        };
+        let path = note_path(folder, title)?;
         let mut properties = vec![("title".to_owned(), title.trim().to_owned())];
         let value = content.trim();
         if (value.starts_with("https://") || value.starts_with("http://"))
