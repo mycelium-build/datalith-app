@@ -73,7 +73,9 @@ struct MoveSheet: View {
             if parent == path { Pixel("check").foregroundStyle(Color(rgba: colors.accent)) }
           }
         }.disabled(entry.parent == path).accessibilityAddTraits(parent == path ? .isSelected : [])
-      }.searchable(text: $filter, prompt: text(key: .filterFolders))
+          .listRowBackground(Color(rgba: colors.surface))
+      }.listStyle(.plain).scrollContentBackground(.hidden).themedSurface()
+        .searchable(text: $filter, prompt: text(key: .filterFolders))
         .navigationTitle(text(key: .moveTo)).navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button(text(key: .cancel)) { dismiss() } }

@@ -197,7 +197,7 @@ struct SourceEditor: UIViewRepresentable {
     let accent = UIColor(Color(rgba: colors.accent))
     let muted = UIColor(Color(rgba: colors.textMuted))
     let settings = "\(fonts.title.rawValue)\(fonts.serifHeadings)\(fonts.code.rawValue)"
-    if coordinator.baseFont != font || coordinator.ink != ink || coordinator.accent != accent
+    if coordinator.baseFont != font || coordinator.colors != colors || coordinator.ink != ink
       || coordinator.styleSettings != settings || coordinator.catalog !== catalog
       || coordinator.styleWidth != view.bounds.width
     {
@@ -210,7 +210,7 @@ struct SourceEditor: UIViewRepresentable {
       coordinator.accent = accent
       coordinator.fonts = fonts
       coordinator.points = bodyPoints
-      if view.font == nil || !note {
+      if view.font == nil || !note || vault?.newTitle != nil {
         view.font = font
         view.textColor = ink
       }
@@ -219,6 +219,14 @@ struct SourceEditor: UIViewRepresentable {
     coordinator.path = path
     coordinator.catalog = catalog
     coordinator.toolbar.tintColor = ink
+    if coordinator.colors != colors || coordinator.toolbar.standardAppearance.backgroundColor == nil {
+      let bar = UIToolbarAppearance()
+      bar.configureWithOpaqueBackground()
+      bar.backgroundColor = UIColor(Color(rgba: colors.surfaceBar))
+      bar.shadowColor = UIColor(Color(rgba: colors.hairline))
+      coordinator.toolbar.standardAppearance = bar
+      coordinator.toolbar.scrollEdgeAppearance = bar
+    }
     coordinator.colors = colors
     coordinator.stylePanel(view)
     if let title = vault?.newTitle {
@@ -374,7 +382,7 @@ struct SourceEditor: UIViewRepresentable {
               run = UIFont(descriptor: descriptor, size: run.pointSize)
             }
             storage.addAttributes(
-              [.font: run, .foregroundColor: span.link == nil ? ink : accent], range: inner)
+              [.font: run, .foregroundColor: span.link == nil ? ink : UIColor(Color(rgba: colors.textLink))], range: inner)
           }
         }
         Self.colorYAML(storage, frontMatter: true, key: accent, muted: muted)

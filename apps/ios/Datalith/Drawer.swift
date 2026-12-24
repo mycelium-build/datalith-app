@@ -57,9 +57,9 @@ private struct FileCommands: View {
       ShareLink(item: vault.source) { commandLabel(.share, "share") }
     }
     Divider()
-    Button(role: .destructive) {
+    Button {
       vault.perform(.delete(entry))
-    } label: { commandLabel(.delete, "trash") }
+    } label: { DeleteLabel() }
       .disabled(locked)
   }
 }
@@ -331,6 +331,7 @@ struct SlidingDrawer: View {
   @AppStorage("showFiles") private var showFiles = true
   @State private var compactColumn = NavigationSplitViewColumn.detail
   @State private var searchSheet = false
+  @Environment(\.colors) private var colors
   @State private var settings = false
   @State private var switching = false
   @State private var importAfterDismiss = false
@@ -387,7 +388,7 @@ struct SlidingDrawer: View {
           }
         }.accessibilityHidden(compact && vault.drawer)
         if compact {
-          Color(rgba: palette(dark: false).text).opacity(0.35 * position / width).ignoresSafeArea()
+          Color(rgba: colors.text).opacity(0.35 * position / width).ignoresSafeArea()
             .onTapGesture { vault.drawer = false }.accessibilityHidden(true)
           Group {
             if vault.name.isEmpty {
@@ -476,7 +477,7 @@ struct SlidingDrawer: View {
           } label: {
             commandLabel(.close, "close")
           }.labelStyle(.iconOnly)
-        }.padding(Tokens.space4).background(.regularMaterial)
+        }.padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
       }
     }
     .sheet(
@@ -493,6 +494,7 @@ struct SlidingDrawer: View {
           importAfterDismiss = true
           switching = false
         }
+        .themedSurface()
         .navigationTitle(text(key: .vaults)).navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {

@@ -13,6 +13,7 @@ extension EnvironmentValues {
     if #available(iOS 27.1, *) { return toolbarVerticalEdge != nil }
     return false
   }
+  @Entry var square = false
   @Entry var colors = palette(dark: false)
 }
 
@@ -36,9 +37,12 @@ struct Pixel: View {
   // UIKit menus require an Image to carry the icon across the SwiftUI boundary.
   var image: Image { Image(uiImage: artworkImage) }
 
-  var artworkImage: UIImage {
+  var artworkImage: UIImage { artwork(ink: nil) }
+
+  func artwork(ink: UIColor?) -> UIImage {
     let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
     let icon = renderer.image { context in
+      ink?.setFill()
       let unit = side / 7
       let grid =
         name == "share"
@@ -54,7 +58,7 @@ struct Pixel: View {
         }
       }
     }
-    return icon.withRenderingMode(.alwaysTemplate)
+    return icon.withRenderingMode(ink == nil ? .alwaysTemplate : .alwaysOriginal)
   }
 
   var body: some View { image.accessibilityHidden(true) }
@@ -74,6 +78,43 @@ extension View {
       toolbarVerticalCompressionBehavior(.prefersToolbarItems)
     } else {
       self
+    }
+  }
+}
+
+extension ThemeVariant {
+  var readableColors: Palette {
+    var result = colors
+    result.textLink = readableLink
+    result.textOnAccent = readableOnAccent
+    return result
+  }
+}
+
+private struct ThemedSurface: ViewModifier {
+  @Environment(\.colors) private var colors
+
+  func body(content: Content) -> some View {
+    content.background(Color(rgba: colors.surface).ignoresSafeArea())
+      .foregroundStyle(Color(rgba: colors.text), Color(rgba: colors.textMuted))
+      .tint(Color(rgba: colors.text))
+      .toolbarBackground(Color(rgba: colors.surfaceBar), for: .navigationBar, .bottomBar)
+      .toolbarBackgroundVisibility(.visible, for: .navigationBar, .bottomBar)
+  }
+}
+
+extension View {
+  func themedSurface() -> some View { modifier(ThemedSurface()) }
+}
+
+struct DeleteLabel: View {
+  @Environment(\.colors) private var colors
+
+  var body: some View {
+    Label {
+      Text(text(key: .delete)).foregroundStyle(Color(rgba: colors.text))
+    } icon: {
+      Image(uiImage: Pixel("trash").artwork(ink: UIColor(Color(rgba: colors.danger))))
     }
   }
 }

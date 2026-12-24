@@ -61,7 +61,7 @@ struct BaseReader: View {
             ShareLink(item: draft) { Text(text(key: .exportDraft)) }
             Button(text(key: .discard), role: .destructive) { vault.discardPendingCell() }
           }.disabled(vault.busy)
-        }.padding(Tokens.space2).background(.regularMaterial)
+        }.padding(Tokens.space2).background(Color(rgba: colors.surfaceBar))
       }
       if let failure {
         ScrollView { Text(failure).textSelection(.enabled).padding(Tokens.space4) }

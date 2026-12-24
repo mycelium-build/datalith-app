@@ -207,12 +207,14 @@ struct Search: View {
         Button(text(key: .cancel)) { vault.closeSearch() }
       }.padding(Tokens.space4)
     }
+    .themedSurface()
     .onAppear { focused = true }
     .task(id: key) { await update(key) }
   }
 }
 
 private struct SearchResult: View {
+  @Environment(\.square) private var square
   @Environment(\.colors) var colors
   let item: Entry
   let hit: RankedHit?
@@ -240,7 +242,9 @@ private struct SearchResult: View {
             Text(hit.displayScore, format: .number)
               .fixedSize()
               .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-              .padding(.horizontal, Tokens.space2).background(.quaternary, in: Capsule())
+              .padding(.horizontal, Tokens.space2).background(
+                Color(rgba: colors.surfaceSunken),
+                in: RoundedRectangle(cornerRadius: square ? Tokens.radiusNone : Tokens.radiusFull))
           }
         }
         if !item.parent.isEmpty {

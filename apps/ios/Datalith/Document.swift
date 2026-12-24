@@ -60,7 +60,7 @@ struct Document: View {
                   }
                 }
               }.frame(height: CGFloat(min(3, writer.suggestions.count)) * Tokens.rowIos).background(
-                .regularMaterial)
+                Color(rgba: colors.surfaceBar))
             }
           }
           .frame(maxWidth: Tokens.measure)
@@ -130,7 +130,7 @@ struct Document: View {
         .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       }
     }
-    .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())
+    .themedSurface().font(fonts.interface.font())
     .navigationTitle(showsEditorToolbar && vault.newTitle == nil ? vault.current?.title ?? "" : "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -171,7 +171,7 @@ struct Document: View {
         if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
         ToolbarItem(placement: vertical ? .bottomBar : .confirmationAction) {
           Button(action: appendTask) { commandLabel(.add, "plus") }
-            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
+            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent)).foregroundStyle(Color(rgba: colors.textOnAccent))
         }
       } else if !finding {
         if vault.current != nil {
@@ -209,7 +209,7 @@ struct Document: View {
               commandLabel(isList ? .add : .edit, isList ? "plus" : "pen")
             }
             .disabled(vault.readOnly)
-            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
+            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent)).foregroundStyle(Color(rgba: colors.textOnAccent))
           }.visibilityPriority(.high)
         }
       }
@@ -226,21 +226,21 @@ struct Document: View {
           Text(error)
           Spacer()
           Button { vault.error = nil } label: { commandLabel(.close, "close") }
-        }.padding(Tokens.space4).background(.regularMaterial)
+        }.padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
       } else if vault.current?.icon == "base", let edit = vault.baseUndo, !vault.composing {
         HStack {
           Text(text(key: .changeSaved))
           Spacer()
           Button(text(key: .undo)) { vault.undoBase(edit) }
           Button { vault.baseUndo = nil } label: { commandLabel(.close, "close") }
-        }.padding(Tokens.space4).background(.regularMaterial)
+        }.padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
       } else if isList, let deletion = vault.taskDeletion, !vault.composing {
         HStack {
           Text(text(key: .taskDeleted))
           Spacer()
           Button(text(key: .undo)) { vault.undoTask(deletion) }
           Button { vault.taskDeletion = nil } label: { commandLabel(.close, "close") }
-        }.padding(Tokens.space4).background(.regularMaterial)
+        }.padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
       } else if vault.adding {
         @Bindable var vault = vault
         AddTaskField(value: $vault.taskText, submit: appendTask)
@@ -340,7 +340,7 @@ struct Document: View {
     } label: {
       commandLabel(.done, "check")
     }
-    .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
+    .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent)).foregroundStyle(Color(rgba: colors.textOnAccent))
     .disabled(vault.busy)
   }
 
@@ -405,6 +405,7 @@ struct Document: View {
 
 // A SwiftUI single-line TextField resigns on Return, even if focus is requested again.
 private struct AddTaskField: UIViewRepresentable {
+  @Environment(\.colors) private var colors
   @Binding var value: String
   let submit: () -> Void
 
@@ -422,6 +423,8 @@ private struct AddTaskField: UIViewRepresentable {
   }
 
   func updateUIView(_ field: UITextField, context: Context) {
+    field.textColor = UIColor(Color(rgba: colors.text))
+    field.tintColor = UIColor(Color(rgba: colors.accent))
     context.coordinator.parent = self
     if field.text != value, !field.showsPrediction(in: field.text ?? "", over: value) {
       field.text = value
@@ -473,6 +476,7 @@ private struct VaultImage: View {
 }
 
 private struct CellFeedback: View {
+  @Environment(\.colors) private var colors
   @Environment(Vault.self) private var vault
   @Bindable var cell: CellDraft
 
@@ -480,7 +484,7 @@ private struct CellFeedback: View {
     VStack {
       if let error = cell.validation {
         Label { Text(error) } icon: { Pixel("triangle-alert") }
-          .padding(Tokens.space2).frame(maxWidth: .infinity).background(.regularMaterial)
+          .padding(Tokens.space2).frame(maxWidth: .infinity).background(Color(rgba: colors.surfaceBar))
       }
     }
     .alert(text(key: .conflict), isPresented: $cell.conflict) {
@@ -496,6 +500,7 @@ private struct CellFeedback: View {
 }
 
 private struct DefinitionStatus: View {
+  @Environment(\.colors) private var colors
   let writer: Autosave
   @Environment(Vault.self) private var vault
   @State private var message: String?
@@ -507,7 +512,7 @@ private struct DefinitionStatus: View {
     VStack(alignment: .leading) {
       if let message {
         Text(message).font(.caption).lineLimit(3).padding(Tokens.space2)
-          .frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
+          .frame(maxWidth: .infinity, alignment: .leading).background(Color(rgba: colors.surfaceBar))
       }
     }
     .task(id: input) {

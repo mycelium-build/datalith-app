@@ -657,7 +657,7 @@ struct NoteImage: View {
           NavigationStack {
             Image(uiImage: bitmap).resizable().scaledToFit().accessibilityLabel(label)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
-              .background(Color(rgba: palette(dark: true).surface).ignoresSafeArea())
+              .background(Color(rgba: colors.surface).ignoresSafeArea())
               .gesture(DragGesture().onEnded { drag in
                 if drag.translation.height > max(Tokens.rowIos, abs(drag.translation.width)) {
                   preview = false
@@ -666,10 +666,10 @@ struct NoteImage: View {
               .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                   Button { preview = false } label: { commandLabel(.close, "close") }
-                    .tint(Color(rgba: palette(dark: true).text))
+                    .tint(Color(rgba: colors.text))
                 }
               }
-          }.preferredColorScheme(.dark)
+          }
         }
       } else if !permitted || failed {
         placeholder
@@ -806,6 +806,7 @@ private struct NoteMatches: PreferenceKey {
 }
 
 struct NoteFind: ViewModifier {
+  @Environment(\.colors) private var colors
   @Binding var presented: Bool
   @Binding var position: ScrollPosition
   @FocusState private var focused: Bool
@@ -857,7 +858,7 @@ struct NoteFind: ViewModifier {
             }
           }
           .labelStyle(.iconOnly).buttonStyle(.borderless)
-          .padding(.horizontal, Tokens.space3).background(.regularMaterial)
+          .padding(.horizontal, Tokens.space3).background(Color(rgba: colors.surfaceBar))
         }
       }
   }

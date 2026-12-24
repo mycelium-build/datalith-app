@@ -160,8 +160,6 @@ extension Vault {
 }
 
 struct TaskEditor: View {
-  @Environment(\.colorScheme) private var scheme
-  @State private var danger: UInt32?
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
   @Environment(\.colors) var colors
@@ -193,46 +191,46 @@ struct TaskEditor: View {
   var body: some View {
     @Bindable var vault = vault
     NavigationStack {
-      Form {
-        Section {
-          TextField(text(key: .description), text: $vault.taskText, axis: .vertical)
-            .tint(Color(rgba: colors.accent))
-          if let failure = vault.autosave?.failure, let error = vault.error {
-            Label { Text(error) } icon: { Pixel("triangle-alert") }
-            if failure == .Conflict {
-              Button(text(key: .keepCopy)) { resolve(keep: true) }
-              Button(text(key: .reload), role: .destructive) { resolve(keep: false) }
+      List {
+        Group {
+          Section {
+            TextField(text(key: .description), text: $vault.taskText, axis: .vertical)
+              .tint(Color(rgba: colors.accent))
+            if let failure = vault.autosave?.failure, let error = vault.error {
+              Label { Text(error) } icon: { Pixel("triangle-alert") }
+              if failure == .Conflict {
+                Button(text(key: .keepCopy)) { resolve(keep: true) }
+                Button(text(key: .reload), role: .destructive) { resolve(keep: false) }
+              }
             }
           }
-        }
-        Section {
-          let row = row
-          Picker(text(key: .priority), selection: Binding(
-            get: { row?.priority ?? "" },
-            set: { changeField(setTaskPriority(source: template, line: line, priority: $0)) }
-          )) {
-            Text(text(key: .noPriority)).tag("")
-            ForEach(["A", "B", "C", "D", "E"], id: \.self) { Text($0).tag($0) }
+          Section {
+            let row = row
+            Picker(text(key: .priority), selection: Binding(
+              get: { row?.priority ?? "" },
+              set: { changeField(setTaskPriority(source: template, line: line, priority: $0)) }
+            )) {
+              Text(text(key: .noPriority)).tag("")
+              ForEach(["A", "B", "C", "D", "E"], id: \.self) { Text($0).tag($0) }
+            }
+            let format = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+            let created = row?.date ?? ""
+            Toggle(text(key: .created), isOn: Binding(
+              get: { !created.isEmpty },
+              set: { changeField(setTaskDate(source: template, line: line, date: $0 ? Date.now.formatted(format) : "")) }
+            ))
+            if let date = try? format.parse(created) {
+              DatePicker(text(key: .date), selection: Binding(
+                get: { date }, set: { changeField(setTaskDate(source: template, line: line, date: $0.formatted(format))) }
+              ), displayedComponents: .date)
+            }
           }
-          let format = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
-          let created = row?.date ?? ""
-          Toggle(text(key: .created), isOn: Binding(
-            get: { !created.isEmpty },
-            set: { changeField(setTaskDate(source: template, line: line, date: $0 ? Date.now.formatted(format) : "")) }
-          ))
-          if let date = try? format.parse(created) {
-            DatePicker(text(key: .date), selection: Binding(
-              get: { date }, set: { changeField(setTaskDate(source: template, line: line, date: $0.formatted(format))) }
-            ), displayedComponents: .date)
-          }
-        }
-        Button { apply(.child) } label: { commandLabel(.addSubtask, "plus") }
-          .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        Button(role: .destructive) { apply(.delete) } label: {
-          commandLabel(.delete, "trash")
-            .foregroundStyle(Color(rgba: danger ?? colors.danger))
-        }
+          Button { apply(.child) } label: { commandLabel(.addSubtask, "plus") }
+            .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          Button { apply(.delete) } label: { DeleteLabel() }
+        }.listRowBackground(Color(rgba: colors.surface))
       }
+      .listStyle(.plain).scrollContentBackground(.hidden).themedSurface()
       .navigationTitle(text(key: .editTask)).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -250,11 +248,6 @@ struct TaskEditor: View {
     }
     .disabled(vault.busy)
     .overlay { DownloadProgress() }
-    .task(id: scheme) {
-      let dark = scheme == .dark
-      let selected = await Task.detached { try? currentTheme(dark: dark).variant.colors.danger }.value
-      if !Task.isCancelled { danger = selected }
-    }
     .presentationDetents([.fraction(0.75), .large])
   }
 }

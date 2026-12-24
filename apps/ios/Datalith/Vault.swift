@@ -181,6 +181,7 @@ extension Entry {
     UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["recents"] == nil
     ? .standard : nil
 
+  let preferences: Preferences
   var name = ""
   var entries: [Entry] = [] { didSet { generation += 1 } }
   var loading = false
@@ -882,7 +883,9 @@ extension Entry {
   }
   private var core: MobileVault?
 
-  init(core: MobileVault? = nil, identity: String? = nil, folder: Folder? = nil) {
+  init(core: MobileVault? = nil, identity: String? = nil, folder: Folder? = nil,
+       preferences: Preferences = Preferences()) {
+    self.preferences = preferences
     self.folder = folder
     if folder != nil { readOnly = false }
     self.core = core
@@ -1342,7 +1345,8 @@ extension Entry {
           } catch {
             self.error = text(key: .unavailable)
           }
-        } else if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
+        } else if hasBody || documentMode(preference: preferences.opening.mode, path: entry.path,
+                                          readOnly: readOnly, created: creating) == .editing {
           beginEditing()
         }
         if !search.presented {

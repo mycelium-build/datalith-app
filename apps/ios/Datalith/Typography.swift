@@ -197,25 +197,7 @@ struct Heading: View {
   }
 }
 
-struct Settings: View {
-  @Environment(Typography.self) var fonts
-  var body: some View {
-    List {
-      NavigationLink {
-        FontSettings()
-      } label: {
-        HStack {
-          Pixel("variables")
-          Text(text(key: .fonts)).font(fonts.interface.font())
-        }
-      }
-    }
-    .listStyle(.plain)
-    .navigationTitle(text(key: .settings)).navigationBarTitleDisplayMode(.inline)
-  }
-}
-
-private struct FontSettings: View {
+struct FontSettings: View {
   @Environment(Vault.self) var vault
   @Environment(\.colors) var colors
   @Environment(Typography.self) var fonts
@@ -228,19 +210,18 @@ private struct FontSettings: View {
         if fonts.serifTitle || fonts.serifHeadings {
           row(.serifFont, $fonts.title, choices: Face.serifs)
         }
+        Divider()
+        preview
+        Divider()
         row(.interface, $fonts.interface)
         row(.reading, $fonts.reading)
         row(.code, $fonts.code)
-        preview
       }.font(fonts.interface.font()).padding(Tokens.space6)
-    }.navigationTitle(text(key: .fonts)).navigationBarTitleDisplayMode(.inline)
+    }.settingsPage(text(key: .fonts))
   }
   @ViewBuilder private func selector(_ key: TextKey, _ binding: Binding<Bool>) -> some View {
     Text(text(key: key)).bold()
-    Picker(text(key: key), selection: binding) {
-      Text(text(key: .pixel)).tag(false)
-      Text(text(key: .serif)).tag(true)
-    }.pickerStyle(.segmented)
+    Segments(first: .pixel, second: .serif, secondSelected: binding)
   }
 
   private var preview: some View {
@@ -260,17 +241,17 @@ private struct FontSettings: View {
           } label: {
             HStack {
               Text(item.rawValue).font(item.font(key == .serifFont ? 21 : 17)).foregroundStyle(
-                .primary)
+                Color(rgba: colors.text))
               Spacer()
               if item == face.wrappedValue {
                 Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.accent))
               }
             }.frame(minHeight: Tokens.rowIos)
           }.accessibilityAddTraits(item == face.wrappedValue ? .isSelected : [])
-            .listRowSeparator(.hidden)
+            .listRowSeparator(.hidden).listRowBackground(Color(rgba: colors.surface))
         }
-        if key == .serifFont { preview.listRowSeparator(.hidden) }
-      }.listStyle(.plain).navigationTitle(text(key: key))
+        if key == .serifFont { preview.listRowSeparator(.hidden).listRowBackground(Color(rgba: colors.surface)) }
+      }.listStyle(.plain).scrollContentBackground(.hidden).settingsPage(text(key: key))
     } label: {
       HStack {
         VStack(alignment: .leading) {

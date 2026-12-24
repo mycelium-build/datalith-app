@@ -27,7 +27,8 @@ struct BaseGraph: View {
           } else if voiceOver {
             List(model.nodes, id: \.path) { node in
               Button(node.label) { open(node) }.accessibilityHint(node.path)
-            }
+                .listRowBackground(Color(rgba: colors.surface))
+            }.listStyle(.plain).scrollContentBackground(.hidden)
           } else {
             ZStack(alignment: .topTrailing) {
               let frame = scene.frame

@@ -2,15 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct FirstLaunch: View {
-  @Environment(\.colorScheme) var scheme
+  @Environment(\.colorScheme) var systemScheme
   @Environment(\.scenePhase) var phase
-  @State private var vault = Vault()
+  @State private var vault: Vault
   @State private var fonts = Typography()
   @State private var backgrounded = false
   @State private var picking = false
   @State private var recovering: Recent?
+
+  init(preferences: Preferences) {
+    _vault = State(initialValue: Vault(preferences: preferences))
+  }
+
   var body: some View {
-    let colors = palette(dark: scheme == .dark)
+    let appearance = vault.preferences.appearance.mode
+    let scheme = appearance.scheme ?? systemScheme
+    let variant = vault.preferences.choices[scheme == .dark]?.variant
+    let colors = variant?.readableColors ?? palette(dark: scheme == .dark)
     SlidingDrawer(picking: Binding(get: { picking }, set: { showing in
       if showing { vault.beginPicking() }
       picking = showing
@@ -32,14 +40,15 @@ struct FirstLaunch: View {
           vault.flushBackground()
         } else if phase == .active && backgrounded {
           backgrounded = false
+          vault.preferences.reload()
           vault.foreground()
         }
       }
       .overlay {
         if vault.loading {
-          ProgressView(text(key: .loading)).padding(Tokens.space6).background(.regularMaterial)
+          ProgressView(text(key: .loading)).padding(Tokens.space6).background(Color(rgba: colors.surfaceBar))
         } else if vault.waitingForCache {
-          ProgressView(text(key: .stillLoading)).padding(Tokens.space6).background(.regularMaterial)
+          ProgressView(text(key: .stillLoading)).padding(Tokens.space6).background(Color(rgba: colors.surfaceBar))
         } else if !vault.taskEditing { DownloadProgress() }
       }
       .alert(
@@ -127,8 +136,12 @@ struct FirstLaunch: View {
       } message: {
         Text(vault.error ?? "")
       }
+      .overlay(alignment: .bottom) { PreferenceNotice() }
+      .environment(\.colorScheme, scheme)
+      .background(WindowAppearance(mode: appearance))
+      .environment(vault.preferences).environment(\.square, variant?.square ?? false)
       .environment(vault).environment(fonts).environment(\.colors, colors)
-      .foregroundStyle(Color(rgba: colors.text)).tint(Color(rgba: colors.text))
+      .foregroundStyle(Color(rgba: colors.text), Color(rgba: colors.textMuted)).tint(Color(rgba: colors.text))
   }
 }
 
@@ -248,6 +261,7 @@ struct VaultChooser: View {
 }
 
 struct DownloadProgress: View {
+  @Environment(\.colors) private var colors
   @Environment(Vault.self) private var vault
   var body: some View {
     if let path = vault.downloading {
@@ -255,12 +269,13 @@ struct DownloadProgress: View {
         ProgressView(text(key: .downloading))
         Text(path)
         Button(text(key: .cancel)) { vault.cancelDownload() }
-      }.padding(Tokens.space6).background(.regularMaterial)
+      }.padding(Tokens.space6).background(Color(rgba: colors.surfaceBar))
     }
   }
 }
 
 private struct LostVaultCopies: View {
+  @Environment(\.colors) private var colors
   let recent: Recent
   var remove: (() -> Void)? = nil
   @Environment(\.dismiss) private var dismiss
@@ -275,40 +290,43 @@ private struct LostVaultCopies: View {
   var body: some View {
     NavigationStack {
       List {
-        if remove != nil { Text(text(key: .exportBeforeRemoval)) }
-        if loading { ProgressView() }
-        if failed { Text(text(key: .unavailable)) }
-        if !failed && !loading && copies.isEmpty && drafts.isEmpty { Text(text(key: .noResults)) }
-        if !drafts.isEmpty {
-          Section(text(key: .exportDraft)) {
-            ForEach(drafts.indices, id: \.self) { i in
-              Button {
-                selected = drafts[i]
-                exporting = true
-              } label: {
-                HStack { Text(drafts[i].path ?? recent.name); Spacer(); Pixel("share") }
+        Group {
+          if remove != nil { Text(text(key: .exportBeforeRemoval)) }
+          if loading { ProgressView() }
+          if failed { Text(text(key: .unavailable)) }
+          if !failed && !loading && copies.isEmpty && drafts.isEmpty { Text(text(key: .noResults)) }
+          if !drafts.isEmpty {
+            Section(text(key: .exportDraft)) {
+              ForEach(drafts.indices, id: \.self) { i in
+                Button {
+                  selected = drafts[i]
+                  exporting = true
+                } label: {
+                  HStack { Text(drafts[i].path ?? recent.name); Spacer(); Pixel("share") }
+                }
               }
             }
           }
-        }
-        ForEach([true, false], id: \.self) { protected in
-          let files = copies.filter { $0.inRecovery == protected }
-          if !files.isEmpty {
-            Section(text(key: protected ? .recoveryCopies : .undoOptions)) {
-              ForEach(files, id: \.backupPath) { copy in
-                ShareLink(item: copy.exportURL) {
-                  HStack { Text(copy.originalPath); Spacer(); Pixel("share") }
-                }.accessibilityLabel(text(key: .share) + " " + copy.originalPath)
+          ForEach([true, false], id: \.self) { protected in
+            let files = copies.filter { $0.inRecovery == protected }
+            if !files.isEmpty {
+              Section(text(key: protected ? .recoveryCopies : .undoOptions)) {
+                ForEach(files, id: \.backupPath) { copy in
+                  ShareLink(item: copy.exportURL) {
+                    HStack { Text(copy.originalPath); Spacer(); Pixel("share") }
+                  }.accessibilityLabel(text(key: .share) + " " + copy.originalPath)
+                }
               }
             }
           }
-        }
-        if let remove, !loading && !failed {
-          Section {
-            Button(text(key: .remove), role: .destructive, action: remove)
+          if let remove, !loading && !failed {
+            Section {
+              Button(text(key: .remove), role: .destructive, action: remove)
+            }
           }
-        }
+        }.listRowBackground(Color(rgba: colors.surface))
       }
+      .listStyle(.plain).scrollContentBackground(.hidden).themedSurface()
       .navigationTitle(recent.name)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -339,5 +357,41 @@ private struct LostVaultCopies: View {
     drafts = notes ?? []
     copies = files ?? []
     loading = false
+  }
+}
+
+private extension ThemePreference {
+  var scheme: ColorScheme? {
+    switch self {
+    case .system: nil
+    case .light: .light
+    case .dark: .dark
+    }
+  }
+}
+
+// Apply the same traits to UIKit presentations and input views outside the SwiftUI tree.
+private struct WindowAppearance: UIViewRepresentable {
+  let mode: ThemePreference
+
+  final class Anchor: UIView {
+    var style: UIUserInterfaceStyle = .unspecified {
+      didSet { if oldValue != style { window?.overrideUserInterfaceStyle = style } }
+    }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      window?.overrideUserInterfaceStyle = style
+    }
+  }
+
+  func makeUIView(context: Context) -> Anchor { Anchor() }
+
+  func updateUIView(_ view: Anchor, context: Context) {
+    switch mode {
+    case .system: view.style = .unspecified
+    case .light: view.style = .light
+    case .dark: view.style = .dark
+    }
   }
 }
