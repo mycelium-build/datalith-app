@@ -84,6 +84,12 @@ pub fn shared_note_title(title: &str, content: &str) -> String {
         .map(str::trim)
         .find(|s| !s.is_empty())
         .unwrap_or_default();
+    let source = source
+        .strip_prefix("https://")
+        .or_else(|| source.strip_prefix("http://"))
+        .and_then(|url| url.split(['/', '?', '#']).next())
+        .and_then(|authority| authority.rsplit('@').next())
+        .map_or(source, |host| host.strip_prefix("www.").unwrap_or(host));
     let mut name = String::new();
     for c in source.lines().next().unwrap_or_default().chars() {
         if name.len().saturating_add(c.len_utf8()) > 200 {
@@ -103,11 +109,11 @@ pub fn shared_note_title(title: &str, content: &str) -> String {
     }
 }
 
-fn note_path(folder: &str, title: &str) -> Result<String, VaultError> {
+fn document_path(folder: &str, title: &str, kind: TextKey) -> Result<String, VaultError> {
     if !folder.is_empty() && !safe_relative(folder) {
         return Err(VaultError::Unavailable);
     }
-    let name = child_name(TextKey::NewNote, title)
+    let name = child_name(kind, title)
         .filter(|n| n.len() <= 240)
         .ok_or(VaultError::Unavailable)?;
     Ok(if folder.is_empty() {
@@ -203,9 +209,22 @@ impl MobileVault {
         data: Vec<u8>,
         is_text: bool,
     ) -> Result<String, VaultError> {
-        let _ = note_path(folder, title)?;
-        if crate::invalid_name_text(filename).is_some() || filename.len() > 240 {
+        let length = u64::try_from(data.len()).map_err(|_| VaultError::Unavailable)?;
+        if filename.contains(['/', '\\']) || length > shared_file_limit_bytes() {
             return Err(VaultError::Unavailable);
+        }
+        let filename = safe_shared_filename(filename);
+        let extension = std::path::Path::new(&filename)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .unwrap_or_default();
+        if extension.eq_ignore_ascii_case("todotxt") {
+            let path = document_path(folder, title, TextKey::NewTasks)?;
+            return self.create_available_bytes(&path, &data, false);
+        }
+        let note = document_path(folder, title, TextKey::NewNote)?;
+        if extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown") {
+            return self.create_available_bytes(&note, &data, false);
         }
         if is_text
             && let Ok(body) = std::str::from_utf8(&data)
@@ -215,13 +234,34 @@ impl MobileVault {
             return self.save_shared_note(folder, title, body);
         }
         let path = if folder.is_empty() {
-            filename.to_owned()
+            filename
         } else {
             format!("{folder}/{filename}")
         };
-        let saved = self.create_available_bytes(&path, &data, false)?;
+        // A failed note write may have reached disk. Never delete its attachment.
+        let mut pending = self
+            .pending_attachment
+            .lock()
+            .map_err(|_| VaultError::Unavailable)?;
+        let saved = if let Some((original, saved)) = pending.as_ref()
+            && *original == path
+            && self.provider.list()?.iter().any(|entry| {
+                entry.path == *saved
+                    && !entry.folder
+                    && entry.size_bytes.is_none_or(|size| size == length)
+            })
+            && self.provider.read(saved.clone())? == data
+        {
+            saved.clone()
+        } else {
+            self.create_available_bytes(&path, &data, false)?
+        };
+        *pending = Some((path, saved.clone()));
         let leaf = saved.rsplit('/').next().ok_or(VaultError::Unavailable)?;
-        self.save_shared_note(folder, title, &shared_attachment_markdown(leaf))
+        let result = self.save_shared_note(folder, title, &shared_attachment_markdown(leaf))?;
+        *pending = None;
+        drop(pending);
+        Ok(result)
     }
 
     /// Invoke only after the user confirms the destination and title.
@@ -236,7 +276,7 @@ impl MobileVault {
         if content.trim().is_empty() || content.contains('\0') {
             return Err(VaultError::Unavailable);
         }
-        let path = note_path(folder, title)?;
+        let path = document_path(folder, title, TextKey::NewNote)?;
         let mut properties = vec![("title".to_owned(), title.trim().to_owned())];
         let value = content.trim();
         if (value.starts_with("https://") || value.starts_with("http://"))

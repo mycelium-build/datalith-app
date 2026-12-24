@@ -3679,3 +3679,60 @@ fn streamed_share_proposes_a_safe_free_path_without_creating_it() {
     assert_eq!(fs::read_dir(dir.join("Inbox")).unwrap().count(), 1);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn shared_documents_keep_properties_and_task_syntax() {
+    let dir = scratch("shared-documents");
+    let vault = open(&dir, false);
+    for (name, title, expected, body) in [
+        (
+            "Old.md",
+            "New",
+            "New.md",
+            "---\r\ntitle: Mine\r\ntags: [a, b]\r\n---\r\nBody  ",
+        ),
+        (
+            "List.todotxt",
+            "Trip",
+            "Trip.todotxt",
+            "(A) Map +trip\nx 2026-01-01 Boots\n",
+        ),
+    ] {
+        let path = vault
+            .save_shared_file("", title, name, body.as_bytes().to_vec(), true)
+            .unwrap();
+        assert_eq!(path, expected);
+        assert_eq!(fs::read(dir.join(path)).unwrap(), body.as_bytes());
+    }
+    assert_eq!(
+        datalith_mobile::shared_note_title("", "https://www.example.org/a/b?q=1"),
+        "example.org"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shared_attachment_survives_note_failure_without_duplicates_on_retry() {
+    let dir = scratch("share-retry");
+    let vault = MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            offline: Some("Trip.md".into()),
+            ..Directory::default()
+        }),
+        false,
+    );
+    fs::write(dir.join("Photo 12-30.jpg"), b"keep").unwrap();
+    let share = |title| vault.save_shared_file("", title, "Photo 12:30.jpg", vec![1, 2, 3], false);
+    assert!(share("Trip").is_err());
+    let note = share("Retry").unwrap();
+    assert_eq!(fs::read(dir.join("Photo 12-30.jpg")).unwrap(), b"keep");
+    assert_eq!(fs::read(dir.join("Photo 12-30 1.jpg")).unwrap(), [1, 2, 3]);
+    assert!(!dir.join("Photo 12-30 2.jpg").exists());
+    assert!(
+        fs::read_to_string(dir.join(note))
+            .unwrap()
+            .contains("Photo 12-30 1.jpg")
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

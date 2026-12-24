@@ -108,6 +108,7 @@ pub struct MobileVault {
     pub(crate) active: Mutex<Vec<Weak<crate::MobileCatalog>>>,
     pub(crate) read_only: bool,
     pub(crate) mutation: Mutex<()>,
+    pub(crate) pending_attachment: Mutex<Option<(String, String)>>,
     pub(crate) read_finished: std::sync::Condvar,
     pub(crate) reading: Mutex<std::collections::BTreeSet<std::path::PathBuf>>,
 }
@@ -185,6 +186,7 @@ impl MobileVault {
             active: Mutex::default(),
             read_only,
             mutation: Mutex::new(()),
+            pending_attachment: Mutex::default(),
             reading: Mutex::default(),
             read_finished: std::sync::Condvar::default(),
         }
