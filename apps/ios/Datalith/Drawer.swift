@@ -341,6 +341,33 @@ struct SlidingDrawer: View {
   @State private var settings = false
   @State private var switching = false
   @State private var importAfterDismiss = false
+  @Environment(\.colorScheme) private var scheme
+  @State private var themes = false
+  @State private var keyboardPrompt = FilePrompt()
+
+  private var commands: WorkspaceCommands? {
+    guard !vault.busy, !switching, !settings, !themes, !picking, !keyboardPrompt.creating,
+      vault.cell == nil, vault.pendingCell == nil, vault.taskDraft == nil,
+      vault.newTitle == nil, !vault.conflict, !vault.search.presented else { return nil }
+    return WorkspaceCommands(vault: vault) { key in
+      vault.drawer = false
+      switch key {
+      case .openFolder: picking = true
+      case .vaults: switching = true
+      case .settings: settings = true
+      case .themes: themes = true
+      case .toggleAppearance: vault.preferences.setAppearance(scheme == .dark ? .light : .dark)
+      case .search: vault.search.presented = true
+      case .newNote: vault.perform(.create(key, "", text(key: key)))
+      case .newFolder, .newBase, .newTasks: keyboardPrompt = FilePrompt(kind: key, creating: true)
+      case .rename:
+        guard let file = vault.current else { return }
+        let name = ((file.path as NSString).lastPathComponent as NSString).deletingPathExtension
+        keyboardPrompt = FilePrompt(creating: true, name: name, renaming: file)
+      default: break
+      }
+    }
+  }
   private var compact: Bool { sizeClass == .compact }
 
   private var columns: Binding<NavigationSplitViewVisibility> {
@@ -387,6 +414,7 @@ struct SlidingDrawer: View {
                 Document(page: vault.page) { picking = true }.id(ObjectIdentifier(vault.page))
                   .navigationBarBackButtonHidden(compact)
                   .navigationDestination(isPresented: $settings) { Settings() }
+                  .navigationDestination(isPresented: $themes) { ThemeGallery(dark: scheme == .dark) }
               }
               .padding(.leading, !showFiles && !vault.search.presented ? fold?.maxX ?? 0 : 0)
               .navigationSplitViewColumnWidth(min: Tokens.measure / 2, ideal: Tokens.measure)
@@ -462,6 +490,8 @@ struct SlidingDrawer: View {
         vault.drawer = false
       }
     }
+    .focusedSceneValue(\.workspaceCommands, commands)
+    .modifier(FileDialog(prompt: $keyboardPrompt))
     .onChange(of: compact && vault.search.presented, initial: true) { _, show in
       searchSheet = show
     }

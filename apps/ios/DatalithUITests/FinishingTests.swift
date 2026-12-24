@@ -49,6 +49,14 @@ final class FinishingTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: root.appending(path: "Atlas.md")), Data("A short walk".utf8))
   }
 
+  func testKeyboardSearch() throws {
+    try launch()
+    XCTAssertTrue(app.buttons["fileTitle"].firstMatch.waitForExistence(timeout: 10))
+    app.typeKey("f", modifierFlags: [.command, .shift])
+    XCTAssertTrue(app.textFields["Search"].firstMatch.waitForExistence(timeout: 5))
+    keep("keyboard-search")
+  }
+
   func testEmptyDocument() throws {
     try launch(file: "absent")
     let window = app.windows.firstMatch

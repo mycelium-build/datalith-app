@@ -105,6 +105,11 @@ struct BaseReader: View {
       selected = vault.page.baseView
       vault.restoreCell()
     }
+    .focusedSceneValue(\.changeBaseView, KeyboardAction { delta in
+      guard let pages, !views.isEmpty else { return }
+      let next = (Int(pages.info.selected) + views.count + delta) % views.count
+      selected = views[next].name
+    })
     .onChange(of: selected) { vault.page.baseView = selected }
     .onDisappear { if vault.cell == nil { request?.cancel() } }
   }

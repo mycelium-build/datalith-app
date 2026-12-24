@@ -205,6 +205,9 @@ pub enum TextKey {
     LinkCopied,
     OpenLink,
     FinishEditingFirst,
+    NextView,
+    PreviousView,
+    ToggleAppearance,
 }
 
 #[uniffi::export]
@@ -424,6 +427,9 @@ pub fn text(key: TextKey) -> String {
         TextKey::LinkCopied => "Datalith link copied",
         TextKey::OpenLink => "Open Datalith link",
         TextKey::FinishEditingFirst => "Finish editing before opening this link",
+        TextKey::NextView => "Next view",
+        TextKey::PreviousView => "Previous view",
+        TextKey::ToggleAppearance => "Toggle appearance",
     })
 }
 

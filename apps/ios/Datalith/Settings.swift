@@ -184,7 +184,7 @@ extension Segments where Selection == Bool {
   }
 }
 
-private struct ThemeGallery: View {
+struct ThemeGallery: View {
   @Environment(Preferences.self) private var preferences
   @Environment(\.colors) private var colors
   @State var dark: Bool

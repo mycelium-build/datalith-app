@@ -61,6 +61,11 @@ struct BaseGraph: View {
                 Button(action: scene.fit) { commandLabel(.fitGraph, "maximize") }
               }
             }
+            .focusedSceneValue(\.zoomGraph, KeyboardAction { factor in
+              let center = Vector(Float(size.width), Float(size.height)) / 2
+              if factor == 0 { scene.fit() }
+              else { scene.transform(from: center, to: center, scale: factor) }
+            })
             .onChange(of: size, initial: true) { scene.resize(size) }
             .onChange(of: reduced, initial: true) { scene.reduceMotion = reduced }
             .onChange(of: active, initial: true) { scene.play(active) }

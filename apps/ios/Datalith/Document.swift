@@ -153,6 +153,7 @@ struct Document: View {
         .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       }
     }
+    .focusedSceneValue(\.documentCommand, KeyboardAction(perform: performCommand))
     .themedSurface().font(fonts.interface.font())
     .navigationTitle(showsEditorToolbar && vault.newTitle == nil ? vault.current?.title ?? "" : "")
     .navigationBarTitleDisplayMode(.inline)
@@ -346,21 +347,41 @@ struct Document: View {
       .tint(Color(rgba: colors.accent)).disabled(cell.validation != nil)
   }
 
-  private var done: some View {
-    Button {
-      if vault.newTitle != nil {
-        vault.submitTitle()
-      } else {
-        if vault.current?.icon == "note", let view = vault.autosave?.editor,
-          let coordinator = view.delegate as? SourceEditor.Coordinator
-        {
-          place.returning = coordinator.readingAnchor(view)
-          place.scrollY = 0
-          position = ScrollPosition(idType: UInt64.self)
-        }
-        vault.finishEditing()
+  private func performCommand(_ key: TextKey) {
+    switch key {
+    case .edit:
+      if vault.editing { finish() } else { vault.beginEditing(near: place.visible) }
+    case .addTask:
+      vault.prepareEditor {
+        vault.taskDraft = TaskDraft()
+        focused = true
       }
-    } label: {
+    case .findInNote where isList: page.options.search.toggle()
+    case .findInNote where !vault.editing: finding = true
+    default:
+      if let view = vault.autosave?.editor, let coordinator = view.delegate as? SourceEditor.Coordinator {
+        coordinator.perform(key, in: view)
+      }
+    }
+  }
+
+  private func finish() {
+    if vault.newTitle != nil {
+      vault.submitTitle()
+    } else {
+      if vault.current?.icon == "note", let view = vault.autosave?.editor,
+        let coordinator = view.delegate as? SourceEditor.Coordinator
+      {
+        place.returning = coordinator.readingAnchor(view)
+        place.scrollY = 0
+        position = ScrollPosition(idType: UInt64.self)
+      }
+      vault.finishEditing()
+    }
+  }
+
+  private var done: some View {
+    Button(action: finish) {
       commandLabel(.done, "check")
     }
     .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent)).foregroundStyle(Color(rgba: colors.textOnAccent))
