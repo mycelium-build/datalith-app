@@ -6,9 +6,6 @@ struct Document: View {
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
   @Environment(\.horizontalSizeClass) private var sizeClass
-  // Keep submitted lines in the recovery draft until the file contains them.
-  @State private var submitted = ""
-  private var draft: String { String(vault.taskText.dropFirst(submitted.count)) }
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var place = NotePosition()
@@ -237,8 +234,8 @@ struct Document: View {
           Button { vault.taskDeletion = nil } label: { commandLabel(.close, "close") }
         }.padding(Tokens.space4).background(.regularMaterial)
       } else if vault.adding {
-        AddTaskField(value: Binding(get: { draft }, set: { vault.taskText = submitted + $0 }),
-                     submit: appendTask)
+        @Bindable var vault = vault
+        AddTaskField(value: $vault.taskText, submit: appendTask)
           .fixedSize(horizontal: false, vertical: true)
           .focused($focused)
           .onAppear { focused = true }
@@ -370,7 +367,7 @@ struct Document: View {
   }
 
   private func cancel() {
-    if !draft.isEmpty { confirming = true } else { discard() }
+    if vault.taskDraft?.hasInput == true { confirming = true } else { discard() }
   }
 
   private func discard() {
@@ -379,24 +376,11 @@ struct Document: View {
   }
 
   private func appendTask() {
-    let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !line.isEmpty else { vault.taskText = submitted; return }
-    submitted += line + "\n"
-    vault.taskText = submitted
-    if !vault.busy { saveSubmitted() }
-  }
-
-  private func saveSubmitted() {
-    let input = submitted
-    vault.save(retryAddition: true, failure: { submitted = "" }, {
-      addTask(source: $0, input: input)
-    }) {
+    vault.taskDraft?.submit()
+    vault.saveSubmitted {
       let line = UInt64(vault.source.components(separatedBy: "\n").count - 2)
       options = TaskOptions()
-      vault.taskText = String(vault.taskText.dropFirst(input.count))
-      submitted = String(submitted.dropFirst(input.count))
       Task { @MainActor in
-        if !submitted.isEmpty && !vault.busy { saveSubmitted() }
         await Task.yield()
         position.scrollTo(id: line, anchor: .bottom)
       }

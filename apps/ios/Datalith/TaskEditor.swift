@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 struct TaskDraft: Codable, Equatable {
@@ -7,11 +8,42 @@ struct TaskDraft: Codable, Equatable {
   var identity: String?
   var path: String?
   var template: String?
+  var queued: [String]?
+  var writing: Append?
+
+  // Only the first queued line can be in flight. A later append by another
+  // writer must not make us replay a write whose acknowledgement was lost.
+  struct Append: Codable, Equatable {
+    let length: Int
+    let digest: Data
+
+    init(_ result: String) {
+      length = result.utf8.count
+      digest = Data(SHA256.hash(data: Data(result.utf8)))
+    }
+
+    func matches(_ source: String) -> Bool {
+      source.utf8.count >= length && Data(SHA256.hash(data: Data(source.utf8.prefix(length)))) == digest
+    }
+  }
+
+  var hasInput: Bool { queued?.first != nil || !value.isEmpty }
+
+  mutating func submit() {
+    let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !input.isEmpty { queued = (queued ?? []) + [input] }
+    value = ""
+  }
+
+  mutating func acknowledge() {
+    queued?.removeFirst()
+    writing = nil
+  }
 
   static func store(
     _ draft: TaskDraft?, at url: URL, identity: String? = nil, path: String? = nil
   ) throws {
-    if var draft, !draft.value.utf8.elementsEqual(draft.original.utf8) {
+    if var draft, draft.queued?.first != nil || !draft.value.utf8.elementsEqual(draft.original.utf8) {
       draft.identity = identity
       draft.path = path
       try PrivateFiles.write(draft, to: url)
@@ -22,7 +54,13 @@ struct TaskDraft: Codable, Equatable {
 
   static func read(at url: URL, source: String) throws -> TaskDraft? {
     guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-    let draft = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+    var draft = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+    // Earlier versions stored submitted lines and the unfinished field together.
+    if draft.line == nil, draft.queued == nil, draft.value.contains("\n") {
+      let lines = draft.value.components(separatedBy: "\n")
+      draft.queued = lines.dropLast().filter { !$0.isEmpty }
+      draft.value = lines.last ?? ""
+    }
     return draft.reconciled(with: source)
   }
 

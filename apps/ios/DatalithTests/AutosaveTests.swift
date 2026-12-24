@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @testable import Datalith
@@ -348,6 +349,161 @@ final class AutosaveTests: XCTestCase {
     }
     let unavailable = Folder(root: root, available: { _ in false })
     XCTAssertNil(try unavailable.list().first?.revision)
+  }
+
+  private final class InterruptedSave: MobileVault, @unchecked Sendable {
+    var step = 2
+    var written = false
+    private var writes = 0
+
+    override func save(path: String, expected: String, data: String) throws {
+      writes += 1
+      if writes != step || written { try super.save(path: path, expected: expected, data: data) }
+      if writes == step { throw VaultError.Unavailable }
+    }
+  }
+
+  @MainActor func testFailedReturnThenKeyBeforeFieldRefresh() async throws {
+    let path = "List.todotxt"
+    let id = UUID().uuidString
+    let list = root.appending(component: path)
+    try Data().write(to: list)
+    let folder = Folder(root: root)
+    let core = InterruptedSave(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: id, folder: folder)
+    vault.current = try XCTUnwrap(try core.entries().first { $0.path == path })
+    vault.taskDraft = TaskDraft()
+    defer { vault.taskDraft = nil }
+
+    let host = UIHostingController(rootView: Document().environment(vault).environment(Typography()))
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = host
+    window.isHidden = false
+    window.layoutIfNeeded()
+    host.view.layoutIfNeeded()
+    func findField(_ view: UIView) -> UITextField? {
+      if let field = view as? UITextField { return field }
+      return view.subviews.lazy.compactMap(findField).first
+    }
+    let rendered = try XCTUnwrap(findField(host.view))
+    // Dispatch UIKit events through the real coordinator, keeping the input
+    // buffer independent of SwiftUI until we explicitly read the rendered view.
+    let field = UITextField()
+    let coordinator = try XCTUnwrap(rendered.delegate)
+    field.delegate = coordinator
+    let change = try XCTUnwrap(rendered.actions(forTarget: coordinator, forControlEvent: .editingChanged)?.first)
+    field.addTarget(coordinator, action: NSSelectorFromString(change), for: .editingChanged)
+    window.isHidden = true
+    defer { window.rootViewController = nil }
+    func submit(_ value: String) {
+      field.text = value
+      XCTAssertEqual(field.delegate?.textFieldShouldReturn?(field), false)
+      XCTAssertEqual(field.text, "")
+    }
+    submit("Pain")
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.source, "Pain\n")
+    submit("Lait")
+    field.text = "Be"
+    field.sendActions(for: .editingChanged)
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.failedSave, 1)
+    XCTAssertEqual(field.text, "Be")
+    field.text = "Beu"
+    field.sendActions(for: .editingChanged)
+    host.view.layoutIfNeeded()
+    XCTAssertEqual(field.text, "Beu")
+    XCTAssertEqual(rendered.text, "Beu")
+    let recent = Recent(id: id, name: "", location: "", bookmark: Data())
+    XCTAssertEqual(try recent.drafts().first?.value, "Lait\nBeu")
+    submit("Beurre")
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try String(contentsOf: list, encoding: .utf8), "Pain\nLait\nBeurre\n")
+  }
+
+  @MainActor func testEveryQueuedTaskSurvivesFailureAndRestart() async throws {
+    let path = "List.todotxt"
+    let list = root.appending(component: path)
+    let folder = Folder(root: root)
+    let tasks = ["Pain", "Lait", "Beurre"]
+    for step in 1...3 {
+      for written in [false, true] {
+        let id = UUID().uuidString
+        let journal = Autosave.journalURL(
+          identity: id, path: path + "\0task", directory: .applicationSupportDirectory)
+        defer { try? FileManager.default.removeItem(at: journal) }
+        let initial = "Pain\r\n"
+        try Data(initial.utf8).write(to: list)
+        let core = InterruptedSave(provider: folder, readOnly: false)
+        core.step = step
+        core.written = written
+        let entry = try XCTUnwrap(try core.entries().first { $0.path == path })
+        let vault = Vault(core: core, identity: id, folder: folder)
+        vault.current = entry
+        vault.source = initial
+        vault.taskDraft = TaskDraft()
+        for task in tasks {
+          vault.taskText = task
+          vault.taskDraft?.submit()
+          vault.saveSubmitted()
+        }
+        while vault.busy { await Task.yield() }
+        XCTAssertEqual(vault.failedSave, 1)
+        XCTAssertTrue(vault.taskDraft?.hasInput == true)
+        XCTAssertFalse(vault.canOpenDrawer)
+        let expected = tasks.prefix(written ? step : step - 1).map { $0 + "\r\n" }.joined()
+        XCTAssertEqual(try core.readText(path: path), initial + expected)
+        let pending = try XCTUnwrap(TaskDraft.read(at: journal, source: vault.source))
+        XCTAssertEqual(pending.queued, Array(tasks.dropFirst(step - 1)))
+        XCTAssertEqual(pending.value, "")
+        vault.taskText = "Thé"
+        vault.close()
+
+        let reopened = Vault(core: session, identity: id, folder: folder)
+        reopened.select(entry)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while (reopened.current == nil || reopened.busy) && ContinuousClock.now < deadline {
+          await Task.yield()
+        }
+        XCTAssertEqual(reopened.taskText, "Thé")
+        XCTAssertEqual(reopened.taskDraft?.queued, [])
+        XCTAssertEqual(try session.readText(path: path), initial + "Pain\r\nLait\r\nBeurre\r\n")
+        XCTAssertEqual(try TaskDraft.read(at: journal, source: reopened.source)?.value, "Thé")
+        reopened.taskText = ""
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
+      }
+    }
+  }
+
+  @MainActor func testQueuedReturnBeforeWriterStartsAndLegacyDraft() async throws {
+    let path = "List.todotxt"
+    let list = root.appending(component: path)
+    try Data("Pain\n".utf8).write(to: list)
+    let id = UUID().uuidString
+    let journal = Autosave.journalURL(
+      identity: id, path: path + "\0task", directory: .applicationSupportDirectory)
+    defer { try? FileManager.default.removeItem(at: journal) }
+    try TaskDraft.store(TaskDraft(value: "Pain\nLait\nBeu"), at: journal)
+    let draft = try XCTUnwrap(TaskDraft.read(at: journal, source: "Pain\n"))
+    XCTAssertEqual(draft.queued, ["Pain", "Lait"])
+    XCTAssertEqual(draft.value, "Beu")
+    let entry = try XCTUnwrap(try session.entries().first { $0.path == path })
+    let vault = Vault(core: session, identity: id, folder: Folder(root: root))
+    vault.current = entry
+    vault.taskDraft = draft
+    vault.taskText = "Beurre"
+    vault.taskDraft?.submit()
+    vault.close()
+
+    let restored = Vault(core: session, identity: id, folder: Folder(root: root))
+    restored.select(entry)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while (restored.current == nil || restored.busy) && ContinuousClock.now < deadline {
+      await Task.yield()
+    }
+    XCTAssertEqual(try session.readText(path: path), "Pain\nPain\nLait\nBeurre\n")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
   }
 
   func testTaskDraftRecovery() throws {

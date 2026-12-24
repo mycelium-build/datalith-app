@@ -20,7 +20,8 @@ struct Recent: Codable, Identifiable {
   struct Draft: Decodable {
     let identity: String?
     var path: String?
-    let value: String
+    var value: String
+    let queued: [String]?
   }
 
   private static func journals(in directory: URL) throws -> [URL] {
@@ -40,6 +41,7 @@ struct Recent: Codable, Identifiable {
   func drafts(directory: URL = .applicationSupportDirectory) throws -> [Draft] {
     try Self.journals(in: directory).compactMap { url in
       var draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: url))
+      if let queued = draft.queued { draft.value = (queued + [draft.value]).joined(separator: "\n") }
       if draft.identity == id { return draft }
       guard draft.identity == nil, let path = Self.legacyPath(url, identity: id) else { return nil }
       draft.path = path
@@ -705,12 +707,17 @@ extension Entry {
       if !busy { endBackgroundTask() }
     }
   }
+  private var taskJournalFailed = false
   var taskDraft: TaskDraft? {
     didSet {
       guard taskDraft?.template == nil, let url = taskJournal else { return }
       do {
         try TaskDraft.store(taskDraft, at: url, identity: activeID, path: current?.path)
-      } catch { self.error = text(key: .unavailable) }
+        taskJournalFailed = false
+      } catch {
+        taskJournalFailed = true
+        self.error = text(key: .unavailable)
+      }
     }
   }
   private var taskJournal: URL? {
@@ -1275,7 +1282,10 @@ extension Entry {
               startEditing(near: nil, missing: false)
               if !conflict { finishEditing() }
             } else if let draft = try TaskDraft.read(at: taskJournal, source: source) {
-              if draft.line == nil { taskDraft = draft } else { beginTask(draft) }
+              if draft.line == nil {
+                taskDraft = draft
+                saveSubmitted()
+              } else { beginTask(draft) }
             }
           } catch {
             self.error = text(key: .unavailable)
@@ -1340,8 +1350,17 @@ extension Entry {
     }
   }
 
+  func saveSubmitted(success: @escaping () -> Void = {}) {
+    guard !busy, let input = taskDraft?.queued?.first else { return }
+    save(retryAddition: true, { addTask(source: $0, input: input) }) {
+      self.taskDraft?.acknowledge()
+      success()
+      self.saveSubmitted(success: success)
+    }
+  }
+
   func save(
-    retryAddition: Bool = false, failure: (() -> Void)? = nil, _ transform: @escaping (String) -> String,
+    retryAddition: Bool = false, _ transform: @escaping (String) -> String,
     success: @escaping () -> Void
   ) {
     guard let core, let current, !busy else { return }
@@ -1352,24 +1371,41 @@ extension Entry {
       var saved = false
       defer {
         busy = false
-        if !saved { failure?() }
+        if saved { success() }
       }
       guard await prepare([current.path]), self.core === core, self.current == current else { return }
       var retry = retryAddition
       do {
         guard retry || source.utf8.elementsEqual(original.utf8) else { throw VaultError.Conflict }
+        let queued = retryAddition && taskDraft?.queued?.first != nil
+        if queued, let previous = taskDraft?.writing {
+          // A download or an interrupted write can leave the displayed source behind the file.
+          let (latest, committed) = try await Task.detached {
+            let latest = try core.readText(path: current.path)
+            return (latest, previous.matches(latest))
+          }.value
+          guard self.current == current, self.core === core else { return }
+          source = latest
+          if committed { saved = true; return }
+        }
         while true {
           let expected = source
           do {
-            let value = try await Task.detached {
+            let (value, checkpoint) = await Task.detached {
               let value = transform(expected)
+              return (value, queued ? TaskDraft.Append(value) : nil)
+            }.value
+            guard self.current == current, self.core === core else { return }
+            if let checkpoint {
+              taskDraft?.writing = checkpoint
+              if taskJournalFailed { throw VaultError.Unavailable }
+            }
+            try await Task.detached {
               try core.save(path: current.path, expected: expected, data: value)
-              return value
             }.value
             guard self.current == current, self.core === core else { return }
             source = value
             saved = true
-            success()
             updateState()
             return
           } catch VaultError.Conflict {

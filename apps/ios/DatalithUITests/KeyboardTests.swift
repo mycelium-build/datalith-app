@@ -47,7 +47,7 @@ final class KeyboardTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), expected)
   }
 
-  private func rapidTap(_ text: String) throws {
+  private func rapidTap(_ text: String, returnKey: String = "next:") throws {
     var keys: [String: CGPoint] = [:]
     func collect(_ item: XCUIElementSnapshot) {
       if item.elementType == .key || item.elementType == .button {
@@ -60,7 +60,7 @@ final class KeyboardTests: XCTestCase {
     collect(try app.keyboards.firstMatch.snapshot())
     let event = try XCTUnwrap(XCSynthesizedEventRecord(name: "Typing", interfaceOrientation: 1))
     for (index, letter) in text.enumerated() {
-      let key = letter == " " ? "space" : letter == "\n" ? "next:" : String(letter)
+      let key = letter == " " ? "space" : letter == "\n" ? returnKey : String(letter)
       let point = try XCTUnwrap(keys[key], "Missing key \(key)")
       let offset = Double(index) * 0.08
       let touch = try XCTUnwrap(XCPointerEventPath(forTouchAt: point, offset: offset))
@@ -97,6 +97,13 @@ final class KeyboardTests: XCTestCase {
     prediction.isInverted = true
     wait(for: [prediction], timeout: 2)
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), expected)
+  }
+
+  func testThreeRapidTasksWithoutRefocusing() throws {
+    let file = try open("list.todotxt", action: "Add")
+    try rapidTap("pain\nlait\nbeurre\n", returnKey: "return")
+    try check(file, "Pain\nLait\nBeurre\n")
+    XCTAssertTrue(app.keyboards.firstMatch.exists)
   }
 
   func testTwoTasksWithoutRefocusing() throws {
