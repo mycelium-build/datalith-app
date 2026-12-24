@@ -4,7 +4,8 @@ use anyhow::{Context, Result};
 
 use super::CatalogDatabase;
 
-pub(super) const SCHEMA_VERSION: i64 = 5;
+// Reindex unchanged notes whose escaped alias was stored as a trailing slash.
+pub(super) const SCHEMA_VERSION: i64 = 6;
 
 impl CatalogDatabase {
     pub(super) async fn initialize_schema(&self) -> Result<()> {
@@ -61,7 +62,7 @@ impl CatalogDatabase {
                 );
                 CREATE INDEX IF NOT EXISTS wiki_links_target_nocase_idx ON wiki_links(target COLLATE NOCASE);
                 CREATE INDEX IF NOT EXISTS wiki_links_target_path_idx ON wiki_links(target_path);
-                PRAGMA user_version = 5;
+                PRAGMA user_version = 6;
                 ",
             )
             .await?;

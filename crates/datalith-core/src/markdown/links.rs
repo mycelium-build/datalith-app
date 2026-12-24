@@ -13,19 +13,13 @@ const ENCODE_IN_VAULT_PATH: &AsciiSet = &CONTROLS
 
 const ENCODE_IN_URL: &AsciiSet = &CONTROLS.add(b' ').add(b'"').add(b'<').add(b'>').add(b'`');
 
-fn wiki_link_target(inner: &str) -> &str {
-    inner.split(['|', '#']).next().unwrap_or(inner).trim()
-}
-
 fn encode_wiki_target(inner: &str) -> String {
-    let target = inner
-        .split_once('|')
-        .map_or(inner, |(target, _)| target)
-        .trim();
+    let target = crate::links::before_alias(inner).trim();
     if is_external_url(target) {
         return utf8_percent_encode(target, ENCODE_IN_URL).to_string();
     }
-    utf8_percent_encode(wiki_link_target(target), ENCODE_IN_VAULT_PATH).to_string()
+    let path = target.split_once('#').map_or(target, |(path, _)| path);
+    utf8_percent_encode(path.trim(), ENCODE_IN_VAULT_PATH).to_string()
 }
 
 /// Schemes that address a resource without an authority (`mailto:someone@example.com`).
@@ -267,20 +261,10 @@ fn consume_wiki_link(
     let display = link_text
         .split_once('|')
         .map_or(link_text.as_str(), |(_, display)| display);
-    // The positioned reader must keep the generated destination inside
-    // the link. An escaped table separator would otherwise escape its ')'.
-    let encoded = if positioned {
-        let target = link_text
-            .split_once('|')
-            .map_or(link_text.as_str(), |(target, _)| {
-                target.strip_suffix('\\').unwrap_or(target)
-            });
-        encode_wiki_target(target)
-            .replace('(', "%28")
-            .replace(')', "%29")
-    } else {
-        encode_wiki_target(&link_text)
-    };
+    let mut encoded = encode_wiki_target(&link_text);
+    if positioned {
+        encoded = encoded.replace('(', "%28").replace(')', "%29");
+    }
     result.push_str(if is_image { "![" } else { "[" });
     // The label in the generated Markdown link can start after a long
     // target and a pipe in the original wiki link.
@@ -417,6 +401,19 @@ mod tests {
     fn converts_wiki_link_alias_to_display_and_target() {
         let converted = convert_wiki_links("See [[not this|but this]] and [[Page]]");
         assert_eq!(converted, "See [but this](not%20this) and [Page](Page)");
+    }
+
+    #[test]
+    fn escaped_table_alias_opens_the_same_target_in_reader_and_editor() {
+        let text = r"| [[France/Lutèce\|Ma ville]] |";
+        assert_eq!(
+            convert_wiki_links(text),
+            "| [Ma ville](France/Lut%C3%A8ce) |"
+        );
+        assert_eq!(
+            find_link_at_offset(text, 7).as_deref(),
+            Some("France/Lut%C3%A8ce")
+        );
     }
 
     #[test]

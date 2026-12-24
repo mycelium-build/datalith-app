@@ -380,9 +380,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_paused_callback();
     check_verification_save();
     check_scan_parallelism();
-    check_canonical_links();
-    check_extensionless_links();
-    check_note_priority();
+    check_links();
     check_reader();
     check_source_ranges();
     check_suggestions();
@@ -3477,4 +3475,51 @@ fn check_legacy_backup(data: &Path, id: &str, cache: &Path, undo: &Path, recover
     assert_eq!(fs::read_dir(recovery).unwrap().count(), 1);
     assert!(!recovery.join("second/.manifest").exists());
     assert!(recovery.join("second/Keep.md").is_file());
+}
+
+fn check_links() {
+    check_canonical_links();
+    check_extensionless_links();
+    check_note_priority();
+    check_table_link_move();
+}
+
+fn check_table_link_move() {
+    use datalith_mobile::{BlockContent, Destination};
+
+    let dir = scratch("table-link-move");
+    fs::create_dir(dir.join("France")).unwrap();
+    fs::write(dir.join("France/Paris.md"), "target").unwrap();
+    let links = dir.join("Links.md");
+    let table = "| City |\n| --- |\n| [[Paris\\|Ma ville]] [[France/Paris\\|Ville]] |";
+    fs::write(&links, table).unwrap();
+    let catalog = Arc::new(open(&dir, false))
+        .open_catalog("table-link-move")
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let check = |expected: &str, path: &str| {
+        let content = fs::read_to_string(&links).unwrap();
+        assert_eq!(content, expected);
+        let model = catalog.reader("Links.md", &content);
+        let links = match &model.blocks.first().unwrap().content {
+            BlockContent::Table { rows, .. } => rows
+                .iter()
+                .flatten()
+                .flatten()
+                .filter_map(|s| s.link.clone())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        assert_eq!(links, vec![Destination::Local { path: path.into() }; 2]);
+    };
+    check(table, "France/Paris.md");
+    let renamed = catalog.rename_item("France/Paris.md", "Lutèce").unwrap();
+    assert_eq!(renamed.updated, ["Links.md"]);
+    let renamed_table = table.replace("Paris", "Lutèce");
+    check(&renamed_table, &renamed.path);
+    let moved = catalog.move_item(&renamed.path, "").unwrap();
+    assert_eq!(moved.updated, ["Links.md"]);
+    check(&renamed_table.replace("France/", ""), "Lutèce.md");
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
 }

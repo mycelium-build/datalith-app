@@ -9,12 +9,21 @@ pub struct LinkOccurrence {
     pub range: Range<usize>,
 }
 
+/// In a table the final backslash escapes the alias separator, not the path.
+pub(crate) fn before_alias(authored: &str) -> &str {
+    authored.split_once('|').map_or(authored, |(target, _)| {
+        target.strip_suffix('\\').unwrap_or(target)
+    })
+}
+
+fn raw_target(authored: &str) -> &str {
+    let target = before_alias(authored);
+    target.split_once('#').map_or(target, |(path, _)| path)
+}
+
 #[must_use]
 pub fn normalized_target(authored: &str) -> String {
-    authored
-        .split(['|', '#'])
-        .next()
-        .unwrap_or(authored)
+    raw_target(authored)
         .trim()
         .trim_start_matches('/')
         .replace('\\', "/")
@@ -107,8 +116,7 @@ fn push_occurrence(
     is_embed: bool,
     offset: usize,
 ) {
-    let target_length = authored.find(['|', '#']).unwrap_or(authored.len());
-    let raw = authored.get(..target_length).unwrap_or(authored);
+    let raw = raw_target(authored);
     let target = normalized_target(raw);
     if !target.is_empty() {
         let leading = raw.len().saturating_sub(raw.trim_start().len());
@@ -178,6 +186,33 @@ mod tests {
             ["A", "folder/B"]
         );
         assert_eq!(&source[found[1].range.clone()], "folder/B");
+    }
+
+    #[test]
+    fn only_a_backslash_before_an_alias_pipe_is_outside_the_target() {
+        let source = r"| [[Paris\|Ma ville]] [[Paris#Nord\|N]] [[Paris#^id\|B]] ![[France\Paris\|300]] |
+[[Paris\]] [Paris](Paris.md)";
+        let found = occurrences(source);
+        assert_eq!(
+            found
+                .iter()
+                .map(|link| link.target.as_str())
+                .collect::<Vec<_>>(),
+            ["Paris", "Paris", "Paris", "France/Paris", "Paris/"]
+        );
+        assert_eq!(&source[found[4].range.clone()], "Paris\\");
+        assert_eq!(normalized_target(r"France\Paris\|Ma ville"), "France/Paris");
+        let edits = [
+            (0, "Lutèce".into()),
+            (1, "Lutèce".into()),
+            (2, "Lutèce".into()),
+            (3, "France/Lutèce".into()),
+        ];
+        assert_eq!(
+            rewrite(source, &edits),
+            r"| [[Lutèce\|Ma ville]] [[Lutèce#Nord\|N]] [[Lutèce#^id\|B]] ![[France/Lutèce\|300]] |
+[[Paris\]] [Paris](Paris.md)"
+        );
     }
 
     #[test]
