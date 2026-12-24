@@ -1,0 +1,317 @@
+package build.mycelium.datalith
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.core.net.toUri
+import androidx.test.platform.app.InstrumentationRegistry
+import build.mycelium.datalith.core.*
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+
+@RunWith(Parameterized::class)
+class FinishingTest(private val tree: Uri) {
+    companion object {
+        @JvmStatic @Parameterized.Parameters
+        fun grants() = listOfNotNull(InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri())
+    }
+
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val context get() = compose.activity
+    private val root = "Finishing-" + UUID.randomUUID()
+    private lateinit var vault: Vault
+    private lateinit var folder: Folder
+    private val links = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    private fun await(condition: () -> Boolean) = compose.waitUntil(20_000, condition = condition)
+    private fun main(action: () -> Unit) = compose.runOnIdle(action)
+    private fun click(key: TextKey) = compose.onNode(hasText(text(key)) and hasClickAction()).performClick()
+    private fun select(name: String) {
+        main { vault.select(vault.entries.single { it.path == "$root/$name" }) }
+        await { !vault.busy && vault.current?.path == "$root/$name" }
+    }
+    private fun run(files: Map<String, String> = emptyMap(), step: (String) -> Unit = {}, test: () -> Unit) {
+        start(context.filesDir.path)
+        val prefs = context.getSharedPreferences("vaults", android.content.Context.MODE_PRIVATE)
+        val share = context.getSharedPreferences("share", android.content.Context.MODE_PRIVATE)
+        val previous = listOf("last", "file:$tree", "file:documentation", "trees").associateWith { prefs.getString(it, null) }
+        val destination = listOf("folder", "tree").associateWith { share.getString(it, null) }
+        folder = Folder(context, tree)
+        val scope = MainScope()
+        vault = Vault(context, scope, step)
+        folder.create(root, true, byteArrayOf())
+        try {
+            files.forEach { (name, body) -> folder.create("$root/$name", false, body.toByteArray()) }
+            main { vault.open(tree) }
+            await { !vault.busy && vault.indexState != IndexState.LOADING }
+            assertEquals(tree, vault.activeTree)
+            test()
+        } finally {
+            main { vault.close(); scope.cancel() }
+            prefs.edit().apply { previous.forEach { (key, value) -> putString(key, value) } }.apply()
+            share.edit().apply { destination.forEach { (key, value) -> putString(key, value) } }.apply()
+            for (creation in listOf(false, true)) {
+                val journal = DraftFile(context, tree, creation)
+                if (journal.read()?.path?.startsWith("$root/") == true) journal.clear()
+            }
+            folder.list().filter { it.path.startsWith("$root/") }.forEach { folder.delete(it.path, folder.read(it.path)) }
+            folder.delete(root, null)
+        }
+    }
+
+    @Test fun unchangedTaskReloadsWhileRealEditsStayProtected() = run(mapOf("List.todotxt" to "Call tel:0612")) {
+        select("List.todotxt")
+        main { vault.beginTask(0u) }
+        assertEquals("Call tel:0612", vault.taskText)
+        main { vault.pause() }
+        val path = "$root/List.todotxt"
+        folder.write(path, "Call tel:0612".toByteArray(), "Outside".toByteArray())
+        main { vault.resume() }
+        await { !vault.busy }
+        assertFalse(vault.conflict)
+        assertFalse(vault.composing)
+        assertEquals("Outside", vault.source)
+        main { vault.beginTask(0u); vault.changeInput("Mine") }
+        folder.write(path, "Outside".toByteArray(), "Changed again".toByteArray())
+        main { vault.resume() }
+        await { !vault.busy }
+        assertTrue(vault.conflict)
+        assertEquals("Mine", vault.taskText)
+    }
+
+    @Test fun cleanupRetriesAfterTransientFailure() = run(mapOf("List.todotxt" to "Old")) {
+        var fail = true
+        val provider = Folder(context, tree) {
+            if (it == "replay-restored" && fail) {
+                fail = false
+                throw IOException(it)
+            }
+        }
+        provider.list()
+        provider.write("$root/List.todotxt", "Old".toByteArray(), "New".toByteArray())
+        assertFalse(fail)
+        val uri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree,
+            android.provider.DocumentsContract.getDocumentId(folder.uri(root)))
+        val names = mutableListOf<String>()
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)!!.use {
+            while (it.moveToNext()) names.add(it.getString(0))
+        }
+        assertEquals(listOf("List.todotxt"), names)
+        assertEquals("New", String(provider.read("$root/List.todotxt")))
+    }
+
+    @Test fun failureImmediatelyAfterCreationKeepsTextAndReportsStorage() {
+        var fail = true
+        run(step = {
+            if (it == "note-created" && fail) {
+                fail = false
+                throw IOException(it)
+            }
+        }) {
+            main { vault.create(TextKey.NEW_NOTE, "Morning", root) }
+            await { !vault.busy && vault.naming }
+            main { vault.enterTitle(); vault.changeInput("first line") }
+            await { vault.conflict || vault.editor?.titleWarning?.value != null }
+            assertFalse(vault.conflict)
+            assertTrue(vault.editor?.titleWarning?.value.orEmpty().contains(text(TextKey.SAVE_FAILED)))
+            main { vault.changeInput("first line continued"); vault.finishEditing() }
+            await { !vault.busy && (!vault.creating || vault.creationError != null || vault.conflict) }
+            assertNull(vault.creationError)
+            folder.list()
+            assertEquals("first line continued", String(folder.read("$root/Morning.md")))
+        }
+    }
+
+    @Test fun emptyPersonalDocumentAndReadOnlyGuide() = run {
+        main { vault.showFiles = false; vault.current = null }
+        val fonts = Fonts(context)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Document(vault) } }
+        }
+        compose.onNodeWithText(text(TextKey.START_WRITING)).assertIsDisplayed()
+        main { vault.documentation() }
+        await { !vault.busy && vault.current?.path == "Welcome.md" }
+        val welcome = vault.source
+        val paths = Regex("\\[\\[([^]|]+)").findAll(welcome).map { it.groupValues[1] }.toList()
+        assertTrue(paths.size >= 9)
+        for (target in paths) {
+            main { vault.follow(target) }
+            await { !vault.busy }
+            assertNull(target, vault.error)
+            assertNotEquals("Welcome.md", vault.current?.path)
+            assertTrue(vault.readOnly)
+            main { vault.beginEditing(0) }
+            assertFalse(vault.composing)
+            main { vault.previous() }
+            await { !vault.busy && vault.current?.path == "Welcome.md" }
+        }
+    }
+
+    @Test fun linksAreReadOnlyNavigationAndPreserveEditing() = run(mapOf("One & two.md" to "First", "Next.md" to "Next")) {
+        val fonts = Fonts(context)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                MaterialExpressiveTheme { androidx.compose.foundation.layout.Box { LinkRequests(vault, links) } }
+            }
+        }
+        select("One & two.md")
+        val url = requireNotNull(vault.link(requireNotNull(vault.current)))
+        fun receive(url: String) = main { assertTrue(links.tryEmit(url)) }
+        receive("datalith://launch")
+        receive("datalith://open?vault=unknown&path=Next.md")
+        await { vault.error == text(TextKey.UNKNOWN_VAULT) }
+        main { vault.error = null }
+        receive(url.substringBefore("&path=") + "&path=..%2FOutside.md")
+        await { vault.error == text(TextKey.INVALID_DATALITH_LINK) }
+        main { vault.error = null }
+        select("Next.md")
+        main { vault.beginEditing(0) }
+        await { vault.editor != null && !vault.busy }
+        main { vault.changeInput("In progress"); vault.expanded.clear() }
+        receive(url)
+        click(TextKey.CANCEL)
+        assertTrue(vault.editing)
+        receive(url)
+        click(TextKey.OPEN_LINK)
+        await { !vault.busy && vault.current?.title == "One & two" }
+        assertTrue(root in vault.expanded)
+        assertFalse(vault.editing)
+        assertEquals("In progress", String(folder.read("$root/Next.md")))
+        main { vault.expanded.clear(); vault.searching = true; vault.openResult(vault.entries.first { it.path == "$root/Next.md" }, null, true) }
+        await { !vault.busy }
+        assertTrue(root in vault.expanded)
+    }
+
+    @Test fun recentLimitAndConfirmedCloseKeepUnpublishedWork() = run {
+        val active = vault.recents.single { it.tree == tree }
+        val others = (1..11).map { Recent("content://example.org/tree/$it".toUri(), "Folder $it") }
+        val fonts = Fonts(context)
+        main { vault.recents = listOf(active) + others }
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                MaterialExpressiveTheme { androidx.compose.foundation.layout.Column { VaultChoices(vault, {}, true) } }
+            }
+        }
+        compose.onNodeWithText("Folder 9").assertExists()
+        compose.onNodeWithText("Folder 10").assertDoesNotExist()
+        val close = compose.onNodeWithContentDescription(text(TextKey.CLOSE_AND_REMOVE))
+        close.performClick()
+        click(TextKey.CANCEL)
+        assertEquals(tree, vault.activeTree)
+        val pending = Draft("$root/Unpublished.md", "", "still here", Input.NOTE)
+        DraftFile(context, tree, true).write(pending)
+        close.performClick()
+        click(TextKey.CLOSE_AND_REMOVE)
+        await { !vault.busy && vault.removing == active }
+        assertNull(vault.activeTree)
+        assertEquals(pending, DraftFile(context, tree, true).read())
+        assertTrue(active in vault.recents)
+    }
+
+    @Test fun shareSheetWaitsForSaveAndUsesLastDestination() = run {
+        val body = "Bring a spare bicycle light"
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body)
+            .setPackage(context.packageName)
+        assertEquals(ShareActivity::class.java.name, intent.resolveActivity(context.packageManager)?.className)
+        val journal = ShareJournal(context)
+        journal.save(Share(SharedContent(body, "Reminder", null, true), tree, root, "Reminder"))
+        val fonts = Fonts(context)
+        var closed by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                MaterialExpressiveTheme { if (!closed) ShareSheet(intent) { closed = true } }
+            }
+        }
+        val save = hasText(text(TextKey.SAVE)) and hasClickAction() and isEnabled()
+        await { compose.onAllNodes(save).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(root).assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Bike")
+        assertFalse(folder.list().any { it.path == "$root/Bike.md" })
+        compose.onNode(save).performClick()
+        await { closed }
+        folder.list()
+        assertTrue(String(folder.read("$root/Bike.md")).endsWith(body))
+        assertFalse(journal.pending)
+    }
+
+    @Test fun shareReceivesTextFilesAndLostStreamsWithoutOverwriting() = run(mapOf("Morning.md" to "Preserve", "Pic.png" to "Original")) {
+        val journal = ShareJournal(context)
+        assertFalse(journal.pending)
+        val link = "https://example.org/a?q=1"
+        val body = SharedContent.read(context, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, link))
+        journal.save(Share(body, tree, root, "Morning"))
+        assertEquals(tree, journal.lastTree)
+        assertEquals(root, journal.lastFolder)
+        val raw = "one\r\ntwo\n"
+        folder.create("$root/Input.txt", false, raw.toByteArray())
+        val content = SharedContent.read(context, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, folder.uri("$root/Input.txt")))
+        journal.save(Share(content, tree, root, "Text"))
+        journal.save(Share(SharedContent("Pic.png", "Pic", byteArrayOf(1,2,3), false), tree, root, "Image"))
+        val files = folder.list().map { it.path }.filter { it.startsWith("$root/") }
+        assertEquals("Preserve", String(folder.read("$root/Morning.md")))
+        assertEquals("Original", String(folder.read("$root/Pic.png")))
+        assertTrue(String(folder.read(files.single { it.startsWith("$root/Morning ") })).contains(link))
+        assertTrue(String(folder.read("$root/Text.md")).endsWith(raw))
+        assertTrue(String(folder.read("$root/Image.md")).contains("!["))
+        assertArrayEquals(byteArrayOf(1,2,3), folder.read(files.single { it.startsWith("$root/Pic ") }))
+        assertThrows(VaultException.ReadOnly::class.java) { context.shareFolder("documentation".toUri()) }
+        assertThrows(VaultException.ReadOnly::class.java) { context.shareFolder("content://missing/tree/no".toUri()) }
+        val missing = folder.uri("$root/Input.txt")
+        folder.delete("$root/Input.txt", raw.toByteArray())
+        assertThrows(Exception::class.java) { SharedContent.read(context, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, missing)) }
+    }
+}
+
+@RunWith(Parameterized::class)
+class ShareInterruptionTest(private val tree: Uri) {
+    companion object {
+        @JvmStatic @Parameterized.Parameters
+        fun grants() = listOfNotNull(InstrumentationRegistry.getArguments().getString("shareTree")?.toUri())
+    }
+
+    @Test fun saveOrResume() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val args = InstrumentationRegistry.getArguments()
+        val name = requireNotNull(args.getString("folder"))
+        val stop = args.getString("killAt")
+        start(context.filesDir.path)
+        val journal = ShareJournal(context)
+        val folder = Folder(context, tree)
+        val bytes = "photo".toByteArray()
+        if (stop != null) {
+            assertFalse(journal.pending)
+            folder.create(name, true, byteArrayOf())
+            folder.create("$name/Morning.md", false, bytes)
+            val share = Share(SharedContent("Trail.png", "Morning", bytes, false), tree, name, "Morning")
+            var n = stop.substringAfter('#', "1").toInt()
+            journal.save(share) {
+                if (it == stop.substringBefore('#') && --n == 0) android.os.Process.killProcess(android.os.Process.myPid())
+            }
+            fail("missed $stop")
+        } else {
+            assertTrue(journal.pending)
+            val share = journal.read()
+            assertEquals(name, share.folder)
+            journal.save(share)
+            assertFalse(journal.pending)
+            val paths = folder.list().filter { it.path.startsWith("$name/") }.map { it.path }
+            assertEquals(setOf("$name/Morning.md", "$name/Morning 1.md", "$name/Trail.png"), paths.toSet())
+            assertArrayEquals(bytes, folder.read("$name/Morning.md"))
+            assertArrayEquals(bytes, folder.read("$name/Trail.png"))
+            assertTrue(String(folder.read("$name/Morning 1.md")).contains("![Trail.png]"))
+            for (path in paths) folder.delete(path, folder.read(path))
+            folder.delete(name, null)
+        }
+    }
+}

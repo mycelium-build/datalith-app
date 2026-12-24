@@ -135,5 +135,22 @@ for step in before-create created note-created prepared staged backed-up install
 done
 draft_stop creation.md created staged
 
+# Replay confirmed shares with the original stream gone. Exercise both publications.
+for step in share-confirmed created copy-staged copy-installed created#2 copy-staged#2 copy-installed#2; do
+    folder=$(uuidgen)
+    test="am instrument -w -e shareTree '$tree' -e folder '$folder' -e class build.mycelium.datalith.ShareInterruptionTest"
+    runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner
+    killed=$(device "$test -e killAt '$step' $runner")
+    output=$(device "$test $runner")
+    cases=$((cases + 1))
+    if [[ $killed == *"Process crashed"* && $output == *"OK (1 test)"* ]]; then
+        echo "ok   incoming share killed at $step"
+    else
+        failures=$((failures + 1))
+        echo "FAIL incoming share killed at $step"
+        echo "$killed" "$output"
+    fi
+done
+
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]
