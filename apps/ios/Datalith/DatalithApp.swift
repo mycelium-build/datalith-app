@@ -69,12 +69,15 @@ struct KeyboardCommands: Commands {
         Group {
           Button(text(key: .search)) { workspace.perform(.search) }
             .keyboardShortcut("f", modifiers: [.command, .shift])
-          Button(text(key: .back)) {
-            if let item = vault.history.last { vault.select(item, travel: -1) }
-          }.keyboardShortcut("[").disabled(vault.history.isEmpty || editing)
-          Button(text(key: .forward)) {
-            if let item = vault.forward.last { vault.select(item, travel: 1) }
-          }.keyboardShortcut("]").disabled(vault.forward.isEmpty || editing)
+          // UIKit rejects duplicate shortcuts even on disabled menu items.
+          if !editing {
+            Button(text(key: .back)) {
+              if let item = vault.history.last { vault.select(item, travel: -1) }
+            }.keyboardShortcut("[").disabled(vault.history.isEmpty)
+            Button(text(key: .forward)) {
+              if let item = vault.forward.last { vault.select(item, travel: 1) }
+            }.keyboardShortcut("]").disabled(vault.forward.isEmpty)
+          }
           Button(text(key: .copyPath)) { UIPasteboard.general.string = file?.path }
             .keyboardShortcut("l").disabled(file == nil)
         }.disabled(vault.name.isEmpty)
