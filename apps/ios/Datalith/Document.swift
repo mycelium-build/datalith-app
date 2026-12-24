@@ -11,7 +11,7 @@ struct Document: View {
   @State private var place = NotePosition()
   @State private var viewport = CGRect.zero
   @State private var readingRoom: CGFloat = 0
-  @State private var searching = false
+  private var searchSheet: Bool { vault.search.presented && sizeClass == .compact }
   @State private var finding = false
   @State private var confirming = false
   @State private var discardDraft = false
@@ -86,7 +86,7 @@ struct Document: View {
             } else {
               Reader(
                 source: vault.source, position: $position,
-                visible: !searching && !vault.drawer
+                visible: !searchSheet && !vault.drawer
               ).padding(.horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
@@ -183,7 +183,7 @@ struct Document: View {
         if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
         ToolbarItem(placement: .bottomBar) {
           Button {
-            searching = true
+            if vault.search.presented { vault.closeSearch() } else { vault.search.presented = true }
           } label: {
             commandLabel(.search, "search")
           }
@@ -218,7 +218,6 @@ struct Document: View {
     .preferDocumentActions()
     .tint(Color(rgba: colors.text))
     .disabled(vault.busy && vault.adding)
-    .sheet(isPresented: $searching) { Search() }
     .safeAreaInset(edge: vault.cell == nil ? .bottom : .top) {
       if let cell = vault.cell {
         CellFeedback(cell: cell)
@@ -266,7 +265,7 @@ struct Document: View {
       text(key: vault.autosave?.failure == .Conflict ? .conflict : .saveFailed),
       isPresented: Binding(
         get: {
-          vault.conflict && !searching && !vault.taskEditing && !vault.lostAccess
+          vault.conflict && !searchSheet && !vault.taskEditing && !vault.lostAccess
             && vault.relocationPaths.isEmpty && vault.conflictCopies.isEmpty
             && (vault.error == nil || vault.autosave?.isNewNote == true)
         },

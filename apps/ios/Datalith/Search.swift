@@ -28,7 +28,18 @@ struct SearchRow: Identifiable {
   var id: String { (hit == nil ? "name:" : "text:") + item.path }
 }
 
+struct SearchRequest: Equatable {
+  let generation: Int
+  let query: String
+  let state: IndexState
+  let index: ObjectIdentifier?
+}
+
 @Observable final class SearchResults {
+  var presented = false
+  var completed: SearchRequest?
+  var position = ScrollPosition(idType: String.self)
+
   var rows: [SearchRow] = []
   var status: TextKey?
   var query = ""
@@ -37,20 +48,13 @@ struct SearchRow: Identifiable {
 
 struct Search: View {
   @Environment(Vault.self) var vault
-  @Environment(\.dismiss) var dismiss
+  let inSheet: Bool
   @Environment(\.colors) var colors
   @FocusState private var focused: Bool
-  @State private var results = SearchResults()
+  private var results: SearchResults { vault.search }
 
-  private struct Request: Equatable {
-    let generation: Int
-    let query: String
-    let state: IndexState
-    let index: ObjectIdentifier?
-  }
-
-  private var request: Request {
-    Request(
+  private var request: SearchRequest {
+    SearchRequest(
       generation: vault.generation, query: vault.query.trimmingCharacters(in: .whitespacesAndNewlines),
       state: vault.indexState, index: vault.catalog.map(ObjectIdentifier.init))
   }
@@ -58,7 +62,7 @@ struct Search: View {
   private func open(_ row: SearchRow) {
     results.pendingReturn = nil
     focused = false
-    dismiss()
+    if inSheet { results.presented = false }
     vault.select(row.item, hit: row.hit)
   }
 
@@ -72,10 +76,13 @@ struct Search: View {
     }
   }
 
-  private func update(_ key: Request) async {
+  private func update(_ key: SearchRequest) async {
+    guard key != results.completed else { return }
+    results.completed = nil
     let term = key.query
     if results.pendingReturn != term { results.pendingReturn = nil }
     if results.query != term {
+      results.position = ScrollPosition(idType: String.self)
       results.rows = []
       results.status = nil
       results.query = term
@@ -102,7 +109,7 @@ struct Search: View {
               .prefix(25).map { SearchRow(item: $0.item, hit: $0) }
           }.value
           guard !Task.isCancelled, key == request else { return }
-          results.rows += excerpts
+          results.rows = names + excerpts
           if results.pendingReturn == term, let first = results.rows.first { return open(first) }
         } catch {
           guard !Task.isCancelled, key == request else { return }
@@ -116,12 +123,14 @@ struct Search: View {
         }
       }
     }
+    if results.status == nil { results.completed = key }
     if results.rows.isEmpty && results.status == nil { results.status = .noResults }
     if results.status != .indexing { results.pendingReturn = nil }
   }
 
   var body: some View {
     @Bindable var vault = vault
+    @Bindable var results = vault.search
     let key = request
     VStack(spacing: 0) {
       ScrollView {
@@ -138,8 +147,9 @@ struct Search: View {
               Divider()
             }
           }
-        }.padding(.horizontal, Tokens.space4)
+        }.scrollTargetLayout().padding(.horizontal, Tokens.space4)
       }.defaultScrollAnchor(.bottom).scrollDismissesKeyboard(.never)
+        .scrollPosition($results.position, anchor: .bottom)
         .id(key.query)
         .overlay {
           if results.rows.isEmpty, results.query == key.query, let status = results.status {
@@ -164,7 +174,7 @@ struct Search: View {
             Color(rgba: focused ? colors.accent : colors.textMuted), lineWidth: Tokens.focusWidth
           ).allowsHitTesting(false)
         }
-        Button(text(key: .cancel)) { dismiss() }
+        Button(text(key: .cancel)) { vault.closeSearch() }
       }.padding(Tokens.space4)
     }
     .onAppear { focused = true }

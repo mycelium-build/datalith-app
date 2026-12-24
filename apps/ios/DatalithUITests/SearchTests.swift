@@ -57,5 +57,35 @@ final class SearchTests: XCTestCase {
     XCTAssertTrue(hit.label.contains("Paris"))
     XCTAssertLessThan(hit.frame.midY, app.buttons["name:Parisian.md"].frame.midY)
   }
+
+  func testChooseTwoPassagesWithoutLosingSearch() throws {
+    try openSearch()
+    field.typeText("paris")
+    let atlas = app.buttons["text:Atlas.md"]
+    let bridge = app.buttons["text:Bridge.md"]
+    XCTAssertTrue(atlas.waitForExistence(timeout: 10))
+    let alongside = field.frame.maxX < app.windows.firstMatch.frame.midX
+    let query = field.value as? String
+    atlas.tap()
+    let paragraph = app.staticTexts["Été in Paris."].firstMatch
+    XCTAssertTrue(paragraph.waitForExistence(timeout: 5))
+    XCTAssertTrue(paragraph.isHittable)
+    if alongside {
+      XCTAssertTrue(field.exists)
+      XCTAssertLessThan(field.frame.maxX, paragraph.frame.minX)
+    } else {
+      XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+      app.buttons["Search"].firstMatch.tap()
+    }
+    XCTAssertTrue(bridge.waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, query)
+    bridge.tap()
+    XCTAssertTrue(app.staticTexts["Another Paris walk."].waitForExistence(timeout: 5))
+    if alongside {
+      XCTAssertTrue(atlas.isHittable)
+      app.buttons["Cancel"].firstMatch.tap()
+      XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+  }
 }
 #endif

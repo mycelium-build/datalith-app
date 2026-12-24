@@ -337,9 +337,14 @@ struct SlidingDrawer: View {
 
   private var columns: Binding<NavigationSplitViewVisibility> {
     Binding(
-      get: { !compact && showFiles ? .all : .detailOnly },
+      get: { !compact && (showFiles || vault.search.presented) ? .all : .detailOnly },
       set: { value in
-        if !compact { showFiles = value != .detailOnly }
+        guard !compact else { return }
+        if vault.search.presented {
+          if value == .detailOnly { vault.closeSearch() }
+        } else {
+          showFiles = value != .detailOnly
+        }
       })
   }
 
@@ -360,7 +365,13 @@ struct SlidingDrawer: View {
               columnVisibility: columns, preferredCompactColumn: $compactColumn
             ) {
               if !compact {
-                Drawer(switching: $switching, settings: $settings)
+                Group {
+                  if vault.search.presented {
+                    Search(inSheet: false)
+                  } else {
+                    Drawer(switching: $switching, settings: $settings)
+                  }
+                }
                   .disabled(vault.busy || vault.cell != nil || vault.adding || vault.newTitle != nil || settings)
                   .navigationSplitViewColumnWidth(
                     min: fold?.midX ?? Tokens.measure / 3, ideal: sidebar,
@@ -373,7 +384,7 @@ struct SlidingDrawer: View {
                   .navigationBarBackButtonHidden(compact)
                   .navigationDestination(isPresented: $settings) { Settings() }
               }
-              .padding(.leading, !showFiles ? fold?.maxX ?? 0 : 0)
+              .padding(.leading, !showFiles && !vault.search.presented ? fold?.maxX ?? 0 : 0)
               .navigationSplitViewColumnWidth(min: Tokens.measure / 2, ideal: Tokens.measure)
             }.navigationSplitViewStyle(.balanced)
           }
@@ -447,6 +458,10 @@ struct SlidingDrawer: View {
         vault.drawer = false
       }
     }
+    .sheet(isPresented: Binding(
+      get: { compact && vault.search.presented },
+      set: { if compact && !$0 { vault.closeSearch() } }
+    )) { Search(inSheet: true) }
     .disabled(vault.busy && !vault.adding && vault.autosave?.renamingTo == nil)
     .safeAreaInset(edge: .bottom) {
       if let title = vault.deleted, !vault.composing {

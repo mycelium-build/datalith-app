@@ -232,7 +232,15 @@ extension Entry {
   }
 
   var source = ""
+  var search = SearchResults()
   var query = ""
+
+  func closeSearch() {
+    search.presented = false
+    search.pendingReturn = nil
+    passage = nil
+  }
+
   var passage: Passage?
   private var awaitingCurrent: Task<Void, Never>?
   private var opening: Task<Void, Never>?
@@ -1087,6 +1095,7 @@ extension Entry {
     indexing?.cancel()
     cancelDownload()
     deleted = nil
+    search = SearchResults()
     query = ""
     passage = nil
     catalog = nil
