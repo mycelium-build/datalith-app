@@ -100,7 +100,7 @@ class TasksTest {
         checkExit(Draft("${UUID.randomUUID()}.md", "---\nrating: 4\n---", "4x", Input.CELL, property = "rating"),
             TextKey.UNSAVED_CELL)
         val task = Draft("${UUID.randomUUID()}.todotxt", "Original", "Typed locally", Input.NOTE, 0u)
-        checkExit(task, TextKey.UNAVAILABLE)
+        checkExit(task, TextKey.SAVE_FAILED)
     }
 
     @Test fun actionsKeepTheOriginalLineAndUnreadableText() {
@@ -312,7 +312,8 @@ class TasksTest {
             try {
                 field.performTextReplacement("Retry")
                 compose.waitUntil(12_000) { vault.saveError }
-                compose.onNodeWithText(text(TextKey.UNAVAILABLE), substring = true).assertIsDisplayed()
+                compose.onNodeWithText(text(TextKey.SAVE_FAILED), substring = true).assertIsDisplayed()
+                compose.onNodeWithText(text(TextKey.UNAVAILABLE), substring = true).assertDoesNotExist()
                 assertTrue(vault.draft?.taskSheet == true)
                 assertEquals(restored, String(folder.read(path)))
             } finally {
@@ -325,6 +326,7 @@ class TasksTest {
             compose.waitUntil(12_000) { vault.source == saved }
             assertFalse(vault.saveError)
             assertFalse(vault.conflict)
+            compose.onNodeWithText(text(TextKey.SAVE_FAILED), substring = true).assertDoesNotExist()
             compose.onNodeWithText(text(TextKey.UNAVAILABLE), substring = true).assertDoesNotExist()
             folder.write(path, saved.toByteArray(), "External".toByteArray())
             field.performTextReplacement("Mine")
