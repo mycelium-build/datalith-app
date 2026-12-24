@@ -40,8 +40,10 @@ struct FirstLaunch: View {
           Text(text(key: .linkCopied)).padding(Tokens.space4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(rgba: colors.surfaceBar))
+            .allowsHitTesting(false)
             .task(id: id) {
-              do { try await Task.sleep(for: .seconds(2)) } catch { return }
+              UIAccessibility.post(notification: .announcement, argument: text(key: .linkCopied))
+              do { try await Task.sleep(for: .seconds(4)) } catch { return }
               if vault.copiedLink == id { vault.copiedLink = nil }
             }
         }
