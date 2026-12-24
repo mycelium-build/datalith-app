@@ -519,6 +519,22 @@ final class AutosaveTests: XCTestCase {
     XCTAssertNil(try TaskDraft.read(at: url, source: "Billets\nTrain"))
   }
 
+  @MainActor func testTitleToBodyKeepsTextAndRestoresSentenceContext() throws {
+    let save = try writer()
+    let vault = Vault()
+    vault.newTitle = "Morning walk"
+    let editor = SourceEditor(document: save, note: true, vault: vault)
+    let coordinator = editor.makeCoordinator()
+    let view = editor.makeTextView(coordinator: coordinator)
+    XCTAssertEqual(view.returnKeyType, .next)
+    coordinator.showBody(view)
+    XCTAssertEqual(view.autocapitalizationType, .sentences)
+    XCTAssertEqual(view.returnKeyType, .default)
+    XCTAssertEqual(view.selectedRange, NSRange(location: 0, length: 0))
+    XCTAssertEqual(view.text, save.value)
+    XCTAssertEqual(view.autocorrectionType, .default)
+  }
+
   @MainActor func testSourceKeyboardTraits() throws {
     for note in [true, false] {
       let editor = SourceEditor(document: try writer(), note: note)

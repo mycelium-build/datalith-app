@@ -27,6 +27,7 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
   private var keyboardHeight: CGFloat = 0
   private var panelWidth: CGFloat = 0
   private var measuringKeyboard = false
+  private var pendingMeasurement: Task<Void, Never>?
   private weak var panelTap: UITapGestureRecognizer?
 
   func trackKeyboard() {
@@ -55,8 +56,13 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
     guard !measuringKeyboard || (frame.width == window?.bounds.width && height > Tokens.rowIos) else { return }
     keyboardHeight = height
     if measuringKeyboard {
-      DispatchQueue.main.async { [weak self] in
-        guard let self, measuringKeyboard, isFirstResponder,
+      // UIKit can refine the first full keyboard frame as the new display settles.
+      pendingMeasurement?.cancel()
+      pendingMeasurement = Task { [weak self] in
+        let rate = self?.window?.windowScene?.screen.maximumFramesPerSecond ?? 60
+        try? await Task.sleep(for: .seconds(2.0 / Double(max(1, rate))))
+        guard !Task.isCancelled, let self, measuringKeyboard, isFirstResponder,
+          window?.bounds.width == frame.width,
           let coordinator = delegate as? SourceEditor.Coordinator else { return }
         UIView.performWithoutAnimation { self.showPanel(coordinator) }
         coordinator.update(self)
@@ -270,9 +276,14 @@ struct SourceEditor: UIViewRepresentable {
       applying = true
       view.returnKeyType = .default
       view.accessibilityLabel = nil
+      // The title and body share a first responder. Replace the keyboard's
+      // sentence context without dropping any in-flight key events.
+      view.inputDelegate?.textWillChange(view)
       view.text = document.value
       view.font = baseFont
       view.selectedRange = NSRange(location: 0, length: 0)
+      view.autocapitalizationType = .sentences
+      view.inputDelegate?.textDidChange(view)
       view.undoManager?.removeAllActions()
       view.inputAccessoryView = toolbar
       view.reloadInputViews()
