@@ -207,6 +207,12 @@ pub fn path_from_vault_relative(path: &str, vault_root: &Path) -> Result<Option<
 /// adding a numbered suffix when `name` is already taken (`Note.md`, `Note 1.md`, ...).
 #[must_use]
 pub fn unique_path(base_dir: &Path, name: &str) -> PathBuf {
+    unique_path_with(base_dir, name, source::exists)
+}
+
+/// Selects a free name using an existing provider listing.
+#[must_use]
+pub fn unique_path_with(base_dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
     let (stem, extension) = name.rfind('.').map_or((name, ""), |dot| {
         (
             name.get(..dot).unwrap_or(name),
@@ -215,7 +221,7 @@ pub fn unique_path(base_dir: &Path, name: &str) -> PathBuf {
     });
     let mut candidate = base_dir.join(name);
     for counter in 1usize.. {
-        if !source::exists(&candidate) {
+        if !exists(&candidate) {
             break;
         }
         candidate = base_dir.join(format!("{stem} {counter}{extension}"));

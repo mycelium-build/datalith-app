@@ -1,4 +1,5 @@
 use std::iter::Peekable;
+use std::ops::Range;
 
 use pulldown_cmark::{Event, HeadingLevel, Tag, TagEnd};
 
@@ -7,16 +8,24 @@ use super::{ListItem, MarkdownBlock, MarkdownInline};
 pub(super) fn parse_blocks<'a, I>(
     events: &mut Peekable<I>,
     stop: Option<TagEnd>,
+    positions: &mut Option<Vec<Range<usize>>>,
 ) -> Vec<MarkdownBlock>
 where
-    I: Iterator<Item = Event<'a>>,
+    I: Iterator<Item = (Event<'a>, Range<usize>)>,
 {
     let mut blocks = Vec::new();
-    while let Some(event) = events.next() {
+    while let Some((event, range)) = events.next() {
         if let Event::End(end) = &event
             && stop.as_ref() == Some(end)
         {
             break;
+        }
+        // Tight list paragraphs have no paragraph event. Reserve the preorder
+        // slot here, then extend the previous paragraph if append_inline merged.
+        let previous = blocks.len();
+        let slot = positions.as_ref().map_or(0, Vec::len);
+        if let Some(bounds) = positions {
+            bounds.push(range);
         }
         match event {
             Event::Start(Tag::Heading { level, .. }) => blocks.push(MarkdownBlock::Heading {
@@ -28,9 +37,9 @@ where
                 TagEnd::Paragraph,
             ))),
             Event::Start(Tag::BlockQuote(kind)) => blocks.push(MarkdownBlock::BlockQuote(
-                parse_blocks(events, Some(TagEnd::BlockQuote(kind))),
+                parse_blocks(events, Some(TagEnd::BlockQuote(kind)), positions),
             )),
-            Event::Start(Tag::List(start)) => blocks.push(parse_list(events, start)),
+            Event::Start(Tag::List(start)) => blocks.push(parse_list(events, start, positions)),
             Event::Start(Tag::CodeBlock(kind)) => blocks.push(parse_code_block(events, kind)),
             Event::Rule => blocks.push(MarkdownBlock::Rule),
             Event::Start(Tag::Table(_)) => blocks.push(parse_table(events)),
@@ -78,20 +87,35 @@ where
             }
             _ => {}
         }
+        if blocks.len() == previous
+            && let Some(bounds) = positions
+            && let Some(extra) = bounds.pop()
+            && matches!(blocks.last(), Some(MarkdownBlock::Paragraph(_)))
+            && let Some(previous) = bounds.get_mut(slot.saturating_sub(1))
+        {
+            previous.end = previous.end.max(extra.end);
+        }
     }
     blocks
 }
 
-fn parse_list<'a, I>(events: &mut Peekable<I>, start: Option<u64>) -> MarkdownBlock
+fn parse_list<'a, I>(
+    events: &mut Peekable<I>,
+    start: Option<u64>,
+    positions: &mut Option<Vec<Range<usize>>>,
+) -> MarkdownBlock
 where
-    I: Iterator<Item = Event<'a>>,
+    I: Iterator<Item = (Event<'a>, Range<usize>)>,
 {
     let mut items = Vec::new();
-    while let Some(next) = events.next() {
+    while let Some((next, range)) = events.next() {
         match next {
             Event::Start(Tag::Item) => {
+                if let Some(bounds) = positions {
+                    bounds.push(range);
+                }
                 let task = match events.peek() {
-                    Some(Event::TaskListMarker(checked)) => Some(*checked),
+                    Some((Event::TaskListMarker(checked), _)) => Some(*checked),
                     _ => None,
                 };
                 if task.is_some() {
@@ -99,7 +123,7 @@ where
                 }
                 items.push(ListItem {
                     task,
-                    blocks: parse_blocks(events, Some(TagEnd::Item)),
+                    blocks: parse_blocks(events, Some(TagEnd::Item), positions),
                 });
             }
             Event::End(TagEnd::List(_)) => break,
@@ -114,7 +138,7 @@ fn parse_code_block<'a, I>(
     kind: pulldown_cmark::CodeBlockKind,
 ) -> MarkdownBlock
 where
-    I: Iterator<Item = Event<'a>>,
+    I: Iterator<Item = (Event<'a>, Range<usize>)>,
 {
     let language = match kind {
         pulldown_cmark::CodeBlockKind::Indented => None,
@@ -122,7 +146,7 @@ where
         pulldown_cmark::CodeBlockKind::Fenced(language) => Some(language.to_string()),
     };
     let mut content = String::new();
-    for next in events.by_ref() {
+    for (next, _) in events.by_ref() {
         match next {
             Event::End(TagEnd::CodeBlock) => break,
             Event::Text(text) | Event::Code(text) => content.push_str(&text),
@@ -138,14 +162,14 @@ where
 
 fn parse_table<'a, I>(events: &mut Peekable<I>) -> MarkdownBlock
 where
-    I: Iterator<Item = Event<'a>>,
+    I: Iterator<Item = (Event<'a>, Range<usize>)>,
 {
     let mut headers = Vec::new();
     let mut rows = Vec::new();
-    while let Some(event) = events.next() {
+    while let Some((event, _)) = events.next() {
         match event {
             Event::Start(Tag::TableHead) => {
-                while let Some(inner) = events.next() {
+                while let Some((inner, _)) = events.next() {
                     match inner {
                         Event::Start(Tag::TableCell) => {
                             headers.push(parse_inlines(events, TagEnd::TableCell));
@@ -173,10 +197,10 @@ fn append_inline(blocks: &mut Vec<MarkdownBlock>, inline: MarkdownInline) {
 
 fn parse_table_cells<'a, I>(events: &mut Peekable<I>) -> Vec<Vec<MarkdownInline>>
 where
-    I: Iterator<Item = Event<'a>>,
+    I: Iterator<Item = (Event<'a>, Range<usize>)>,
 {
     let mut cells = Vec::new();
-    while let Some(event) = events.next() {
+    while let Some((event, _)) = events.next() {
         match event {
             Event::Start(Tag::TableCell) => cells.push(parse_inlines(events, TagEnd::TableCell)),
             Event::End(TagEnd::TableRow) => break,
@@ -188,10 +212,10 @@ where
 
 fn parse_inlines<'a, I>(events: &mut Peekable<I>, stop: TagEnd) -> Vec<MarkdownInline>
 where
-    I: Iterator<Item = Event<'a>>,
+    I: Iterator<Item = (Event<'a>, Range<usize>)>,
 {
     let mut inlines = Vec::new();
-    while let Some(event) = events.next() {
+    while let Some((event, _)) = events.next() {
         match event {
             Event::End(end) if end == stop => break,
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {

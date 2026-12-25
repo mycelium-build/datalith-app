@@ -13,19 +13,12 @@ use gpui_kit::{
 use datalith_vault::VaultCatalog;
 use datalith_vault::catalog::WikiLinkMatch;
 
-const MIN_QUERY_CHARS: usize = 3;
-const MAX_SUGGESTIONS: usize = 16;
+use datalith_core::markdown::editing::{MAX_SUGGESTIONS, MIN_QUERY_CHARS, WikiLink};
 const MAX_VISIBLE_ITEMS: usize = 7;
 const SUGGESTION_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(50);
 const POPUP_WIDTH: f32 = 360.0;
 const POPUP_MARGIN: f32 = 8.0;
 const POPUP_GAP: f32 = 4.0;
-
-struct WikiLink {
-    query: String,
-    replace_start: usize,
-    replace_end: usize,
-}
 
 /// Suggests vault files while the user types the target of a `[[wiki link]]`.
 pub(super) struct WikiLinkAutocomplete {
@@ -442,27 +435,11 @@ fn wiki_link_at(text: &Rope, offset: usize) -> Option<WikiLink> {
     let line = usize::try_from(position.line).ok()?;
     let line_start = text.line_start_offset(line);
     let before = text.slice(line_start..offset).to_string();
-    let open_index = before.rfind("[[")?;
-    let query = before.get(open_index.saturating_add(2)..)?;
-
-    // A closed link or a link that already points at an anchor or label is not being edited any more.
-    if query.contains("]]") || query.contains(['|', '#']) {
-        return None;
-    }
-
-    let replace_start = line_start.checked_add(open_index)?;
-    let after = text
-        .slice(offset..text.len().min(offset.saturating_add(2)))
-        .to_string();
-    let replace_end = if after == "]]" {
-        offset.saturating_add(2)
+    let end = offset.saturating_add(2).min(text.len());
+    let after = if text.is_char_boundary(end) {
+        text.slice(offset..end).to_string()
     } else {
-        offset
+        String::new()
     };
-
-    Some(WikiLink {
-        query: query.trim().to_string(),
-        replace_start,
-        replace_end,
-    })
+    datalith_core::markdown::editing::wiki_link_at(&before, &after, line_start)
 }

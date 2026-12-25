@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::Point;
+use super::Point;
 
-use crate::viewers::base::graph::model::{
+use super::model::{
     BASE_NODE_RADIUS, GraphSnapshot, LegendEntry, ViewEdge, ViewEdgeStyle, ViewNode, border_width,
     deterministic_position, hover_border_width, incoming_link_scale, resolve_class_node_style,
 };
@@ -14,7 +14,8 @@ use datalith_core::base::{ClassStyle, DirectionalEdgeHoverStyle, GraphClass, Gra
 /// Builds the renderable snapshot from `(relative_path, links, class_hits)` rows relative to the vault root;
 /// the vault `root` turns relative paths into the absolute keys used by edge matching.
 #[allow(clippy::too_many_lines)]
-pub(super) fn build(
+#[must_use]
+pub fn build(
     config: &GraphConfig,
     root: &Path,
     rows: impl IntoIterator<Item = (PathBuf, Vec<String>, Vec<bool>)>,
@@ -183,6 +184,7 @@ fn view_node(
         .to_string();
     ViewNode {
         label,
+        class_index: node.class_index,
         relative_path: node.path.clone(),
         orphan,
         color: style.color,

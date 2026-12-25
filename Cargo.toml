@@ -5,9 +5,11 @@ members = [
   "crates/datalith-ai",
   "crates/datalith-cli",
   "crates/datalith-core",
+  "crates/datalith-mobile",
   "crates/datalith-server",
   "crates/datalith-ui",
   "crates/datalith-vault",
+  "tools/uniffi-bindgen",
 ]
 # `cargo build`, `cargo run` and `cargo build --release` at the root build the desktop app.
 default-members = ["apps/desktop"]
@@ -62,6 +64,7 @@ embed-resource = "3.0.12"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 minisign = "0.11"
 base64 = "0.23"
+uniffi = "0.33.0"
 ureq = { version = "3.6", features = ["json"] }
 toml = "1.2"
 toml_edit = { version = "0.25.22", features = ["serde"] }

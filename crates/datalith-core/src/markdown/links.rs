@@ -13,19 +13,13 @@ const ENCODE_IN_VAULT_PATH: &AsciiSet = &CONTROLS
 
 const ENCODE_IN_URL: &AsciiSet = &CONTROLS.add(b' ').add(b'"').add(b'<').add(b'>').add(b'`');
 
-fn wiki_link_target(inner: &str) -> &str {
-    inner.split(['|', '#']).next().unwrap_or(inner).trim()
-}
-
 fn encode_wiki_target(inner: &str) -> String {
-    let target = inner
-        .split_once('|')
-        .map_or(inner, |(target, _)| target)
-        .trim();
+    let target = crate::links::before_alias(inner).trim();
     if is_external_url(target) {
         return utf8_percent_encode(target, ENCODE_IN_URL).to_string();
     }
-    utf8_percent_encode(wiki_link_target(target), ENCODE_IN_VAULT_PATH).to_string()
+    let path = target.split_once('#').map_or(target, |(path, _)| path);
+    utf8_percent_encode(path.trim(), ENCODE_IN_VAULT_PATH).to_string()
 }
 
 /// Schemes that address a resource without an authority (`mailto:someone@example.com`).
@@ -199,7 +193,12 @@ fn scan_inline_code(content: &str, line_start: usize, mask: &mut [bool]) {
     }
 }
 
-pub(super) fn convert_wiki_links(text: &str) -> String {
+#[cfg(test)]
+fn convert_wiki_links(text: &str) -> String {
+    convert(text, &mut super::Offsets::default(), false)
+}
+
+pub(super) fn convert(text: &str, map: &mut super::Offsets, positioned: bool) -> String {
     let mask = code_mask(text);
     let mut result = String::with_capacity(text.len());
     let mut chars = text.char_indices().peekable();
@@ -212,14 +211,16 @@ pub(super) fn convert_wiki_links(text: &str) -> String {
             chars.next();
             if chars.peek().is_some_and(|&(_, next)| next == '[') {
                 chars.next();
-                consume_wiki_link(&mut chars, true, &mut result);
+                consume_wiki_link(&mut chars, true, &mut result, map, index, positioned);
+                map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
             } else {
                 result.push('!');
                 result.push('[');
             }
         } else if c == '[' && chars.peek().is_some_and(|&(_, next)| next == '[') {
             chars.next();
-            consume_wiki_link(&mut chars, false, &mut result);
+            consume_wiki_link(&mut chars, false, &mut result, map, index, positioned);
+            map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
         } else {
             result.push(c);
         }
@@ -227,7 +228,14 @@ pub(super) fn convert_wiki_links(text: &str) -> String {
     result
 }
 
-fn consume_wiki_link(chars: &mut Peekable<CharIndices<'_>>, is_image: bool, result: &mut String) {
+fn consume_wiki_link(
+    chars: &mut Peekable<CharIndices<'_>>,
+    is_image: bool,
+    result: &mut String,
+    map: &mut super::Offsets,
+    start: usize,
+    positioned: bool,
+) {
     let mut link_text = String::new();
     let mut found_end = false;
     while let Some((_, c)) = chars.next() {
@@ -253,8 +261,18 @@ fn consume_wiki_link(chars: &mut Peekable<CharIndices<'_>>, is_image: bool, resu
     let display = link_text
         .split_once('|')
         .map_or(link_text.as_str(), |(_, display)| display);
-    let encoded = encode_wiki_target(&link_text);
+    let mut encoded = encode_wiki_target(&link_text);
+    if positioned {
+        encoded = encoded.replace('(', "%28").replace(')', "%29");
+    }
     result.push_str(if is_image { "![" } else { "[" });
+    // The label in the generated Markdown link can start after a long
+    // target and a pipe in the original wiki link.
+    let content = start.saturating_add(if is_image { 3 } else { 2 });
+    map.record(
+        result.len(),
+        content.saturating_add(link_text.len().saturating_sub(display.len())),
+    );
     result.push_str(display);
     result.push_str("](");
     result.push_str(&encoded);
@@ -383,6 +401,19 @@ mod tests {
     fn converts_wiki_link_alias_to_display_and_target() {
         let converted = convert_wiki_links("See [[not this|but this]] and [[Page]]");
         assert_eq!(converted, "See [but this](not%20this) and [Page](Page)");
+    }
+
+    #[test]
+    fn escaped_table_alias_opens_the_same_target_in_reader_and_editor() {
+        let text = r"| [[France/Lutèce\|Ma ville]] |";
+        assert_eq!(
+            convert_wiki_links(text),
+            "| [Ma ville](France/Lut%C3%A8ce) |"
+        );
+        assert_eq!(
+            find_link_at_offset(text, 7).as_deref(),
+            Some("France/Lut%C3%A8ce")
+        );
     }
 
     #[test]

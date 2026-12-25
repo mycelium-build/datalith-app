@@ -1,6 +1,7 @@
 //! Executes compiled Base query plans against the catalog database.
 
 use anyhow::Result;
+use std::sync::atomic::AtomicBool;
 use turso::Value;
 
 use crate::catalog::{BaseQuery, BaseSelection};
@@ -11,11 +12,49 @@ mod compiler;
 mod execute;
 mod summaries;
 
+impl crate::VaultCatalog {
+    /// Validate every view against the query compiler without opening a catalog.
+    /// # Errors
+    /// Reports invalid YAML, view settings and unsupported or unresolved expressions.
+    pub fn parse_base(source: &str) -> Result<datalith_core::base::BaseDefinition> {
+        use anyhow::Context as _;
+        use compiler::BaseQueryCompiler;
+        let definition = datalith_core::base::BaseDefinition::parse(source)?;
+        for view in &definition.views {
+            let mut compiler = BaseQueryCompiler::new(0);
+            compiler
+                .compile_filter(&definition.combined_filters(view))
+                .with_context(|| format!("view {:?}.filters", view.name))?;
+            for property in crate::base::collect_projection_sources(view) {
+                compiler
+                    .compile_source(&property, &definition.formulas)
+                    .with_context(|| format!("view {:?} property {property:?}", view.name))?;
+            }
+            if let Some(graph) = view.as_graph() {
+                for class in &graph.classes {
+                    compiler
+                        .compile_filter(&class.filters)
+                        .with_context(|| format!("view {:?}.classes", view.name))?;
+                }
+            }
+        }
+        Ok(definition)
+    }
+}
+
 impl CatalogDatabase {
     pub(crate) async fn query_base(&self, query: BaseQuery) -> Result<BaseSelection> {
+        self.query_cancellable(query, &AtomicBool::new(false)).await
+    }
+
+    pub(crate) async fn query_cancellable(
+        &self,
+        query: BaseQuery,
+        cancelled: &AtomicBool,
+    ) -> Result<BaseSelection> {
         let connection = self.connection().await?;
         connection.execute("BEGIN DEFERRED", ()).await?;
-        let result = self.query_base_on(&connection, query).await;
+        let result = self.query_base_on(&connection, query, cancelled).await;
         let _ = connection.execute("ROLLBACK", ()).await;
         result
     }

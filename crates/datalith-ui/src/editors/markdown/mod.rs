@@ -136,7 +136,8 @@ fn wrap_on<A: Action + 'static>(
             let selection = state.selected_range();
             let start = selection.start;
             let selected = state.selected_text().to_string();
-            let (replacement, inner) = toggle_wrap(&selected, open, close);
+            let (replacement, inner) =
+                datalith_core::markdown::editing::toggle_wrap(&selected, open, close);
             // replace() writes the same text at every cursor. This replacement
             // was computed from the active selection only.
             state.set_selected_range(selection, cx);
@@ -146,21 +147,6 @@ fn wrap_on<A: Action + 'static>(
             state.set_selected_range(inner_start..inner_end, cx);
         });
     })
-}
-
-/// The text replacing `selected`, and the range of its inner text.
-fn toggle_wrap(selected: &str, open: &str, close: &str) -> (String, std::ops::Range<usize>) {
-    let unwrapped = selected
-        .strip_prefix(open)
-        .and_then(|rest| rest.strip_suffix(close))
-        .filter(|_| selected.len() >= open.len().saturating_add(close.len()));
-    unwrapped.map_or_else(
-        || {
-            let inner_end = open.len().saturating_add(selected.len());
-            (format!("{open}{selected}{close}"), open.len()..inner_end)
-        },
-        |inner| (inner.to_owned(), 0..inner.len()),
-    )
 }
 
 /// Routes wiki-link popup keys before the editor handles them itself.

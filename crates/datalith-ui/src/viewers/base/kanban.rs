@@ -13,12 +13,13 @@ use gpui_kit::{
 };
 
 use datalith_core::base::BaseView;
+use datalith_vault::base::{Column, build_columns, is_folder_group};
 use datalith_vault::file_ops;
 use datalith_vault::source;
 
 use super::cards;
 use super::cells::render_property_cell;
-use super::snapshot::{BaseItem, BaseRow, BaseSnapshot, BaseStatus};
+use super::snapshot::{BaseRow, BaseSnapshot, BaseStatus};
 use super::{BaseViewState, centered_message};
 
 use std::path::{Path, PathBuf};
@@ -69,58 +70,6 @@ impl Render for DragCard {
     }
 }
 
-struct Column {
-    label: String,
-    count: usize,
-    ordinal: usize,
-    rows: Vec<usize>,
-    /// Typed group value used when creating or moving cards.
-    raw: serde_json::Value,
-}
-
-fn build_columns(snapshot: &BaseSnapshot, view: &BaseView) -> Vec<Column> {
-    let group_source = view
-        .as_kanban()
-        .map_or_default(|config| config.group.property.source.clone());
-    let mut columns: Vec<Column> = Vec::new();
-    for item in &snapshot.items {
-        match item {
-            BaseItem::Header {
-                label,
-                count,
-                ordinal,
-                ..
-            } => {
-                columns.push(Column {
-                    label: label.clone(),
-                    count: *count,
-                    ordinal: *ordinal,
-                    rows: Vec::new(),
-                    raw: serde_json::Value::Null,
-                });
-            }
-            BaseItem::Row { index, .. } => {
-                if let Some(column) = columns.last_mut() {
-                    column.rows.push(*index);
-                }
-            }
-        }
-    }
-    // Each column's raw group value comes from its own first row.
-    for column in &mut columns {
-        let Some(row) = column
-            .rows
-            .first()
-            .and_then(|index| snapshot.rows.get(*index))
-        else {
-            continue;
-        };
-        let value = snapshot.projection_value(row, &group_source);
-        column.raw = value.cloned().unwrap_or_default();
-    }
-    columns
-}
-
 fn folder_drop_destination(note: &Path, folder: &Path) -> Option<PathBuf> {
     if note.parent() == Some(folder) {
         return None;
@@ -129,11 +78,6 @@ fn folder_drop_destination(note: &Path, folder: &Path) -> Option<PathBuf> {
         folder,
         &note.file_name()?.to_string_lossy(),
     ))
-}
-
-fn is_folder_group(view: &BaseView) -> bool {
-    view.as_kanban()
-        .is_some_and(|config| config.group.property.source == "file.folder")
 }
 
 fn card_draggable(state: &BaseViewState, view: &BaseView, row: &BaseRow) -> bool {

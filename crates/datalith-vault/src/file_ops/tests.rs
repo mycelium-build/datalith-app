@@ -350,3 +350,22 @@ fn write_atomic_preserves_permissions_and_follows_symlinks() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn rename_preserves_table_alias_escape() {
+    let root = temp_vault("table-alias");
+    let source = root.join("Source.md");
+    let note = root.join("Paris.md");
+    fs::write(&note, "target").unwrap();
+    fs::write(&source, "| City |\n| --- |\n| [[Paris\\|Ma ville]] |").unwrap();
+    let catalog =
+        VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+    catalog.wait_until_ready(std::time::Duration::from_secs(5));
+
+    let result = rename(&catalog, &note, &root.join("Lutèce.md")).unwrap();
+    let rewritten = fs::read_to_string(source).unwrap();
+    drop(catalog);
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(rewritten, "| City |\n| --- |\n| [[Lutèce\\|Ma ville]] |");
+    assert_eq!(result.updated_sources, 1);
+}

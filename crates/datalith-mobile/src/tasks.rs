@@ -1,0 +1,491 @@
+//! Keep line identities through filtering and sorting. Never rewrite unrelated task lines.
+use crate::TextKey;
+use txtodo::TodoTxtParser;
+
+#[derive(uniffi::Record, Debug)]
+pub struct TaskRow {
+    pub line: u64,
+    pub nested: bool,
+    pub depth: u64,
+    pub has_children: bool,
+    pub done: bool,
+    pub priority: String,
+    pub date: String,
+    pub description: String,
+    pub tags: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct TaskList {
+    pub progress: String,
+    pub rows: Vec<TaskRow>,
+    pub parse_errors: Vec<u64>,
+}
+
+/// Filter and sort a snapshot without changing the order in the file.
+#[uniffi::export]
+#[must_use]
+pub fn tasks(
+    source: &str,
+    filter: TextKey,
+    priority: &str,
+    sort: TextKey,
+    reverse: bool,
+    query: &str,
+) -> TaskList {
+    tasks_collapsed(source, filter, priority, sort, reverse, query, &[])
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn tasks_collapsed(
+    source: &str,
+    filter: TextKey,
+    priority: &str,
+    sort: TextKey,
+    reverse: bool,
+    query: &str,
+    collapsed: &[u64],
+) -> TaskList {
+    let collapsed: std::collections::HashSet<_> = collapsed.iter().copied().collect();
+    let mut parse_errors = Vec::new();
+    let parser = TodoTxtParser::new();
+    let mut rows = Vec::new();
+    let mut tree = Vec::new();
+    let mut done = 0usize;
+    let mut total = 0usize;
+    let query = query.to_lowercase();
+    for (line, raw) in source
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+    {
+        let line = u64::try_from(line).unwrap_or_default();
+        let Ok(task) = parser.parse_line(raw) else {
+            parse_errors.push(line);
+            continue;
+        };
+        total = total.saturating_add(1);
+        done = done.saturating_add(usize::from(task.completed));
+        let letter = task.priority.map_or_default(|p| p.as_char().to_string());
+        let matches = !((filter == TextKey::Incomplete && task.completed)
+            || (filter == TextKey::Completed && !task.completed)
+            || (filter == TextKey::Priority && letter != priority))
+            && raw.to_lowercase().contains(&query);
+        tree.push((task.indent_level, matches, collapsed.contains(&line)));
+        let (tags, words): (Vec<_>, Vec<_>) = task
+            .description
+            .split_whitespace()
+            .partition(|w| w.starts_with(['+', '@']) && w.len() > 1);
+        let row = TaskRow {
+            line,
+            depth: 0,
+            has_children: false,
+            nested: task.indent_level > 0,
+            done: task.completed,
+            priority: letter,
+            date: task.creation_date.map_or_default(|d| d.to_string()),
+            description: words.join(" "),
+            tags: tags.join(" "),
+        };
+        rows.push(row);
+    }
+    let mut rows = rows
+        .into_iter()
+        .zip(datalith_core::todo_txt::task_positions(tree))
+        .filter_map(|(mut row, position)| {
+            row.depth = u64::try_from(position.depth).unwrap_or_default();
+            row.has_children = position.has_children;
+            position.visible.then_some(row)
+        })
+        .collect();
+    if sort != TextKey::FileOrder || reverse {
+        rows = sort_groups(rows, sort, reverse);
+    }
+    TaskList {
+        progress: format!("{done} of {total} complete"),
+        rows,
+        parse_errors,
+    }
+}
+
+fn sort_groups(rows: Vec<TaskRow>, sort: TextKey, reverse: bool) -> Vec<TaskRow> {
+    let mut groups: Vec<(TaskRow, Vec<TaskRow>)> = Vec::new();
+    for row in rows {
+        if row.depth > 0
+            && let Some((_, children)) = groups.last_mut()
+        {
+            children.push(row);
+        } else {
+            groups.push((row, Vec::new()));
+        }
+    }
+    if sort != TextKey::FileOrder {
+        groups.sort_by_cached_key(|(parent, _)| {
+            let key = match sort {
+                TextKey::Priority => &parent.priority,
+                TextKey::Date => &parent.date,
+                TextKey::Project | TextKey::Context => parent
+                    .tags
+                    .split_whitespace()
+                    .find(|t| t.starts_with(if sort == TextKey::Project { '+' } else { '@' }))
+                    .unwrap_or_default(),
+                _ => &parent.description,
+            };
+            (key.is_empty(), key.to_lowercase())
+        });
+    }
+    if reverse {
+        groups.reverse();
+    }
+    groups
+        .into_iter()
+        .flat_map(|(parent, children)| std::iter::once(parent).chain(children))
+        .collect()
+}
+
+/// Supply today's local ISO date to disambiguate creation and completion dates.
+#[uniffi::export]
+#[must_use]
+pub fn toggle_task(source: &str, line: u64, today: &str) -> String {
+    let mut out = String::new();
+    for (index, raw) in source.split_inclusive('\n').enumerate() {
+        if u64::try_from(index).unwrap_or_default() != line {
+            out.push_str(raw);
+            continue;
+        }
+        let body = raw.trim_start_matches([' ', '\t']);
+        if let Some(indent) = raw.strip_suffix(body) {
+            out.push_str(indent);
+        }
+        if let Some(rest) = body.strip_prefix("x ") {
+            let has_date = TodoTxtParser::new()
+                .parse_line(body)
+                .is_ok_and(|t| t.completion_date.is_some());
+            out.push_str(if has_date {
+                rest.split_once(' ').map_or(rest, |(_, s)| s)
+            } else {
+                rest
+            });
+        } else {
+            out.push_str("x ");
+            out.push_str(today);
+            out.push(' ');
+            out.push_str(body);
+        }
+    }
+    out
+}
+
+/// Append with the document's own line ending.
+#[uniffi::export]
+#[must_use]
+pub fn add_task(mut source: String, input: &str) -> String {
+    let eol = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    if !input.trim().is_empty() {
+        if !source.is_empty() && !source.ends_with('\n') {
+            source.push_str(eol);
+        }
+        source.push_str(input.trim());
+        source.push_str(eol);
+    }
+    source
+}
+
+/// Replace a single task's authored content, retaining its indent and terminator.
+#[uniffi::export]
+#[must_use]
+pub fn edit_task(source: &str, line: u64, input: &str) -> String {
+    let mut result = String::new();
+    for (index, raw) in source.split_inclusive('\n').enumerate() {
+        if u64::try_from(index).ok() != Some(line)
+            || input.trim().is_empty()
+            || input.contains(['\n', '\r'])
+        {
+            result.push_str(raw);
+            continue;
+        }
+        let value = raw.trim_start_matches([' ', '\t']);
+        result.push_str(raw.strip_suffix(value).unwrap_or_default());
+        result.push_str(input.trim());
+        result.push_str(
+            value
+                .strip_prefix(value.trim_end_matches(['\r', '\n']))
+                .unwrap_or_default(),
+        );
+    }
+    result
+}
+
+// Keep the spelling and separators of extensions, even repeated keys which
+// txtodo's parsed map would coalesce. Anchor each after its visible words.
+fn description_parts(task: &txtodo::Task) -> (String, Vec<(usize, &str)>) {
+    let mut visible = String::new();
+    let mut extensions = Vec::new();
+    let mut rest = task.description.as_str();
+    let mut words = 0usize;
+    while !rest.is_empty() {
+        let start = rest.trim_start();
+        let end = start.find(char::is_whitespace).unwrap_or(start.len());
+        let (word, tail) = start.split_at(end);
+        if word.split_once(':').is_some_and(|(key, value)| {
+            // The parser indexes arbitrary key:value words, including phone numbers.
+            // Only keep recognized task metadata outside the editable description.
+            matches!(key, "due" | "t" | "rec" | "pri" | "id")
+                && !value.is_empty()
+                && !value.starts_with("//")
+                && task.extensions.contains_key(key)
+        }) {
+            let next = if words == 0 { tail.trim_start() } else { tail };
+            extensions.push((words, rest.strip_suffix(next).unwrap_or_default()));
+            rest = next;
+        } else {
+            visible.push_str(rest.strip_suffix(tail).unwrap_or_default());
+            words = words.saturating_add(1);
+            rest = tail;
+        }
+    }
+    (visible, extensions)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn task_description(source: &str, line: u64) -> Option<String> {
+    let (_, _, task) = task_line(source, line)?;
+    Some(description_parts(&task).0)
+}
+
+/// Apply the field to the snapshot used to open it, including after clearing it.
+#[uniffi::export]
+#[must_use]
+pub fn set_task_description(source: &str, line: u64, description: &str) -> Option<String> {
+    if description.contains(['\n', '\r']) {
+        return None;
+    }
+    let (offset, raw, task) = task_line(source, line)?;
+    let (visible, extensions) = description_parts(&task);
+    if visible == description {
+        return Some(source.to_owned());
+    }
+    let end = raw.trim_end().len();
+    let mut start = end.checked_sub(task.description.len())?;
+    let mut rest = description.trim();
+    let mut replacement = String::new();
+    let count = visible.split_whitespace().count();
+    let mut consumed = 0usize;
+    for (words, token) in extensions {
+        if words == count && words > 0 {
+            replacement.push_str(rest);
+            rest = "";
+        } else {
+            while consumed < words && !rest.is_empty() {
+                let word = rest.trim_start();
+                let tail = word.get(word.find(char::is_whitespace).unwrap_or(word.len())..)?;
+                replacement.push_str(rest.strip_suffix(tail)?);
+                rest = tail;
+                consumed = consumed.checked_add(1)?;
+            }
+        }
+        replacement.push_str(token);
+        if words == 0 && !rest.is_empty() && !token.ends_with(char::is_whitespace) {
+            replacement.push(' ');
+        }
+    }
+    replacement.push_str(rest);
+    let mut value = replacement.trim().to_owned();
+    if task.description.is_empty() && !value.is_empty() {
+        value.insert(0, ' ');
+    } else if value.is_empty() && start > raw.len().checked_sub(raw.trim_start().len())? {
+        start = start.checked_sub(1)?;
+    }
+    let mut result = source.to_owned();
+    result.replace_range(offset.checked_add(start)?..offset.checked_add(end)?, &value);
+    Some(result)
+}
+
+fn valid_date(value: &str) -> bool {
+    TodoTxtParser::new().parse_line(value).is_ok_and(|task| {
+        task.creation_date
+            .is_some_and(|date| date.to_string() == value)
+    })
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn set_task_priority(source: &str, line: u64, priority: &str) -> Option<String> {
+    let token = match priority {
+        "" => String::new(),
+        "A" | "B" | "C" | "D" | "E" => format!("({priority})"),
+        _ => return None,
+    };
+    change_field(source, line, &token, true)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn set_task_date(source: &str, line: u64, date: &str) -> Option<String> {
+    if !date.is_empty() && !valid_date(date) {
+        return None;
+    }
+    change_field(source, line, date, false)
+}
+
+fn task_line(source: &str, line: u64) -> Option<(usize, &str, txtodo::Task)> {
+    let mut offset = 0;
+    for (index, raw) in source.split_inclusive('\n').enumerate() {
+        if u64::try_from(index).ok()? == line {
+            if raw.trim().is_empty() {
+                return None;
+            }
+            return Some((offset, raw, TodoTxtParser::new().parse_line(raw).ok()?));
+        }
+        offset = offset.checked_add(raw.len())?;
+    }
+    None
+}
+
+// Splice just the token identified by txtodo. Reparse because, for example,
+// removing priority can turn a creation date into a completion date.
+fn change_field(source: &str, line: u64, token: &str, priority: bool) -> Option<String> {
+    let (offset, raw, task) = task_line(source, line)?;
+    let mut rest = raw.trim();
+    let skip = usize::from(task.completed)
+        .saturating_add(usize::from(task.completion_date.is_some()))
+        .saturating_add(usize::from(!priority && task.priority.is_some()));
+    for _ in 0..skip {
+        rest = rest.split_once(' ').map_or("", |(_, tail)| tail);
+    }
+    let present = if priority {
+        task.priority.is_some()
+    } else {
+        task.creation_date.is_some()
+    };
+    if !present && token.is_empty() {
+        return Some(source.to_owned());
+    }
+    let mut start = raw.trim_end().len().checked_sub(rest.len())?;
+    let mut end = start;
+    let mut replacement = token.to_owned();
+    if present {
+        end = end.checked_add(rest.find(' ').unwrap_or(rest.len()))?;
+        if token.is_empty() {
+            if rest.contains(' ') {
+                end = end.checked_add(1)?;
+            } else if skip > 0 {
+                start = start.checked_sub(1)?;
+            }
+        }
+    } else if rest.is_empty() {
+        replacement.insert(0, ' ');
+    } else {
+        replacement.push(' ');
+    }
+    let mut result = source.to_owned();
+    result.replace_range(
+        offset.checked_add(start)?..offset.checked_add(end)?,
+        &replacement,
+    );
+    let (_, _, changed) = task_line(&result, line)?;
+    let correct = if priority {
+        changed
+            .priority
+            .map_or_default(|p| format!("({})", p.as_char()))
+            == token
+            && changed.creation_date == task.creation_date
+    } else {
+        changed.creation_date.map_or_default(|d| d.to_string()) == token
+            && changed.priority == task.priority
+    };
+    (correct
+        && changed.completed == task.completed
+        && changed.completion_date == task.completion_date
+        && changed.description == task.description
+        && changed.indent_level == task.indent_level)
+        .then_some(result)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn add_subtask(source: &str, line: u64, today: &str, description: &str) -> Option<String> {
+    if !valid_date(today) || description.contains(['\n', '\r']) {
+        return None;
+    }
+    let (offset, raw, task) = task_line(source, line)?;
+    let end = offset.checked_add(raw.len())?;
+    let eol = if raw.ends_with("\r\n")
+        || (!raw.ends_with('\n') && source.get(..offset)?.ends_with("\r\n"))
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut indent = raw.strip_suffix(raw.trim_start())?.to_owned();
+    indent.push(' ');
+    // New siblings must have the same indentation or existing children become grandchildren.
+    if let Some(next) = source
+        .get(end..)?
+        .lines()
+        .find(|line| !line.trim().is_empty() && TodoTxtParser::new().parse_line(line).is_ok())
+        && next.chars().take_while(|c| c.is_whitespace()).count() > task.indent_level
+    {
+        next.strip_suffix(next.trim_start())?
+            .clone_into(&mut indent);
+    }
+    let description = match description.trim() {
+        "" => "New subtask",
+        text => text,
+    };
+    let child = datalith_core::todo_txt::new_subtask(&indent, today, description);
+    let mut result = source.to_owned();
+    let insertion = if raw.ends_with('\n') {
+        format!("{child}{eol}")
+    } else {
+        format!("{eol}{child}")
+    };
+    result.insert_str(end, &insertion);
+    Some(result)
+}
+
+#[derive(uniffi::Record)]
+pub struct TaskDeletion {
+    pub source: String,
+    pub original: String,
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn delete_task(source: &str, line: u64) -> Option<TaskDeletion> {
+    let (offset, raw, parent) = task_line(source, line)?;
+    let mut result = source.get(..offset)?.to_owned();
+    let parser = TodoTxtParser::new();
+    let mut deleting = true;
+    for next in source
+        .get(offset.checked_add(raw.len())?..)?
+        .split_inclusive('\n')
+    {
+        if deleting
+            && !next.trim().is_empty()
+            && let Ok(task) = parser.parse_line(next)
+        {
+            if task.indent_level > parent.indent_level {
+                continue;
+            }
+            deleting = false;
+        }
+        result.push_str(next);
+    }
+    Some(TaskDeletion {
+        source: result,
+        original: source.to_owned(),
+    })
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn undo_task_deletion(source: &str, deletion: TaskDeletion) -> Option<String> {
+    (source == deletion.source).then_some(deletion.original)
+}

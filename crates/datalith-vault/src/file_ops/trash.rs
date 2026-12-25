@@ -19,22 +19,30 @@ pub(super) fn deleted_dir(vault_root: &Path) -> Result<PathBuf> {
     Ok(crate::environment::vault_dir(vault_root)?.join("deleted"))
 }
 
+/// Choose a private trash path and expire old backups for the current vault.
+///
+/// # Errors
+/// Returns an error if the trash directory cannot be created.
+pub fn deletion_destination(vault_root: &Path) -> Result<PathBuf> {
+    let directory = deleted_dir(vault_root)?;
+    purge_deleted(&directory, DELETED_RETENTION);
+    fs::create_dir_all(&directory)
+        .with_context(|| format!("Failed to create {}", directory.display()))?;
+    // Name staged items by deletion time: a rename keeps the original mtime.
+    Ok(directory.join(format!(
+        "{}-{:016x}",
+        unix_seconds(std::time::SystemTime::now()),
+        rand::random::<u64>()
+    )))
+}
+
 /// Move `target` into the vault's `deleted` folder so the deletion can be undone.
 ///
 /// # Errors
 /// Returns an error if the target is read-only or cannot be moved to the deleted folder.
 pub fn delete(vault_root: &Path, target: &Path) -> Result<Deleted> {
     source::ensure_writable(target)?;
-    let directory = deleted_dir(vault_root)?;
-    purge_deleted(&directory, DELETED_RETENTION);
-    fs::create_dir_all(&directory)
-        .with_context(|| format!("Failed to create {}", directory.display()))?;
-    // Name staged items by deletion time: a rename keeps the original mtime.
-    let staged = directory.join(format!(
-        "{}-{:016x}",
-        unix_seconds(std::time::SystemTime::now()),
-        rand::random::<u64>()
-    ));
+    let staged = deletion_destination(vault_root)?;
     fs::rename(target, &staged)
         .with_context(|| format!("Failed to delete {}", target.display()))?;
     Ok(Deleted {

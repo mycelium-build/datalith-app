@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui_kit::{Point, point};
+use super::{Point, point};
 
 use conv::{ConvAsUtil, UnwrapOrInf};
 
@@ -9,8 +9,8 @@ use datalith_core::base::{
     NodeStyle as GraphNodeStyle,
 };
 
-pub(super) const INITIAL_LAYOUT_RADIUS: f32 = 256.0;
-pub(super) const INITIAL_LAYOUT_REFERENCE_NODES: f32 = 512.0;
+pub const INITIAL_LAYOUT_RADIUS: f32 = 256.0;
+pub const INITIAL_LAYOUT_REFERENCE_NODES: f32 = 512.0;
 
 // Layout placement is a pseudo-random visual projection;
 // the lossy float casts below are deliberate and bounded by the hash's width.
@@ -19,7 +19,7 @@ pub(super) const INITIAL_LAYOUT_REFERENCE_NODES: f32 = 512.0;
     clippy::cast_precision_loss,
     clippy::as_conversions
 )]
-pub(super) fn deterministic_position(path: &str, node_count: usize) -> Point<f32> {
+pub(super) fn deterministic_position(path: &str, node_count: usize) -> Point {
     // FNV-1a is stable across processes, unlike Rust's randomized default hasher.
     let hash = path
         .as_bytes()
@@ -36,7 +36,7 @@ pub(super) fn deterministic_position(path: &str, node_count: usize) -> Point<f32
     point(angle.cos() * radius, angle.sin() * radius)
 }
 
-pub(super) const BASE_NODE_RADIUS: f32 = 4.0;
+pub const BASE_NODE_RADIUS: f32 = 4.0;
 const LINK_SIZE_LOG_STRENGTH: f32 = 0.8;
 const MAX_LINK_SIZE_SCALE: f32 = 4.0;
 
@@ -49,74 +49,76 @@ pub(super) fn incoming_link_scale(incoming: usize) -> f32 {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct ViewNode {
-    pub(super) relative_path: PathBuf,
-    pub(super) label: String,
-    pub(super) orphan: bool,
-    pub(super) color: Option<GraphColor>,
-    pub(super) border_color: Option<GraphColor>,
-    pub(super) border_width: f32,
-    pub(super) hover_color: Option<GraphColor>,
-    pub(super) hover_size: f32,
-    pub(super) hover_border_color: Option<GraphColor>,
-    pub(super) hover_border_width: f32,
-    pub(super) radius: f32,
-    pub(super) center_weight: f32,
-    pub(super) position: Point<f32>,
-    pub(super) velocity: Point<f32>,
+pub struct ViewNode {
+    pub relative_path: PathBuf,
+    pub label: String,
+    pub class_index: Option<usize>,
+    pub orphan: bool,
+    pub color: Option<GraphColor>,
+    pub border_color: Option<GraphColor>,
+    pub border_width: f32,
+    pub hover_color: Option<GraphColor>,
+    pub hover_size: f32,
+    pub hover_border_color: Option<GraphColor>,
+    pub hover_border_width: f32,
+    pub radius: f32,
+    pub center_weight: f32,
+    pub position: Point,
+    pub velocity: Point,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ViewEdge {
-    pub(super) source: usize,
-    pub(super) target: usize,
-    pub(super) reciprocal: bool,
+pub struct ViewEdge {
+    pub source: usize,
+    pub target: usize,
+    pub reciprocal: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct ViewEdgeStyle {
-    pub(super) color: Option<GraphColor>,
-    pub(super) width: f32,
+pub struct ViewEdgeStyle {
+    pub color: Option<GraphColor>,
+    pub width: f32,
 }
 
 #[derive(Clone, Debug)]
-pub(in crate::viewers::base) struct GraphSnapshot {
-    pub(super) nodes: Vec<ViewNode>,
-    pub(super) edges: Vec<ViewEdge>,
-    pub(super) edge_color: Option<GraphColor>,
-    pub(super) edge_width: f32,
-    pub(super) edge_hover_outgoing: ViewEdgeStyle,
-    pub(super) edge_hover_incoming: ViewEdgeStyle,
-    pub(super) edge_hover_both: ViewEdgeStyle,
-    pub(super) arrow: bool,
-    pub(super) physics: GraphPhysics,
-    pub(super) legend: Vec<LegendEntry>,
+pub struct GraphSnapshot {
+    pub nodes: Vec<ViewNode>,
+    pub edges: Vec<ViewEdge>,
+    pub edge_color: Option<GraphColor>,
+    pub edge_width: f32,
+    pub edge_hover_outgoing: ViewEdgeStyle,
+    pub edge_hover_incoming: ViewEdgeStyle,
+    pub edge_hover_both: ViewEdgeStyle,
+    pub arrow: bool,
+    pub physics: GraphPhysics,
+    pub legend: Vec<LegendEntry>,
     /// Display-ready summary lines ("Pages Sum: 350") for the summary box.
-    pub(super) summaries: Vec<String>,
+    pub summaries: Vec<String>,
 }
 
 /// One legend row: a class name plus its resolved node color,
 /// where `None` renders with the application theme's default node color.
 #[derive(Clone, Debug)]
-pub(in crate::viewers::base) struct LegendEntry {
-    pub(super) name: String,
-    pub(super) color: Option<GraphColor>,
+pub struct LegendEntry {
+    pub name: String,
+    pub color: Option<GraphColor>,
 }
 
-pub(super) struct GraphFocus {
+pub struct GraphFocus {
     source: usize,
     included_nodes: Vec<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum IncidentDirection {
+pub enum IncidentDirection {
     Outgoing,
     Incoming,
     Both,
 }
 
 impl GraphFocus {
-    pub(super) fn new(snapshot: &GraphSnapshot, source: usize) -> Self {
+    #[must_use]
+    pub fn new(snapshot: &GraphSnapshot, source: usize) -> Self {
         let mut included_nodes = vec![false; snapshot.nodes.len()];
         if let Some(included) = included_nodes.get_mut(source) {
             *included = true;
@@ -137,11 +139,13 @@ impl GraphFocus {
         }
     }
 
-    pub(super) fn includes_node(&self, node: usize) -> bool {
+    #[must_use]
+    pub fn includes_node(&self, node: usize) -> bool {
         self.included_nodes.get(node).copied().unwrap_or(false)
     }
 
-    pub(super) const fn direction_of(&self, edge: &ViewEdge) -> Option<IncidentDirection> {
+    #[must_use]
+    pub const fn direction_of(&self, edge: &ViewEdge) -> Option<IncidentDirection> {
         match (
             edge.reciprocal,
             edge.source == self.source,
@@ -196,7 +200,8 @@ pub(super) fn resolve_class_node_style(
     resolved
 }
 
-pub(super) fn hit_test_nodes(nodes: &[ViewNode], world: Point<f32>) -> Option<usize> {
+#[must_use]
+pub fn hit_test_nodes(nodes: &[ViewNode], world: Point) -> Option<usize> {
     nodes.iter().enumerate().rev().find_map(|(index, node)| {
         let dx = world.x - node.position.x;
         let dy = world.y - node.position.y;
@@ -204,13 +209,14 @@ pub(super) fn hit_test_nodes(nodes: &[ViewNode], world: Point<f32>) -> Option<us
     })
 }
 
-pub(super) const ALL_LABELS_MIN_ZOOM: f32 = 2.5;
-pub(super) const NODE_LABEL_WIDTH: f32 = 240.0;
+pub const ALL_LABELS_MIN_ZOOM: f32 = 2.5;
+pub const NODE_LABEL_WIDTH: f32 = 240.0;
 
-pub(super) fn label_node_indices(
+#[must_use]
+pub fn label_node_indices(
     nodes: &[ViewNode],
     camera: super::camera::Camera,
-    viewport: Point<f32>,
+    viewport: Point,
     hovered_node: Option<usize>,
 ) -> Vec<usize> {
     if camera.zoom < ALL_LABELS_MIN_ZOOM {

@@ -14,8 +14,8 @@ use crate::path::{parent_dir, unique_path};
 use crate::{VaultCatalog, source};
 use datalith_core::links;
 
-pub use frontmatter::update_frontmatter;
-pub use trash::{Deleted, delete, restore};
+pub use frontmatter::{patch_property, update_frontmatter};
+pub use trash::{Deleted, delete, deletion_destination, restore};
 
 /// The content of a new base: one table of every file.
 pub const NEW_BASE_CONTENT: &str = "views:\n  - type: table\n    name: All files\n";
@@ -74,15 +74,21 @@ impl RenameResult {
     }
 }
 
-///
-/// # Errors
-/// Returns an error if either path is read-only, backlink lookup fails or the rename fails.
-pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Result<RenameResult> {
-    source::ensure_writable(old_path)?;
-    source::ensure_writable(new_path)?;
+#[derive(Default)]
+pub struct LinkEdits {
+    pub targets: Vec<(usize, String)>,
+    pub replacements: Vec<(usize, String)>,
+}
 
+/// # Errors
+/// Returns an error if backlinks cannot be resolved.
+pub fn rename_edits(
+    catalog: &VaultCatalog,
+    old_path: &Path,
+    new_path: &Path,
+) -> Result<BTreeMap<PathBuf, LinkEdits>> {
     let root = catalog.root();
-    let mut by_source: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
+    let mut by_source: BTreeMap<PathBuf, LinkEdits> = BTreeMap::new();
     for backlink in catalog.backlinks_under(old_path)? {
         let suffix = backlink
             .target_path
@@ -91,12 +97,24 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
         let renamed_target = new_path.join(suffix);
         let replacement =
             links::replacement_target(&backlink.authored_target, &renamed_target, &root);
-        by_source
-            .entry(backlink.source)
-            .or_default()
-            .push((backlink.ordinal, replacement));
+        let edits = by_source.entry(backlink.source).or_default();
+        edits
+            .targets
+            .push((backlink.ordinal, backlink.authored_target));
+        edits.replacements.push((backlink.ordinal, replacement));
     }
 
+    Ok(by_source)
+}
+
+///
+/// # Errors
+/// Returns an error if either path is read-only, backlink lookup fails or the rename fails.
+pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Result<RenameResult> {
+    source::ensure_writable(old_path)?;
+    source::ensure_writable(new_path)?;
+
+    let by_source = rename_edits(catalog, old_path, new_path)?;
     let total_sources = by_source.len();
 
     fs::rename(old_path, new_path).with_context(|| {
@@ -109,14 +127,14 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
 
     let updated_source_paths: Vec<PathBuf> = by_source
         .into_iter()
-        .filter_map(|(source_path, replacements)| {
+        .filter_map(|(source_path, edits)| {
             let source_path = source_path
                 .strip_prefix(old_path)
                 .map_or_else(|_| source_path.clone(), |suffix| new_path.join(suffix));
             let Ok(content) = fs::read_to_string(&source_path) else {
                 return None;
             };
-            let rewritten = links::rewrite(&content, &replacements);
+            let rewritten = links::rewrite(&content, &edits.replacements);
             (rewritten == content || update(&source_path, &rewritten).is_ok())
                 .then_some(source_path)
         })

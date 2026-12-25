@@ -17,9 +17,14 @@
     )
 )]
 
+// scripts/mobile/build-core.sh detects edits that preserve timestamps.
+const _: Option<&str> = option_env!("DATALITH_VAULT_INPUTS");
+
+pub mod base;
 pub mod catalog;
 pub mod environment;
 pub mod file_ops;
+pub mod graph;
 pub mod path;
 pub mod search;
 pub mod source;

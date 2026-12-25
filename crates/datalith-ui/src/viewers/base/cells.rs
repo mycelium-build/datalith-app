@@ -10,6 +10,9 @@ use gpui_kit::{
 
 use crate::handler::{FileHandler, FileHandlerEvent};
 use datalith_core::base::DisplayProperty;
+pub(super) use datalith_vault::base::editable_source;
+pub(super) use datalith_vault::base::format_scalar_text;
+use datalith_vault::base::{cell_display_text, wikilink_parts};
 
 use super::snapshot::{BaseRow, BaseSnapshot, file_name, path_text};
 
@@ -23,13 +26,6 @@ pub(super) struct CellEdit {
     #[allow(dead_code, reason = "for staying alive")]
     pub(super) subscription: Option<Subscription>,
     pub(super) error: Option<String>,
-}
-
-pub(super) fn editable_source(source: &str, has_frontmatter: bool) -> bool {
-    if source.starts_with("file.") || source.starts_with("formula.") {
-        return false;
-    }
-    has_frontmatter
 }
 
 pub(super) fn render_property_cell(
@@ -200,60 +196,6 @@ fn render_property_cell_text(
     }
     let text = cell_display_text(snapshot, row, property);
     div().child(text).into_any_element()
-}
-
-fn cell_display_text(snapshot: &BaseSnapshot, row: &BaseRow, property: &DisplayProperty) -> String {
-    if property.source == "file.name" {
-        return file_name(&row.path).unwrap_or_default().to_string();
-    }
-    snapshot
-        .projection_value(row, &property.source)
-        .map_or_default(format_scalar_text)
-}
-
-/// Splits `[[target|label]]`-shaped string values into interactive parts.
-fn wikilink_parts(value: &serde_json::Value) -> Option<(String, String)> {
-    let raw = value.as_str()?;
-    let inner = raw.strip_prefix("[[")?.strip_suffix("]]")?;
-    let (target, label) = inner.split_once('|').unwrap_or((inner, inner));
-    Some((label.to_string(), target.to_string()))
-}
-
-/// Renders a scalar the way the compatibility matrix documents: lists as
-/// comma-separated values, objects as compact YAML, nulls as empty cells.
-pub(super) fn format_scalar_text(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::Null => String::new(),
-        serde_json::Value::Bool(value) => value.to_string(),
-        serde_json::Value::Number(number) => format_number_text(number),
-        serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Array(values) => values
-            .iter()
-            .map(format_scalar_text)
-            .collect::<Vec<_>>()
-            .join(", "),
-        serde_json::Value::Object(_) => yaml_serde::to_string(value)
-            .unwrap_or_default()
-            .trim()
-            .to_string(),
-    }
-}
-
-fn format_number_text(number: &serde_json::Number) -> String {
-    number
-        .as_i64()
-        .map(|value| value.to_string())
-        .or_else(|| {
-            number.as_f64().map(|value| {
-                let rounded = (value * 1000.0).round() / 1000.0;
-                if rounded.fract() == 0.0 && rounded.abs() < 1e15 {
-                    format!("{rounded:.0}")
-                } else {
-                    format!("{rounded}")
-                }
-            })
-        })
-        .unwrap_or_default()
 }
 
 fn render_link(

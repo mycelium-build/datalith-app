@@ -219,10 +219,10 @@ impl TodoTxtWorkspace {
         };
         // Unlikely user will have more than usize::MAX
         let insert_at = parent_index.saturating_add(1);
-        let raw = format!(
-            "{}{} New subtask",
-            " ".repeat(parent.indent_level.saturating_add(1)),
-            today_string()
+        let raw = datalith_core::todo_txt::new_subtask(
+            &" ".repeat(parent.indent_level.saturating_add(1)),
+            &today_string(),
+            "New subtask",
         );
         if let Err(error) = self.todo.insert(index_as_i64(insert_at), raw) {
             self.parse_errors
@@ -341,40 +341,22 @@ impl TodoTxtWorkspace {
         let flat = self.todo.list();
         let query = self.search_query.to_lowercase();
         let filter = self.filter.predicate();
-        let mut subtree_match = vec![false; flat.len()];
-        for index in (0..flat.len()).rev() {
-            let Some(task) = flat.get(index) else {
-                continue;
-            };
-            let own_match = filter.as_ref().is_none_or(|predicate| predicate(task))
-                && (query.is_empty() || matches_task(task, &query));
-            let child_match = ((index.saturating_add(1))..flat.len())
-                .take_while(|&child| {
-                    flat.get(child)
-                        .is_some_and(|child_task| child_task.indent_level > task.indent_level)
-                })
-                .any(|child| subtree_match.get(child).copied().unwrap_or(false));
-            if let Some(cell) = subtree_match.get_mut(index) {
-                *cell = own_match || child_match;
-            }
-        }
-        let mut visible = Vec::new();
-        let mut collapsed_depth = None;
-        for (index, task) in flat.iter().enumerate() {
-            if let Some(depth) = collapsed_depth {
-                if task.indent_level > depth {
-                    continue;
-                }
-                collapsed_depth = None;
-            }
-            if !subtree_match.get(index).copied().unwrap_or(false) {
-                continue;
-            }
-            visible.push(index);
-            if !task.subtasks.is_empty() && !self.expanded.contains(&index) {
-                collapsed_depth = Some(task.indent_level);
-            }
-        }
+        let positions = datalith_core::todo_txt::task_positions(flat.iter().enumerate().map(
+            |(index, task)| {
+                let own_match = filter.as_ref().is_none_or(|predicate| predicate(task))
+                    && (query.is_empty() || matches_task(task, &query));
+                (
+                    task.indent_level,
+                    own_match,
+                    !task.subtasks.is_empty() && !self.expanded.contains(&index),
+                )
+            },
+        ));
+        let mut visible: Vec<_> = positions
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, row)| row.visible.then_some(index))
+            .collect();
         if let Some(sort) = self.sort {
             let sorter = sort.sorter(self.sort_descending);
             let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();

@@ -39,10 +39,23 @@ struct StoredMeta {
 }
 
 impl TrackedDocument {
-    pub(super) fn read(root: &Path, path: &Path, file_types: &RegisteredFileTypes) -> Option<Self> {
+    pub(super) fn read(
+        root: &Path,
+        path: &Path,
+        file_types: &RegisteredFileTypes,
+        snapshot: Option<&source::Snapshot>,
+    ) -> Option<Self> {
         let capabilities = file_types.capabilities(path)?;
         let relative = path.strip_prefix(root).ok()?.to_path_buf();
-        let embedded_bytes = if source::is_read_only(path) {
+        let embedded_bytes = if let Some(files) = snapshot {
+            Some(std::borrow::Cow::Borrowed(
+                files
+                    .get(&relative)?
+                    .as_deref()
+                    .unwrap_or_default()
+                    .as_bytes(),
+            ))
+        } else if source::is_read_only(path) {
             Some(source::read(path).ok()?)
         } else {
             None
@@ -159,21 +172,39 @@ impl CatalogDatabase {
         changed: &[PathBuf],
         file_types: &RegisteredFileTypes,
     ) -> Result<SynchronizedFiles> {
+        self.synchronize_snapshot(removed, changed, file_types, None)
+            .await
+    }
+
+    pub(crate) async fn synchronize_snapshot(
+        &self,
+        removed: &[PathBuf],
+        changed: &[PathBuf],
+        file_types: &RegisteredFileTypes,
+        snapshot: Option<&source::Snapshot>,
+    ) -> Result<SynchronizedFiles> {
         let root = &self.root;
         let connection = self.connection().await?;
         connection.execute("BEGIN IMMEDIATE", ()).await?;
         let result = async {
+            if snapshot.is_some() && changed.len() >= BATCH_SIZE {
+                index_provider_stems(&connection).await?;
+            }
             // load stored meta data
-            let stored_meta = load_stored_meta(&connection).await?;
+            let stored_meta =
+                load_stored_meta(&connection, root, changed, removed, snapshot.is_some()).await?;
 
             // compare stored metadata with actual file metadata
-            let (truly_changed, unchanged) =
-                partition_changed(changed, root, &stored_meta, file_types);
+            let (truly_changed, unchanged) = if snapshot.is_some() {
+                (changed.to_vec(), Vec::new())
+            } else {
+                partition_changed(changed, root, &stored_meta, file_types)
+            };
 
             // read full content for truly changed files
             let mut documents: Vec<TrackedDocument> = truly_changed
                 .par_iter()
-                .filter_map(|path| TrackedDocument::read(root, path, file_types))
+                .filter_map(|path| TrackedDocument::read(root, path, file_types, snapshot))
                 .collect();
             let changed_document_count = documents.len();
 
@@ -268,6 +299,17 @@ impl CatalogDatabase {
             }
         }
     }
+}
+
+// A provider scan resolves many bare links against the same file stems.
+// Index the exact expression used to find those candidates.
+async fn index_provider_stems(connection: &turso::Connection) -> Result<()> {
+    let sql = format!(
+        "CREATE INDEX IF NOT EXISTS documents_stem_idx ON documents(lower({}))",
+        super::FILE_NAME_SQL
+    );
+    connection.execute(sql, ()).await?;
+    Ok(())
 }
 
 fn partition_changed(
@@ -491,12 +533,30 @@ async fn upsert_documents_and_links(
     Ok(())
 }
 
-async fn load_stored_meta(connection: &turso::Connection) -> Result<HashMap<String, StoredMeta>> {
+async fn load_stored_meta(
+    connection: &turso::Connection,
+    root: &Path,
+    changed: &[PathBuf],
+    removed: &[PathBuf],
+    provider: bool,
+) -> Result<HashMap<String, StoredMeta>> {
+    let filter = if provider && changed.len().saturating_add(removed.len()) <= BATCH_SIZE {
+        changed
+            .iter()
+            .chain(removed)
+            .filter_map(|path| path.strip_prefix(root).ok())
+            .map(|path| Value::Text(path_text(path)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut sql = String::from("SELECT path, size_bytes, modified_ns, created_ns FROM documents");
+    if !filter.is_empty() {
+        use std::fmt::Write as _;
+        write!(sql, " WHERE path IN ({})", placeholders(filter.len()))?;
+    }
     let mut stored_rows = connection
-        .query(
-            "SELECT path, size_bytes, modified_ns, created_ns FROM documents",
-            (),
-        )
+        .query(sql, turso::params_from_iter(filter))
         .await?;
     let mut map = HashMap::new();
     while let Some(row) = stored_rows.next().await? {
@@ -613,6 +673,47 @@ mod tests {
             );
         });
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn provider_batch_keeps_link_priority_across_reopen_and_deletion() {
+        let root =
+            std::env::temp_dir().join(format!("datalith-provider-stems-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let types = markdown_file_types();
+        let mut files: source::Snapshot = (0..BATCH_SIZE)
+            .map(|n| (PathBuf::from(format!("Notes/Note{n}.md")), None))
+            .collect();
+        files.insert("Note1.md".into(), Some("[[note1]] [[Note2]]".into()));
+        let paths = files.keys().map(|p| root.join(p)).collect::<Vec<_>>();
+        pollster::block_on(async {
+            let database = CatalogDatabase::open(&root).await.unwrap();
+            database
+                .synchronize_snapshot(&[], &paths, &types, Some(&files))
+                .await
+                .unwrap();
+            drop(database);
+            let database = CatalogDatabase::open(&root).await.unwrap();
+            let top = root.join("Note1.md");
+            let nested = root.join("Notes/Note1.md");
+            assert_eq!(
+                database.resolve_path("note1").await.unwrap(),
+                Some(top.clone())
+            );
+            assert_eq!(database.backlinks_under(&top).await.unwrap().len(), 1);
+            let mut update = source::Snapshot::new();
+            update.insert("Other.md".into(), Some("[[Note1]]".into()));
+            database
+                .synchronize_snapshot(&[top], &[root.join("Other.md")], &types, Some(&update))
+                .await
+                .unwrap();
+            assert_eq!(
+                database.resolve_path("NOTE1").await.unwrap(),
+                Some(nested.clone())
+            );
+            assert_eq!(database.backlinks_under(&nested).await.unwrap().len(), 1);
+        });
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
