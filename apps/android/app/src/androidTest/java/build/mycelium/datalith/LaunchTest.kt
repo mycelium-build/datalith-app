@@ -285,4 +285,224 @@ class LaunchTest(private val tree: Uri) {
         assertFalse(vault.editing)
         assertFalse(DraftFile.pending(context, tree))
     }
+
+    private fun autoEdit(test: () -> Unit) {
+        start(context.filesDir.path)
+        val preferences = Preferences()
+        val previous = preferences.opening.mode
+        try {
+            launch(before = { preferences.opening(OpeningMode.EDITING) }) {
+                assertEquals(OpeningMode.EDITING, vault.preferences.opening.mode)
+                test()
+            }
+        } finally { preferences.opening(previous) }
+    }
+
+    private fun findInNote() {
+        compose.onNodeWithText("Last").performClick()
+        compose.onNodeWithText(text(TextKey.FIND_IN_NOTE)).performClick()
+    }
+
+    private fun typeAcrossListing() {
+        val field = compose.onNode(hasSetTextAction() and isFocused())
+        field.performTextInput("fo")
+        finish()
+        compose.waitForIdle()
+        field.performTextInput("rest")
+        field.assertTextContains("forest")
+        assertFalse(vault.editing)
+        assertFalse(DraftFile.pending(context, tree))
+        assertEquals(body, String(folder.read(path)))
+    }
+
+    @Test fun paragraphThenFindKeepsTheKeyboard() = launch {
+        visible()
+        compose.onNodeWithText("Line 1").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(600)
+        findInNote()
+        typeAcrossListing()
+    }
+
+    @Test fun editThenWideSearchKeepsTheKeyboard() = launch {
+        val fonts = Fonts(context)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts,
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f)) {
+                MaterialExpressiveTheme { Workspace(vault) {} }
+            }
+        }
+        compose.onNodeWithContentDescription(text(TextKey.EDIT)).performClick()
+        compose.onNodeWithContentDescription(text(TextKey.SEARCH)).performClick()
+        typeAcrossListing()
+    }
+
+    @Test fun findOverridesAutomaticEditing() = autoEdit {
+        visible()
+        findInNote()
+        typeAcrossListing()
+    }
+
+    @Test fun closingTheMenuDoesNotRestoreAnEdit() = launch {
+        visible()
+        compose.onNodeWithText("Line 1").performTouchInput { click() }
+        compose.onNodeWithText("Last").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText(text(TextKey.COPY_PATH)).performClick()
+        finish()
+        assertFalse(vault.editing)
+    }
+
+    @Test fun backLeavesTheBlockedFolderBeforeListingReturns() = launch {
+        visible()
+        main { vault.beginEditing(4); context.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertNull(vault.activeTree)
+        assertFalse(vault.busy)
+        assertNull(context.getSharedPreferences("vaults", 0).getString("last", null))
+        release.countDown()
+        main { vault.documentation() }
+        await { !vault.busy }
+        assertEquals(openDocumentation().vault, vault.name)
+        assertFalse(vault.editing)
+    }
+
+    @Test fun blockedEditShowsProgressAndCanBeCancelled() = launch {
+        visible()
+        compose.onNodeWithContentDescription(text(TextKey.EDIT)).performClick()
+        compose.onNodeWithText(text(TextKey.LOADING)).assertIsDisplayed()
+        compose.onNodeWithText(text(TextKey.CANCEL)).performClick()
+        assertFalse(vault.busy)
+        assertNull(vault.activeTree)
+        assertEquals(body, String(folder.read(path)))
+    }
+
+    private fun scrollBeforeEditing() {
+        main { runBlocking { vault.page.list.scrollToItem(35, 7) } }
+        compose.waitForIdle()
+        val before = compose.onNodeWithText("Line 36").fetchSemanticsNode().positionInRoot.y
+        finish()
+        compose.waitForIdle()
+        val offset = requireNotNull(vault.editor).field.selection.start
+        assertTrue(body.substring(offset).take(7) in listOf("Line 35", "Line 36"))
+        val field = compose.onNode(hasSetTextAction())
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        field.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val line = layouts.single().getCursorRect(body.indexOf("Line 36"))
+        assertEquals(before, field.fetchSemanticsNode().positionInRoot.y + line.top, line.height)
+    }
+
+    @Test fun automaticEditingUsesTheVisibleParagraph() = autoEdit {
+        visible()
+        scrollBeforeEditing()
+    }
+
+    @Test fun scrollingAfterEditUsesTheNewPosition() = launch {
+        visible()
+        compose.onNodeWithContentDescription(text(TextKey.EDIT)).performClick()
+        scrollBeforeEditing()
+    }
+
+    @Test fun menuOverridesAutomaticEditing() = autoEdit {
+        visible()
+        compose.onNodeWithText("Last").performClick()
+        finish()
+        compose.onNodeWithText(text(TextKey.FIND_IN_NOTE)).assertIsDisplayed()
+        assertFalse(vault.editing)
+    }
+
+    @Test fun anotherTapAfterClosingFindRequestsWritingAgain() = launch {
+        visible()
+        main { vault.beginEditing(4) }
+        findInNote()
+        compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
+        compose.onNodeWithContentDescription(text(TextKey.EDIT)).performClick()
+        finish()
+        assertTrue(vault.editing)
+    }
+
+    @Test fun refreshPreservesThePageAndCancelsAutomaticEditing() = autoEdit {
+        visible()
+        main { runBlocking { vault.page.list.scrollToItem(35, 7) } }
+        val changed = body + "\n\nOutside"
+        folder.write(path, body.toByteArray(), changed.toByteArray())
+        finish()
+        compose.waitForIdle()
+        assertFalse(vault.editing)
+        assertEquals(changed, vault.source)
+        assertEquals(35, vault.page.list.firstVisibleItemIndex)
+        assertEquals(7, vault.page.list.firstVisibleItemScrollOffset)
+    }
+
+    @Test fun providerRejectsWritesEvenWithTheRightBytes() = launch {
+        folder.confirming = true
+        try {
+            assertThrows(VaultException.Unavailable::class.java) {
+                folder.write(path, body.toByteArray(), "Unsafe".toByteArray())
+            }
+            assertEquals(body, String(folder.read(path)))
+        } finally { folder.confirming = false }
+        finish()
+    }
+
+    @Test fun launchIntentOverridesAutomaticEditingOfTheLastNote() {
+        val app = context.applicationContext
+        start(app.filesDir.path)
+        val prefs = app.getSharedPreferences("vaults", 0)
+        val saved = listOf("last", "file:$tree", "trees", "document:$tree").associateWith { prefs.getString(it, null) }
+        val preferences = Preferences()
+        val previous = preferences.opening.mode
+        val folder = Folder(app, tree)
+        val path = "$root.md"
+        val target = "$root-other.md"
+        try {
+            folder.create(path, false, body.toByteArray())
+            folder.create(target, false, "Link destination".toByteArray())
+            folder.list()
+            val id = requireNotNull(folder.identity(path, body))
+            val trees = org.json.JSONArray().put(org.json.JSONArray().put(tree.toString()).put(folder.name))
+            prefs.edit().putString("last", tree.toString()).putString("trees", trees.toString())
+                .putString("file:$tree", path).putString("document:$tree", id).apply()
+            preferences.opening(OpeningMode.EDITING)
+            val url = requireNotNull(datalithLink(folder.name, target))
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri(), app, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            androidx.test.core.app.ActivityScenario.launch<MainActivity>(intent).use {
+                await {
+                    compose.onAllNodesWithText("Link destination").fetchSemanticsNodes().isNotEmpty() ||
+                        compose.onAllNodesWithText(text(TextKey.OPEN_LINK)).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onAllNodesWithText(text(TextKey.OPEN_LINK)).assertCountEquals(0)
+                compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+                assertEquals(target, prefs.getString("file:$tree", null))
+            }
+        } finally {
+            preferences.opening(previous)
+            prefs.edit().apply { saved.forEach { (key, value) -> putString(key, value) } }.apply()
+            folder.delete(path, body.toByteArray())
+            folder.delete(target, "Link destination".toByteArray())
+        }
+    }
+
+    @Test fun openingAndClosingSettingsCancelsAutomaticEditing() = autoEdit {
+        visible()
+        main { vault.settings = true }
+        compose.waitForIdle()
+        main { vault.settings = false }
+        finish()
+        assertFalse(vault.editing)
+    }
+
+    @Test fun drawerCanSwitchFoldersBeforeTheProviderReturns() = launch {
+        visible()
+        main { vault.beginEditing(4) }
+        compose.onRoot().performTouchInput {
+            swipe(centerLeft + androidx.compose.ui.geometry.Offset(width * .15f, 0f), centerRight, 300)
+        }
+        compose.onNodeWithText(folder.name).performClick()
+        compose.onNodeWithText(text(TextKey.DOCUMENTATION)).performClick()
+        await { !vault.busy }
+        assertEquals(openDocumentation().vault, vault.name)
+        assertFalse(vault.editing)
+        release.countDown()
+    }
 }

@@ -48,8 +48,14 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
         }
     }.value }
     val headers = if (model?.hasProperties == true || !reading?.properties.isNullOrEmpty()) 2 else 1
+    if (vault.previewing) {
+        DisposableEffect(page, blocks, headers, blockPadding) {
+            vault.previewPosition = { position.enter(state, blocks, headers, blockPadding) }
+            onDispose { vault.previewPosition = null }
+        }
+    }
     LaunchedEffect(editor, model, reading) {
-        if (editor == null && model != null && position.entry != null) {
+        if (!vault.previewing && editor == null && model != null && position.entry != null) {
             withFrameNanos { }
             position.leave(state, blocks, headers, blockPadding)
         }
@@ -100,7 +106,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
         }
         if (isList) bind(KEYCODE_F, TextKey.SEARCH_LIST) { vault.showFiles = false; options.search = true }
         else if (file?.icon == "note" && editor == null) {
-            bind(KEYCODE_F, TextKey.FIND_IN_NOTE) { vault.showFiles = false; find.open = true }
+            bind(KEYCODE_F, TextKey.FIND_IN_NOTE) { vault.showFiles = false; vault.cancelRequestedEdit(); find.open = true }
         }
     }
     val ready = if (isList) list != null else file?.icon != "note" || model != null || reading != null
@@ -141,7 +147,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
             BasePage(vault, file, clearance = clearance)
         } else if (file.icon == "image") {
             val scrollImage = page.image
-            Column(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2).verticalScroll(scrollImage)) {
+            Column(Modifier.fillMaxSize().padding(bottom = clearance).verticalScroll(scrollImage)) {
                 FileTitle(vault, file, Modifier.padding(margin))
                 Media(vault, remember(file.path, vault.generation) { Images() }, Destination.Local(file.path), file.title)
             }
@@ -154,7 +160,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
             }
             return@Box
         } else if (ready) {
-            val tap = if (model != null && vault.canEdit) remember(file?.path, source) {
+            val tap = if (model != null && vault.canEdit && !find.open && !vault.searching) remember(file?.path, source) {
                 ReadingTap(vault, state, position, source)
             } else null
             if (model != null) RememberLine(page, blockPadding)
@@ -166,8 +172,23 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
                     }
                     when {
                         list != null -> checklist(vault, source, options, list)
-                        model != null -> structured(vault, source, model, rows, images, if (find.open) null else tap)
+                        model != null -> structured(vault, source, model, rows, images, tap)
                         reading != null -> note(vault, reading)
+                    }
+                }
+            }
+        }
+        if (vault.previewing && !find.open && !vault.searching) {
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(5000); slow = true }
+            if (vault.waitingToEdit || slow || vault.cacheWaiting) {
+                Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = clearance), color = rgba(colors().surfaceBar)) {
+                    Column {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Row(Modifier.padding(horizontal = Tokens.space4), verticalAlignment = Alignment.CenterVertically) {
+                            Text(text(TextKey.LOADING), Modifier.weight(1f))
+                            TextButton(vault::cancelOpening) { Text(text(TextKey.CANCEL)) }
+                        }
                     }
                 }
             }
@@ -199,7 +220,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
             return@Box
         }
         if (vault.lastEdit != null && !vault.composing) {
-            Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.rowAndroid * 2 + Tokens.space4,
+            Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = clearance + Tokens.space4,
                 start = margin, end = margin), action = {
                 TextButton(vault::undoBaseChange, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
             }, dismissAction = { Tool(TextKey.CLOSE, "close") { vault.lastEdit = null } }) {

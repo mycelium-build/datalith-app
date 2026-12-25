@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.OutputTransformation
 import build.mycelium.datalith.core.TextKey
 import build.mycelium.datalith.core.text
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -35,7 +34,6 @@ internal class ReadingTap(
     val vault: Vault, val list: LazyListState, private val passage: Passage, private val source: String,
 ) {
     var top = 0f
-    var pending: Job? = null
     var selecting = false
     var clearing = false
 
@@ -51,7 +49,7 @@ internal class ReadingTap(
     val belowText = Modifier.onGloballyPositioned { top = it.positionInRoot().y }.pointerInput(this) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
-            pending?.cancel()
+            vault.pendingTap?.cancel()
             val moving = list.isScrollInProgress
             clearing = selecting
             selecting = false
@@ -134,7 +132,7 @@ internal fun ReadingText(original: AnnotatedString, style: TextStyle, tap: Readi
                 last = down.position
                 time = up.uptimeMillis
                 val timeout = viewConfiguration.doubleTapTimeoutMillis
-                tap.pending = scope.launch { delay(timeout); edit(index) }
+                tap.vault.pendingTap = scope.launch { delay(timeout); edit(index) }
             }
         }
     }

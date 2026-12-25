@@ -59,6 +59,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun pause() {
+        cancelRequestedEdit()
         if (naming && editingCreation && !conflict) enterTitle(onBack = true)
         foreground = false
         pauseChecks.value = true
@@ -240,7 +241,22 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     private var opening by mutableStateOf<Job?>(null)
     internal val previewing get() = opening != null && folder?.confirming == true
     val loadingFolder get() = opening != null && !previewing
-    private var requestedEdit: Int? = null
+    private data class EditRequest(val anchor: Int?, val row: Int, val offset: Int)
+    private var requestedEdit by mutableStateOf<EditRequest?>(null)
+    internal val waitingToEdit get() = requestedEdit != null
+    internal var previewPosition: (() -> Int)? = null
+    internal var pendingTap: Job? = null
+
+    internal fun cancelRequestedEdit() {
+        pendingTap?.cancel()
+        pendingTap = null
+        requestedEdit = null
+    }
+
+    private fun requestEdit(anchor: Int?) {
+        val list = page.list
+        requestedEdit = EditRequest(anchor, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+    }
 
     fun ambiguous(path: String) = folder?.ambiguous(path) == true
 
@@ -255,7 +271,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     var query by mutableStateOf("")
     var passage by mutableStateOf<RankedHit?>(null)
     var results by mutableStateOf<List<RankedHit>?>(null)
-    var searching by mutableStateOf(false)
+    private var searchVisible by mutableStateOf(false)
+    var searching: Boolean
+        get() = searchVisible
+        set(value) {
+            if (value) cancelRequestedEdit()
+            searchVisible = value
+        }
     internal var searchPosition = androidx.compose.foundation.lazy.LazyListState()
     internal var pendingReturn: String? = null
     internal var passageQuery = ""
@@ -335,7 +357,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         else when (val last = prefs.getString("last", null)) {
             null -> Unit
             "documentation" -> documentation(reopen = true)
-            else -> open(last.toUri(), resumeLast = !launchLink)
+            else -> open(last.toUri(), resumeLast = !launchLink, allowEditing = !launchLink)
         }
     }
     // A previous scan may still be loading. Only the displayed document gates input.
@@ -376,9 +398,21 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     var deleted by mutableStateOf<Entry?>(null)
     var lastRevealed: String? = null
     internal var themes by mutableStateOf(false)
-    internal var settings by mutableStateOf(false)
+    private var settingsVisible by mutableStateOf(false)
+    internal var settings: Boolean
+        get() = settingsVisible
+        set(value) {
+            if (value) cancelRequestedEdit()
+            settingsVisible = value
+        }
     internal var copiedLink by mutableIntStateOf(0)
-    var showFiles by mutableStateOf(false)
+    private var drawerVisible by mutableStateOf(false)
+    var showFiles: Boolean
+        get() = drawerVisible
+        set(value) {
+            if (value) cancelRequestedEdit()
+            drawerVisible = value
+        }
     val expanded = mutableStateListOf<String>()
     internal val back = mutableStateListOf<Visit>()
     internal val forward = mutableStateListOf<Visit>()
@@ -435,7 +469,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         resolver.releasePersistableUriPermission(item.tree, flags)
     }
 
-    private fun perform(leave: Boolean = true, action: suspend () -> Unit) {
+    private fun perform(leave: Boolean = true, switching: Boolean = false, action: suspend () -> Unit) {
+        if (switching && previewing) cancelOpening()
+        if (leave) cancelRequestedEdit()
         if (busy) return
         if (leave && conflict) return
         if (leave && naming && editingCreation) enterTitle(onBack = true)
@@ -484,14 +520,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         }
     }
 
-    fun home() = perform {
+    fun home() = perform(switching = true) {
         creationJob?.join()
         prefs.edit { remove("last") }
         close()
     }
 
     fun close() {
-        requestedEdit = null
+        cancelRequestedEdit()
         timer?.cancel()
         deadline = null
         creationJob?.cancel()
@@ -555,7 +591,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         open(original)
     }
 
-    fun open(tree: Uri, link: String? = null, resumeLast: Boolean = false) = perform(leave = !composing || tree != activeTree) {
+    fun open(tree: Uri, link: String? = null, resumeLast: Boolean = false, allowEditing: Boolean = true) = perform(
+        leave = !composing || tree != activeTree, switching = true,
+    ) {
         if (composing && tree == activeTree) {
             withContext(Dispatchers.IO) {
                 resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -567,6 +605,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         }
         opening = currentCoroutineContext().job
         var pendingSession: MobileVault? = null
+        var previewPage: Page? = null
         val (newFolder, session, loaded) = try {
             withContext(Dispatchers.IO) {
                 try {
@@ -585,8 +624,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                         val entry = note(path)
                         val content = value.reopen(path, saved, listed = false)
                         if (content != null && entry.icon == "note") {
-                            val confirmed = withContext(Dispatchers.Main) { showEarly(value, entry, content, saved) }
-                            if (confirmed) return@withContext null
+                            previewPage = withContext(Dispatchers.Main) { showEarly(value, entry, content, saved) }
+                                ?: return@withContext null
                             value = Folder(context, tree, providerStep)
                         }
                     }
@@ -613,7 +652,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         update(listOf(Recent(tree, name)) + recents.filterNot { it.tree == tree })
         showFiles = true
         try {
-            restore(null, link = link)
+            restore(null, link = link, previewPage = previewPage, allowEditing = allowEditing)
         } finally {
             if (currentCoroutineContext().isActive) refreshIndex()
         }
@@ -633,7 +672,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     // The catalog exposes the tree as soon as its provider walk finishes, before
     // indexing note bodies. Keep the same page and reader throughout that walk.
-    private suspend fun showEarly(provider: Folder, entry: Entry, content: String, saved: String): Boolean {
+    // If confirmation fails, pass the reader position to ordinary recovery, never the edit.
+    private suspend fun showEarly(provider: Folder, entry: Entry, content: String, saved: String): Page? {
         val tree = provider.tree
         provider.confirming = true
         attach(provider, MobileVault(provider, !provider.writable))
@@ -642,6 +682,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             current = entry
             source = content
             reveal(entry)
+            if (documentMode(preferences.opening.mode, entry.path, readOnly, false) == OpeningMode.EDITING) {
+                requestEdit(null)
+            }
             refreshIndex()
             var listed: List<Entry>? = null
             while (indexState == IndexState.LOADING && listed == null) {
@@ -650,28 +693,29 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                 if (listed == null) delay(25)
             }
             val loaded = listed ?: entries
-            if (entry !in loaded) return false
+            if (entry !in loaded) return page
             val confirmed = withContext(Dispatchers.IO) {
                 canResume(tree) && provider.reopen(entry.path, saved, listed = true) == content
             }
-            if (!confirmed) return false
+            if (!confirmed) return page
             entries = loaded
             update(listOf(Recent(tree, name)) + recents.filterNot { it.tree == tree })
-            val anchor = requestedEdit
+            val request = requestedEdit
             requestedEdit = null
             provider.confirming = false
             opening = null
-            if (canEdit && foreground && (anchor != null ||
-                documentMode(preferences.opening.mode, entry.path, readOnly, false) == OpeningMode.EDITING)) {
-                edit(anchor ?: 0)
+            if (request != null && canEdit && foreground && !settings && !showFiles && !searching) {
+                val list = page.list
+                val unchanged = request.row == list.firstVisibleItemIndex && request.offset == list.firstVisibleItemScrollOffset
+                edit(if (unchanged) request.anchor ?: 0 else previewPosition?.invoke() ?: 0)
             }
-            return true
+            return null
         } finally {
             if (provider.confirming && folder === provider) close()
         }
     }
 
-    fun documentation(reopen: Boolean = false, link: String? = null) = perform {
+    fun documentation(reopen: Boolean = false, link: String? = null) = perform(switching = true) {
         val (note, tree) = withContext(Dispatchers.IO) {
             openDocumentation() to fileTree(documentationPaths(), emptyList())
         }
@@ -709,7 +753,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         else open(tree, request.path)
     }
 
-    private suspend fun restore(default: String?, reopen: Boolean = true, link: String? = null) {
+    private suspend fun restore(default: String?, reopen: Boolean = true, link: String? = null,
+        previewPage: Page? = null, allowEditing: Boolean = true) {
         expanded.addAll(prefs.getStringSet("folders:$identity", emptySet()).orEmpty())
         suspend fun recover(journal: DraftFile?): Draft? {
             if (journal == null) return null
@@ -756,7 +801,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (path == null) return
         val entry = entries.find { it.openable && it.path == path }
         if (saved == null) {
-            if (entry != null) display(entry, 0)
+            if (entry != null) {
+                if (previewPage != null) page = previewPage
+                display(entry, 0, allowEditing = allowEditing && previewPage == null)
+            }
             return
         }
         val latest = withContext(Dispatchers.IO) { runCatching { read(path) }.getOrNull() }
@@ -907,7 +955,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     fun beginEditing(anchor: Int) {
         if (!canEdit || composing) return
         if (previewing) {
-            requestedEdit = anchor
+            requestEdit(anchor)
             return
         }
         if (busy) return
@@ -1196,7 +1244,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     fun flushDrawer(open: () -> Unit) {
         if (naming && editingCreation) enterTitle(onBack = true)
-        if (editingCreation) open()
+        if (editingCreation || previewing) open()
         else perform(leave = false) { if (!composing || editing && flush()) open() }
     }
 

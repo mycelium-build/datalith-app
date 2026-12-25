@@ -111,7 +111,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
         HorizontalDivider(color = rgba(colors().hairline))
         Row(Modifier.fillMaxWidth().padding(vertical = Tokens.space2), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled) { switcher = true },
+                Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled || vault.previewing) { vault.cancelRequestedEdit(); switcher = true },
                     verticalAlignment = Alignment.CenterVertically) {
                     Pixel("folder")
                     Text(vault.name, Modifier.weight(1f).padding(horizontal = Tokens.space2), maxLines = 2,
@@ -155,7 +155,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                     }
                 }
             }
-            IconButton(settings, Modifier.named(TextKey.SETTINGS), enabled = enabled) { Pixel("gear") }
+            IconButton(settings, Modifier.named(TextKey.SETTINGS), enabled = enabled || vault.previewing) { Pixel("gear") }
         }
     }
     if (switcher) VaultSwitcher(vault, open) { switcher = false }
@@ -208,7 +208,7 @@ internal fun FileTitle(vault: Vault, file: Entry, modifier: Modifier = Modifier,
     var menu by remember(file) { mutableStateOf(false) }
     val choose = fileActions(vault)
     Box(modifier) {
-        Title(file.title, Modifier.clickable(role = Role.Button) { reveal(); menu = true },
+        Title(file.title, Modifier.clickable(role = Role.Button) { vault.cancelRequestedEdit(); reveal(); menu = true },
             serif = file.icon != "base" && LocalFonts.current.serifTitle, underlined = true)
         if (menu) FileMenu(file, false, { menu = false }, find,
             vault.busy || vault.readOnly || vault.composing, true) { choose(it, file) }

@@ -54,7 +54,7 @@ private class Panel(private val scope: CoroutineScope, open: Boolean) {
 }
 
 private fun Vault.canDrag(): Boolean {
-    if (busy || searching || conflict) return false
+    if (busy && !previewing || searching || conflict) return false
     if (editingCreation) return true
     if (composing && !editing) return false
     val field = editor?.field ?: return true
@@ -86,7 +86,7 @@ internal fun FileDrawer(
         }
     }
     LaunchedEffect(open, vault.busy) {
-        if (!vault.busy) panel.settle(open)
+        if (!vault.busy || vault.previewing) panel.settle(open)
     }
     var visited by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
@@ -131,6 +131,7 @@ internal fun FileDrawer(
                             // before the drag crosses slop. Drop its handles only once
                             // the drawer owns the gesture, even if it later snaps shut.
                             if (!startedOpen && !vault.editing) focus.clearFocus()
+                            vault.cancelRequestedEdit()
                             origin = panel.position
                         }
                         change.consume()

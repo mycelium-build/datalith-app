@@ -86,7 +86,7 @@ fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String
                         }
                     } else if (vault.name.isEmpty()) Home(vault, open)
                     else key(vault.activeTree) { Workspace(vault, open) }
-                    if (vault.cacheWaiting) {
+                    if (vault.cacheWaiting && !vault.previewing) {
                         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                             Surface(color = rgba(colors().surfaceBar)) {
                                 Text(text(TextKey.STILL_LOADING), Modifier.padding(Tokens.space3))
@@ -134,6 +134,7 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
         val wide = maxWidth.value >= 840
         LaunchedEffect(wide) { if (wide) vault.showFiles = false }
         PredictiveBackHandler(enabled = (wide || !vault.showFiles) && !vault.composing && !vault.searching) { progress ->
+            vault.cancelRequestedEdit()
             progress.collect {}
             vault.home()
         }

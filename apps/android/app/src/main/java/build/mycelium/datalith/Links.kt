@@ -38,6 +38,7 @@ internal fun BoxScope.LinkRequests(vault: Vault, links: Flow<String>) {
     var confirmation by remember { mutableStateOf<LinkRequest?>(null) }
     LaunchedEffect(vault, links) {
         links.collect { url ->
+            vault.cancelRequestedEdit()
             snapshotFlow { vault.foreground && !vault.busy }.first { it }
             val targets = vault.linkTargets()
             when (val link = incomingLink(url, targets.keys.toList())) {
