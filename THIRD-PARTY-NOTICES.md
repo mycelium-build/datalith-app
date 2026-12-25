@@ -6853,7 +6853,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `rangemap` 1.9.0 — `MIT OR Apache-2.0` — <https://github.com/jeffparsons/rangemap>
+- `rangemap` 1.10.0 — `MIT OR Apache-2.0` — <https://github.com/jeffparsons/rangemap>
 ```
 
                                  Apache License
@@ -13853,7 +13853,7 @@ Used by:
 - `signal-hook-registry` 1.4.9 — `MIT OR Apache-2.0` — <https://github.com/vorner/signal-hook>
 - `similar` 2.7.0 — `Apache-2.0` — <https://github.com/mitsuhiko/similar>
 - `simplecss` 0.2.2 — `Apache-2.0 OR MIT` — <https://github.com/linebender/simplecss>
-- `smallvec` 1.16.6 — `MIT OR Apache-2.0` — <https://github.com/smallvec/smallvec>
+- `smallvec` 1.16.7 — `MIT OR Apache-2.0` — <https://github.com/smallvec/smallvec>
 - `smol` 2.0.2 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/smol>
 - `smol_str` 0.3.7 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str>
 - `socket2` 0.6.7 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/socket2>
