@@ -42,9 +42,9 @@ class ShareActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
+internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () -> Unit) {
     val context = LocalContext.current
-    val id = if (intent != null) rememberSaveable(intent) { java.util.UUID.randomUUID().toString() } else null
+    val id = if (intent != null) rememberSaveable(intent) { java.util.UUID.randomUUID().toString() } else pendingId
     val journal = remember(id) { ShareJournal(context, id) }
     val scope = rememberCoroutineScope()
     val vaults = remember { context.recentVaults() }
@@ -67,6 +67,10 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
         close()
     }
     LaunchedEffect(intent) {
+        if (intent == null && !pending) {
+            close()
+            return@LaunchedEffect
+        }
         try {
             val recovered = if (pending) withContext(Dispatchers.IO) { journal.read() } else null
             val incoming = recovered?.content ?: withContext(Dispatchers.IO) {

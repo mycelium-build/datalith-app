@@ -92,10 +92,14 @@ fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String
                         }
                     }
                     Recovery(vault)
-                    var interrupted by remember { mutableStateOf(ShareJournal(context).pending) }
-                    if (interrupted) ShareSheet(null) {
-                        interrupted = false
-                        vault.resume()
+                    var interrupted by remember { mutableStateOf(ShareJournal.pendingIds(context)) }
+                    interrupted.firstOrNull()?.let { id ->
+                        key(id) {
+                            ShareSheet(null, id) {
+                                interrupted = interrupted.drop(1)
+                                if (interrupted.isEmpty()) vault.resume()
+                            }
+                        }
                     }
                     Box(Modifier.fillMaxSize()) { LinkRequests(vault, links) }
                     PreferenceNotice(vault.preferences)

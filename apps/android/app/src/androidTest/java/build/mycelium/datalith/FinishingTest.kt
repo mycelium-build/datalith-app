@@ -75,6 +75,26 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun laterReachesTheNextFailedShareWithoutDeletingTheFirst() = failedShare { first ->
+        val second = ShareJournal(context, UUID.randomUUID().toString())
+        try {
+            val request = Share(SharedContent("Second body", "Second", null, true), tree, root, "Second")
+            assertThrows(IOException::class.java) {
+                second.save(request) { if (it == "share-confirmed") throw IOException() }
+            }
+            compose.setContent { DatalithApp(context.lifecycle) }
+            await { compose.onAllNodesWithText("Old content").fetchSemanticsNodes().isNotEmpty() }
+            click(TextKey.LATER)
+            await { compose.onAllNodesWithText("Second body").fetchSemanticsNodes().isNotEmpty() }
+            await { compose.onAllNodes(hasText(text(TextKey.SAVE)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            click(TextKey.SAVE)
+            await { !second.pending }
+            folder.list()
+            assertTrue(String(folder.read("$root/Second.md")).endsWith("Second body"))
+            assertEquals("Old content", first.read().content.preview)
+        } finally { second.clear() }
+    }
+
     @Test fun changingToAWritableDestinationClearsThePreviousWarning() = run {
         val prefs = context.getSharedPreferences("vaults", android.content.Context.MODE_PRIVATE)
         val invalid = "content://com.android.externalstorage.documents/tree/primary%3AMissing-$root"

@@ -115,11 +115,16 @@ internal data class Share(val content: SharedContent, val tree: Uri, val folder:
 // disappear on process death. A retry only reuses this share's exact, verified bytes.
 internal class ShareJournal(private val context: Context, id: String? = null) {
     private val root = File(context.noBackupFilesDir, "incoming")
-    private val dir = if (id != null) File(root, id) else {
-        val records = listOf(root) + root.listFiles().orEmpty().filter { it.isDirectory }
-        records.map { File(it, "pending") }.filter { it.isFile }.minByOrNull { it.lastModified() }?.parentFile
-            ?: File(root, java.util.UUID.randomUUID().toString())
+    companion object {
+        fun pendingIds(context: Context): List<String> {
+            val root = File(context.noBackupFilesDir, "incoming")
+            val dirs = listOf(root) + root.listFiles().orEmpty().filter { it.isDirectory }
+            return dirs.map { File(it, "pending") }.filter { it.isFile }.sortedBy { it.lastModified() }
+                .map { if (it.parentFile == root) "" else requireNotNull(it.parentFile).name }
+        }
     }
+
+    private val dir = File(root, id ?: pendingIds(context).firstOrNull() ?: java.util.UUID.randomUUID().toString())
     private val record = File(dir, "pending")
     private val stream = File(dir, "stream")
     private val attempts = File(dir, "paths")
