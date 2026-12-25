@@ -285,3 +285,21 @@ extension KeyboardTests {
   }
 }
 #endif
+
+#if targetEnvironment(simulator)
+extension KeyboardTests {
+  func testBoldAfterLengthChangingCorrection() throws {
+    let file = try open("note.md", action: "Edit")
+    let view = app.textViews.firstMatch
+    try rapidTap("bonjouur ")
+    let corrected = try XCTUnwrap(view.value as? String)
+    print("CORRECTION bonjouur →", corrected.debugDescription)
+    XCTAssertEqual(corrected, "Bonjour Une petite note.\n\n")
+    view.coordinate(withNormalizedOffset: .zero).withOffset(.init(dx: 30, dy: 16)).doubleTap()
+    app.buttons["Bold"].firstMatch.tap()
+    let expected = "**Bonjour** Une petite note.\n\n"
+    XCTAssertEqual(view.value as? String, expected)
+    try check(file, expected)
+  }
+}
+#endif
