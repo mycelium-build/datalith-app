@@ -190,8 +190,18 @@ enum ShareContent {
       { parts.append(text) }
     }
     if let link, !parts.contains(link) { parts.append(link) }
+    if let preview {
+      guard file == nil else { throw VaultError.Unavailable }
+      let hasLink = link != nil || parts.contains { part in
+        let url = URL(string: part.trimmingCharacters(in: .whitespacesAndNewlines))
+        return ["https", "http"].contains(url?.scheme?.lowercased()) && url?.host != nil
+      }
+      if !hasLink {
+        guard case .file(let photo) = try await load(preview) else { throw VaultError.Unavailable }
+        file = photo
+      }
+    }
     if let file {
-      guard preview == nil else { throw VaultError.Unavailable }
       if !parts.isEmpty {
         let ext = (file.name as NSString).pathExtension.lowercased()
         guard !["md", "markdown", "todotxt"].contains(ext) else { throw VaultError.Unavailable }
@@ -199,9 +209,8 @@ enum ShareContent {
       }
       return .file(file)
     }
-    if !parts.isEmpty { return .body(parts.joined(separator: "\n\n")) }
-    guard let preview else { throw VaultError.Unavailable }
-    return try await load(preview)
+    guard !parts.isEmpty else { throw VaultError.Unavailable }
+    return .body(parts.joined(separator: "\n\n"))
   }
 
   static func load(_ provider: NSItemProvider) async throws -> ShareContent {

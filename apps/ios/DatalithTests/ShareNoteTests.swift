@@ -181,14 +181,26 @@ extension ShareNoteTests {
   }
 
   func testPreviewDoesNotReplaceLinkOrText() async throws {
+    let session = try XCTUnwrap(ShareVault.read(from: directory).first).session()
     let image = NSItemProvider(object: try XCTUnwrap(UIImage(systemName: "map")))
     let url = try XCTUnwrap(URL(string: "https://example.org/river"))
     for (provider, text) in [(NSItemProvider(object: url as NSURL), url.absoluteString),
                              (NSItemProvider(object: "A walk" as NSString), "A walk")] {
       for pair in [[image, provider], [provider, image], [provider], [image]] {
         let content = try await ShareContent.load(pair, itemText: [text])
-        guard case .body(let body) = content else { return XCTFail("Unexpected file") }
-        XCTAssertEqual(body, text)
+        if text == "A walk", pair.contains(image) {
+          guard case .file(let photo) = content else { return XCTFail("Missing photo") }
+          let path = try content.save(in: session, folder: "Inbox", title: "Day")
+          let link = sharedAttachmentMarkdown(filename: photo.name)
+          XCTAssertTrue(try session.readText(path: path).hasSuffix(text + "\n\n" + link))
+          let saved = root.appending(path: "Inbox").appending(component: photo.name)
+          XCTAssertEqual(try Data(contentsOf: saved), try Data(contentsOf: photo.url))
+          XCTAssertNotNil(UIImage(contentsOfFile: saved.path))
+          try FileManager.default.removeItem(at: saved)
+        } else {
+          guard case .body(let body) = content else { return XCTFail("Unexpected file") }
+          XCTAssertEqual(body, text)
+        }
       }
     }
   }
