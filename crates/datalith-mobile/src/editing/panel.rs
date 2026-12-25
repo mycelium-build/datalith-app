@@ -61,20 +61,40 @@ pub(super) fn numbered_item(source: &str, at: usize, token: &str) -> bool {
     let Some(digits) = number(token) else {
         return false;
     };
-    let adjacent = |line: &str| {
-        let line = line.trim_start_matches([' ', '\t', '>']);
-        let other = line.split_ascii_whitespace().next().unwrap_or_default();
-        number(other).is_some() && other.as_bytes().last() == token.as_bytes().last()
+    if digits == "1" {
+        return true;
+    }
+    let Some(before) = source.get(..at) else {
+        return false;
     };
-    digits == "1"
-        || source
-            .get(..at)
-            .and_then(|s| s.rsplit('\n').nth(1))
-            .is_some_and(adjacent)
-        || source
-            .get(at..)
-            .and_then(|s| s.split('\n').nth(1))
-            .is_some_and(adjacent)
+    let (previous, prefix) = before.rsplit_once('\n').unwrap_or(("", before));
+    let Some(current) = source.get(at.saturating_sub(prefix.len())..) else {
+        return false;
+    };
+    let indent = |line: &str| {
+        line.len()
+            .saturating_sub(line.trim_start_matches([' ', '\t', '>']).len())
+    };
+    let depth = indent(current);
+    // A continuation or nested list belongs to the item above it.
+    // The first nonblank line at this depth or less decides membership.
+    let sibling = |line: &str| {
+        if line.trim().is_empty() || indent(line) > depth {
+            return None;
+        }
+        let other = line
+            .trim_start_matches([' ', '\t', '>'])
+            .split_ascii_whitespace()
+            .next()
+            .unwrap_or_default();
+        Some(
+            indent(line) == depth
+                && number(other).is_some()
+                && other.as_bytes().last() == token.as_bytes().last(),
+        )
+    };
+    previous.lines().rev().find_map(sibling).unwrap_or(false)
+        || current.lines().skip(1).find_map(sibling).unwrap_or(false)
 }
 
 fn marker(source: &str, at: usize, line: &str) -> (Action, usize) {

@@ -147,3 +147,33 @@ fn removing_a_fence_preserves_its_info_string_and_body_selection() {
         assert_eq!(change.end, change.start);
     }
 }
+
+#[test]
+fn numbered_siblings_survive_continuations_and_nested_items() {
+    for gap in [
+        "\n",
+        "   continuation\n",
+        "   - child\n",
+        "   1. nested\n\n",
+    ] {
+        let before = format!("1. a\n{gap}");
+        let empty = format!("{before}2. ");
+        let cursor = u32::try_from(empty.encode_utf16().count()).unwrap();
+        let ended = datalith_mobile::continue_list(empty.clone(), cursor).unwrap();
+        assert_eq!(ended.source, before);
+        let source = format!("{empty}b");
+        assert!(active_note_actions(&source, cursor, cursor).contains(&A::Number));
+        let changed = apply_note_action(source, cursor, cursor, A::Number).unwrap();
+        assert_eq!(changed.source, format!("{before}b"));
+        let first = format!("2. a\n{gap}3. b");
+        let changed = apply_note_action(first, 1, 1, A::Number).unwrap();
+        assert_eq!(changed.source, format!("a\n{gap}3. b"));
+    }
+    for source in [
+        "1984. Un livre\n   1. nested",
+        "1984. Un livre\ntext\n2. next",
+    ] {
+        let changed = apply_note_action(source.into(), 1, 1, A::CycleHeading).unwrap();
+        assert_eq!(changed.source, format!("# {source}"));
+    }
+}
