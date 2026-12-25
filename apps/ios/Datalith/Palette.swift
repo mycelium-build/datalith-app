@@ -27,11 +27,13 @@ struct Pixel: View {
 
   private static let artwork: [String: String] = {
     let paths = Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: "icons") ?? []
-    return Dictionary(
+    var icons = [String: String](
       uniqueKeysWithValues: paths.compactMap { url in
         guard let grid = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return (url.deletingPathExtension().lastPathComponent, grid)
       })
+    icons["share"] = "   x\n  xxx\n x x x\n   x\nx  x  x\nx     x\nxxxxxxx"
+    return icons
   }()
 
   // UIKit menus require an Image to carry the icon across the SwiftUI boundary.
@@ -44,10 +46,7 @@ struct Pixel: View {
     let icon = renderer.image { context in
       ink?.setFill()
       let unit = side / 7
-      let grid =
-        name == "share"
-        ? (Self.artwork["download"] ?? "").split(separator: "\n").reversed().joined(separator: "\n")
-        : Self.artwork[name] ?? ""
+      let grid = Self.artwork[name] ?? ""
       for (y, row) in grid.split(
         separator: "\n", omittingEmptySubsequences: false
       ).enumerated() {

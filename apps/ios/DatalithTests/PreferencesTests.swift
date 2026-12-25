@@ -81,3 +81,12 @@ final class PreferencesTests: XCTestCase {
   }
 }
 #endif
+#if targetEnvironment(simulator)
+
+extension PreferencesTests {
+  @MainActor func testShareGlyph() {
+    let rows = ["   x", "  xxx", " x x x", "   x", "x  x  x", "x     x", "xxxxxxx"]
+    XCTAssertEqual(Pixel("share").artworkImage.pngData(), FormatKey.pixels(rows).pngData())
+  }
+}
+#endif
