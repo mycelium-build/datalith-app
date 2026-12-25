@@ -75,6 +75,14 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun headingPreservesAnIsolatedNumber() {
+        val source = "1984. Un livre"
+        val edit = requireNotNull(applyNoteAction(source, 6u, 6u, NoteAction.CYCLE_HEADING))
+        assertEquals("# $source", edit.source)
+        assertEquals(8u, edit.start)
+        assertNull(continueList("1984. ", 6u))
+    }
+
     @Test fun exportsBothDraftsAndTheQuarantinedBytesIndependently() = run {
         val drafts = listOf(Draft("$root/A.md", "old", "first é", Input.NOTE),
             Draft("$root/B.md", "", "second 🌿", Input.NOTE))
