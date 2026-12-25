@@ -47,6 +47,7 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
 
   private var keyboardHeight: CGFloat = 0
   private var panelWidth: CGFloat = 0
+  private var originalKeyboard: (size: CGSize, height: CGFloat)?
   private var measuringKeyboard = false
   private var restorePanel: Task<Void, Never>?
   private weak var panelTap: UITapGestureRecognizer?
@@ -98,6 +99,9 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
           let measured = screen.bounds.maxY - bottom
           if bottom > 0, measured > Tokens.rowIos { self.keyboardHeight = measured }
         }
+        if let original = self.originalKeyboard, original.size == window.bounds.size {
+          self.keyboardHeight = original.height
+        }
         UIView.performWithoutAnimation { self.showPanel(coordinator) }
         coordinator.update(self)
       }
@@ -136,6 +140,17 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
   }
 
   func showPanel(_ coordinator: SourceEditor.Coordinator) {
+    if !measuringKeyboard {
+      originalKeyboard = nil
+      if let window, traitCollection.userInterfaceIdiom == .phone,
+        let screen = window.windowScene?.screen, let accessory = inputAccessoryView, accessory.window != nil {
+        let bottom = accessory.convert(accessory.bounds, to: screen.coordinateSpace).maxY
+        let actual = screen.bounds.maxY - bottom
+        if bottom > 0, actual > Tokens.rowIos {
+          originalKeyboard = (window.bounds.size, actual)
+        }
+      }
+    }
     let height = keyboardHeight > Tokens.rowIos ? keyboardHeight : Tokens.rowIos * CGFloat(PanelKey.rows.count)
     measuringKeyboard = false
     panelWidth = window?.bounds.width ?? 0
