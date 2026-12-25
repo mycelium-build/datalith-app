@@ -3,10 +3,12 @@ import Foundation
 /// Gives the core read access to the folder the user picked. It never writes.
 final class FolderProvider: DocumentProvider {
   private let root: URL
+  let inICloud: Bool
 
   init(root: URL) throws {
     guard root.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
     self.root = root
+    inICloud = FileManager.default.isUbiquitousItem(at: root)
   }
 
   deinit { root.stopAccessingSecurityScopedResource() }
@@ -30,6 +32,8 @@ final class FolderProvider: DocumentProvider {
     for child in try FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
     {
+      // Listing a folder that is still in iCloud can take minutes.
+      try Task.checkCancellation()
       let values = try child.resourceValues(forKeys: keys)
       if values.isSymbolicLink == true { continue }
       let path = prefix + child.lastPathComponent

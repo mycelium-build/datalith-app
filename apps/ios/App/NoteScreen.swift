@@ -5,6 +5,7 @@ struct NoteScreen: View {
   let vault: MobileVault
   let path: String
   let title: String
+  let inICloud: Bool
 
   @State private var reading: Reading?
   @State private var failed = false
@@ -30,7 +31,7 @@ struct NoteScreen: View {
       if failed {
         ContentUnavailableView("This Note Could Not Be Opened", systemImage: "doc")
       } else if reading == nil {
-        ProgressView()
+        if inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
       }
     }
     .navigationTitle(title)
