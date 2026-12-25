@@ -75,6 +75,66 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun undoThroughCompositionAndBoldAfterLengthChangingCorrection() = run(mapOf("History.md" to "A paragraph")) {
+        val fonts = Fonts(context)
+        lateinit var input: InputConnection
+        lateinit var connect: () -> InputConnection
+        compose.setContent {
+            InterceptPlatformTextInput({ request, _ ->
+                connect = { request.createInputConnection(EditorInfo()) }
+                input = connect()
+                awaitCancellation()
+            }) {
+                CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Document(vault) } }
+            }
+        }
+        select("History.md")
+        main { vault.beginEditing(0) }
+        await { vault.editor != null && !vault.busy }
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        fun expect(value: String) {
+            compose.onNode(hasSetTextAction()).assertTextEquals(value)
+            assertEquals(value, vault.draft?.value)
+        }
+        fun tap(key: TextKey) = compose.onNodeWithContentDescription(text(key)).performClick()
+        main {
+            input.setSelection(0, 11)
+            input.commitText("", 1)
+        }
+        expect("")
+        main { input.setComposingText("cest", 1) }
+        expect("cest")
+        main { assertNotNull(vault.editor?.field?.composition) }
+        tap(TextKey.UNDO)
+        expect("")
+        tap(TextKey.UNDO)
+        expect("A paragraph")
+        tap(TextKey.REDO)
+        expect("")
+        main {
+            input = connect()
+            input.setComposingText("cest", 1)
+            input.beginBatchEdit()
+            input.commitText("c'est", 1)
+        }
+        tap(TextKey.BOLD)
+        await { vault.editor?.field?.text.toString().contains("**") }
+        expect("c'est****")
+        assertEquals(TextRange(7), vault.editor?.field?.selection)
+        tap(TextKey.UNDO)
+        expect("c'est")
+        tap(TextKey.UNDO)
+        expect("cest")
+        tap(TextKey.UNDO)
+        expect("")
+        tap(TextKey.UNDO)
+        expect("A paragraph")
+        tap(TextKey.SAVE)
+        await { !vault.busy && !vault.editing }
+        assertArrayEquals("A paragraph".toByteArray(), folder.read("$root/History.md"))
+    }
+
     @Test fun nonUtf8TextIsLinkedAndPreservedByteForByte() = run {
         val bytes = byteArrayOf(99, 97, 102, 0xe9.toByte())
         val path = "$root/Latin.txt"
