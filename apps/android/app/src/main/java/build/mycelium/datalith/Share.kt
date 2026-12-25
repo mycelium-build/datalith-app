@@ -150,6 +150,7 @@ internal class ShareJournal(private val context: Context, id: String? = null) {
 
     fun clear() = synchronized(ShareJournal::class.java) {
         check(!record.exists() || record.delete())
+        File(dir, "writing").delete()
         stream.delete()
         attempts.delete()
         if (dir != root) dir.delete()
@@ -166,20 +167,24 @@ internal class ShareJournal(private val context: Context, id: String? = null) {
         val target = context.shareFolder(tree, step)
         if (!pending) {
             clear()
-            content.file?.let { source ->
-                if (source.length() > sharedFileLimitBytes().toLong()) throw SharedFileTooLarge()
-                dir.mkdirs()
-                val tmp = File(dir, "writing")
-                tmp.outputStream().use { output ->
-                    source.inputStream().use { it.copyTo(output) }
-                    output.fd.sync()
+            try {
+                content.file?.let { source ->
+                    if (source.length() > sharedFileLimitBytes().toLong()) throw SharedFileTooLarge()
+                    dir.mkdirs()
+                    val tmp = File(dir, "writing")
+                    tmp.outputStream().use { output ->
+                        source.inputStream().use { it.copyTo(output) }
+                        output.fd.sync()
+                    }
+                    if (!tmp.renameTo(stream)) throw IOException()
                 }
-                if (!tmp.renameTo(stream)) throw IOException()
+                val json = JSONObject().put("preview", content.preview).put("plain", content.plain)
+                    .put("file", content.file != null).put("tree", tree.toString()).put("folder", folder).put("title", title)
+                content.caption?.let { json.put("caption", it) }
+                replace(record, json.toString().toByteArray())
+            } finally {
+                if (!pending) clear()
             }
-            val json = JSONObject().put("preview", content.preview).put("plain", content.plain)
-                .put("file", content.file != null).put("tree", tree.toString()).put("folder", folder).put("title", title)
-            content.caption?.let { json.put("caption", it) }
-            replace(record, json.toString().toByteArray())
             confirmed = true
             content.release()
         } else {

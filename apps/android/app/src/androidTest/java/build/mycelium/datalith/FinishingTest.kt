@@ -75,6 +75,19 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun failedStagingLeavesNoPrivateCopyOnCancel() = run {
+        val id = UUID.randomUUID().toString()
+        val dir = java.io.File(context.noBackupFilesDir, "incoming/$id")
+        val missing = java.io.File(context.cacheDir, "received-$id.part")
+        val incoming = SharedContent("Photo.jpg", "Photo", missing, false)
+        val journal = ShareJournal(context, id)
+        try {
+            assertThrows(IOException::class.java) { journal.save(Share(incoming, tree, root, "Photo")) }
+            assertFalse(journal.pending)
+            assertFalse(dir.exists())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun staleWindowCannotPublishTheSameConfirmedShareTwice() = run {
         val id = UUID.randomUUID().toString()
         val first = ShareJournal(context, id)
