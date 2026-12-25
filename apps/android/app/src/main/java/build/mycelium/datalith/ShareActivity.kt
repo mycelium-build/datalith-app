@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import build.mycelium.datalith.core.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +77,8 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
             tree = recovered?.tree ?: vaults.firstOrNull { it.tree == journal.lastTree }?.tree ?: vaults.firstOrNull()?.tree
             folder = recovered?.folder ?: if (tree == journal.lastTree) journal.lastFolder else ""
             if (tree == null) error = TextKey.SHARE_NEEDS_VAULT
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: SharedFileTooLarge) {
             error = TextKey.SHARED_FILE_TOO_LARGE
         } catch (_: Exception) {
@@ -93,14 +96,17 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
                     listOf("") + session.entries().filter { it.folder }.map { it.path }
                 }
             }
+            error = null
             if (folder !in folders) {
                 if (pending) error = TextKey.UNAVAILABLE else folder = ""
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: UnfinishedDraft) {
             error = TextKey.FINISH_EDITING_FIRST
         } catch (_: Exception) {
             error = TextKey.SHARE_NEEDS_VAULT
-        } finally { loading = false }
+        } finally { if (tree == selected) loading = false }
     }
     fun save() {
         val request = Share(content ?: return, tree ?: return, folder, title)

@@ -75,6 +75,28 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun changingToAWritableDestinationClearsThePreviousWarning() = run {
+        val prefs = context.getSharedPreferences("vaults", android.content.Context.MODE_PRIVATE)
+        val invalid = "content://com.android.externalstorage.documents/tree/primary%3AMissing-$root"
+        val recent = vault.recents.first { it.tree == tree }
+        val choices = org.json.JSONArray().put(org.json.JSONArray().put(invalid).put("Missing"))
+            .put(org.json.JSONArray().put(tree.toString()).put(recent.name))
+        prefs.edit().putString("trees", choices.toString()).apply()
+        context.getSharedPreferences("share", android.content.Context.MODE_PRIVATE).edit().putString("tree", invalid).apply()
+        val fonts = Fonts(context)
+        val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Directions")
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { ShareSheet(send) {} } }
+        }
+        val warning = text(TextKey.SHARE_NEEDS_VAULT)
+        await { compose.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(text(TextKey.SAVE)) and hasClickAction()).assertIsNotEnabled()
+        click(TextKey.VAULT)
+        compose.onNodeWithText(recent.name).performClick()
+        await { compose.onAllNodes(hasText(text(TextKey.SAVE)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(warning).assertDoesNotExist()
+    }
+
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun writingCommandsSettleCompositionAndRejectLateCommits() = run(
         listOf("Heading", "Bold", "Task", "Panel", "History", "Kanji").associate { "$it.md" to "" }
