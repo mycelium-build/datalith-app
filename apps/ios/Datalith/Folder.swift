@@ -414,13 +414,35 @@ final class Folder: DocumentProvider {
     NSFileCoordinator().coordinate(writingItemAt: try url(path), options: [], error: &coordination) { item in
       result = Result {
         let target = try destination(item, path: path)
-        guard renamex_np(copy.path, target, UInt32(RENAME_EXCL)) == 0 else {
-          throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
-        }
+        try publishExclusive(copy.path, to: target)
       }
     }
     if let coordination { throw coordination }
     try result.get()
+  }
+
+  private func publishExclusive(_ staged: String, to target: String) throws {
+    if renamex_np(staged, target, UInt32(RENAME_EXCL)) == 0 { return }
+    guard errno == EXDEV, shareDirectory != nil else {
+      throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
+    }
+    // A rename cannot cross volumes. Only publish the fully synced sibling.
+    let parent = (target as NSString).deletingLastPathComponent
+    let sibling = parent + "/.datalith-" + UUID().uuidString
+    let source = open(staged, O_RDONLY | O_NOFOLLOW)
+    guard source >= 0 else { throw VaultError.Unavailable }
+    defer { close(source) }
+    let copy = open(sibling, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK, 0o600)
+    guard copy >= 0 else { throw VaultError.Unavailable }
+    defer { close(copy) }
+    guard fcopyfile(source, copy, nil, copyfile_flags_t(COPYFILE_DATA)) == 0, fsync(copy) == 0,
+      renamex_np(sibling, target, UInt32(RENAME_EXCL)) == 0
+    else {
+      let failure = errno
+      unlink(sibling)
+      throw failure == EEXIST ? VaultError.Conflict : VaultError.Unavailable
+    }
+    unlink(staged)
   }
 
   // URL.path can decompose accents. Keep the requested bytes for new directory entries.
@@ -470,9 +492,7 @@ final class Folder: DocumentProvider {
       }
       try handle.write(contentsOf: data)
       try handle.synchronize()
-      guard renamex_np(staged, target, UInt32(RENAME_EXCL)) == 0 else {
-        throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
-      }
+      try publishExclusive(staged, to: target)
       published = true
     }
   }
