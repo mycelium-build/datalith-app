@@ -23,6 +23,10 @@ internal fun Context.recentVaults(): List<Recent> {
 }
 
 internal class UnfinishedDraft : IOException()
+internal class ShareUnavailable : IOException()
+
+// Both activities run in one process. A receiver can still be copying when another window opens.
+private val receiving = "received-${java.util.UUID.randomUUID()}-"
 
 internal fun Context.shareFolder(tree: Uri, step: (String) -> Unit = {}): Folder {
     if (tree.scheme != "content" || recentVaults().none { it.tree == tree } ||
@@ -95,7 +99,7 @@ internal data class SharedContent(val preview: String, val suggestion: String, v
         internal fun receive(context: Context, size: Long?, open: () -> InputStream): File {
             val limit = sharedFileLimitBytes().toLong()
             if (size != null && size > limit) throw SharedFileTooLarge()
-            val file = File.createTempFile("received-", ".part", context.cacheDir)
+            val file = File.createTempFile(receiving, ".part", context.cacheDir)
             try {
                 open().use { input ->
                     file.outputStream().use { output ->
@@ -128,6 +132,24 @@ internal data class Share(val content: SharedContent, val tree: Uri, val folder:
 internal class ShareJournal(private val context: Context, id: String? = null) {
     private val root = File(context.noBackupFilesDir, "incoming")
     companion object {
+        fun cleanInterrupted(context: Context) {
+            context.cacheDir.listFiles().orEmpty().filter {
+                it.name.startsWith("received-") && it.name.endsWith(".part") && !it.name.startsWith(receiving)
+            }.forEach { it.delete() }
+            // Use the journal's existing in-process exclusion. A stream without a
+            // pending record can belong to a save between its two atomic renames.
+            synchronized(ShareJournal::class.java) {
+                val root = File(context.noBackupFilesDir, "incoming")
+                for (dir in listOf(root) + root.listFiles().orEmpty().filter { it.isDirectory }) {
+                    if (File(dir, "pending").exists()) continue
+                    File(dir, "writing").delete()
+                    File(dir, "stream").delete()
+                    File(dir, "paths").delete()
+                    if (dir != root) dir.delete()
+                }
+            }
+        }
+
         fun pendingIds(context: Context): List<String> {
             val root = File(context.noBackupFilesDir, "incoming")
             val dirs = listOf(root) + root.listFiles().orEmpty().filter { it.isDirectory }
@@ -169,7 +191,8 @@ internal class ShareJournal(private val context: Context, id: String? = null) {
     }
 
     fun retry() = synchronized(ShareJournal::class.java) {
-        if (pending) save(read())
+        if (!pending) throw ShareUnavailable()
+        save(read())
     }
 
     fun save(share: Share, step: (String) -> Unit = {}) = synchronized(ShareJournal::class.java) {

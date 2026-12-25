@@ -416,9 +416,10 @@ class FinishingTest(private val tree: Uri) {
         prefs.edit().putString("trees", choices.toString()).apply()
         context.getSharedPreferences("share", android.content.Context.MODE_PRIVATE).edit().putString("tree", invalid).apply()
         val fonts = Fonts(context)
+        var closed by mutableStateOf(false)
         val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Directions")
         compose.setContent {
-            CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { ShareSheet(send) {} } }
+            CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { if (!closed) ShareSheet(send) { closed = true } } }
         }
         val warning = text(TextKey.SHARE_NEEDS_VAULT)
         await { compose.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty() }
@@ -427,6 +428,13 @@ class FinishingTest(private val tree: Uri) {
         compose.onNodeWithText(recent.name).performClick()
         await { compose.onAllNodes(hasText(text(TextKey.SAVE)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(warning).assertDoesNotExist()
+        click(TextKey.FOLDER)
+        compose.onNodeWithText(root).performClick()
+        compose.onNodeWithText(warning).assertDoesNotExist()
+        click(TextKey.SAVE)
+        await { closed }
+        folder.list()
+        assertTrue(String(folder.read("$root/Directions.md")).endsWith("Directions"))
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -1138,6 +1146,53 @@ class FinishingTest(private val tree: Uri) {
         val missing = folder.uri("$root/Input.txt")
         folder.delete("$root/Input.txt", raw.toByteArray())
         assertThrows(Exception::class.java) { SharedContent.read(context, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, missing)) }
+    }
+
+    @Test fun staleSaveReportsDiscardInTheOtherWindow() = run {
+        val id = UUID.randomUUID().toString()
+        val journal = ShareJournal(context, id)
+        try {
+            val request = Share(SharedContent("Content", "Once", null, true), tree, root, "Once")
+            assertThrows(IOException::class.java) {
+                journal.save(request) { if (it == "share-confirmed") throw IOException() }
+            }
+            val fonts = Fonts(context)
+            var closed by mutableStateOf(false)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) {
+                    MaterialExpressiveTheme { if (!closed) ShareSheet(null, id) { closed = true } }
+                }
+            }
+            await { compose.onAllNodes(hasText(text(TextKey.SAVE)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            journal.clear()
+            click(TextKey.SAVE)
+            val warning = text(TextKey.SHARE_UNAVAILABLE)
+            await { closed || compose.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty() }
+            assertFalse(closed)
+            compose.onNodeWithText(warning).assertIsDisplayed()
+            compose.onNode(hasText(text(TextKey.SAVE)) and hasClickAction()).assertIsNotEnabled()
+            assertFalse(folder.list().any { it.path.startsWith("$root/") })
+        } finally { journal.clear() }
+    }
+
+    @Test fun nextStartReclaimsAbandonedCopiesButKeepsLiveOnes() = run {
+        val id = UUID.randomUUID().toString()
+        val dir = java.io.File(context.noBackupFilesDir, "incoming/$id")
+        val cache = java.io.File(context.cacheDir, "received-$id.part")
+        val live = SharedContent.receive(context, null) { "active".byteInputStream() }
+        try {
+            dir.mkdirs()
+            java.io.File(dir, "stream").writeText("abandoned")
+            java.io.File(dir, "writing").writeText("partial")
+            cache.writeText("interrupted")
+            compose.setContent { DatalithApp(context.lifecycle) }
+            await { !dir.exists() && !cache.exists() }
+            assertEquals("active", live.readText())
+        } finally {
+            dir.deleteRecursively()
+            cache.delete()
+            SharedContent("Live", "Live", live, false).release()
+        }
     }
 }
 

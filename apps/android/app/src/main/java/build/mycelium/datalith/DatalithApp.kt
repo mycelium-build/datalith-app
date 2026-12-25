@@ -33,6 +33,7 @@ fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vault = remember { Vault(context, scope) }
+    LaunchedEffect(context) { withContext(Dispatchers.IO) { ShareJournal.cleanInterrupted(context) } }
     LaunchedEffect(context) {
         val migrated = withContext(Dispatchers.IO) { runCatching { DraftFile.migrate(context) } }
         if (migrated.isFailure) vault.error = text(TextKey.UNAVAILABLE)

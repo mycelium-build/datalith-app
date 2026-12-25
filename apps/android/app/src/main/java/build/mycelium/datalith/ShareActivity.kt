@@ -31,6 +31,7 @@ class ShareActivity : ComponentActivity() {
         start(filesDir.path)
         enableEdgeToEdge()
         setContent {
+            LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ShareJournal.cleanInterrupted(applicationContext) } }
             CompositionLocalProvider(LocalFonts provides remember { Fonts(this) }) {
                 AppTheme(remember { Preferences() }) {
                     ShareSheet(intent) { finish() }
@@ -49,10 +50,7 @@ internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () ->
     val scope = rememberCoroutineScope()
     val vaults = remember { context.recentVaults() }
     var content by remember { mutableStateOf<SharedContent?>(null) }
-    DisposableEffect(content) {
-        val received = content
-        onDispose { received?.release() }
-    }
+    DisposableEffect(Unit) { onDispose { content?.release() } }
     var title by remember { mutableStateOf("") }
     var tree by remember { mutableStateOf<Uri?>(null) }
     var folder by remember { mutableStateOf("") }
@@ -79,12 +77,14 @@ internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () ->
             close()
             return@LaunchedEffect
         }
+        var copy: SharedContent? = null
         try {
             val recovered = if (pending) withContext(Dispatchers.IO) { journal.read() } else null
             val incoming = recovered?.content ?: withContext(Dispatchers.IO) {
-                SharedContent.read(context, requireNotNull(intent))
+                SharedContent.read(context, requireNotNull(intent)).also { copy = it }
             }
             content = incoming
+            copy = null
             title = recovered?.title ?: incoming.suggestion
             tree = recovered?.tree ?: vaults.firstOrNull { it.tree == journal.lastTree }?.tree ?: vaults.firstOrNull()?.tree
             folder = recovered?.folder ?: if (tree == journal.lastTree) journal.lastFolder else ""
@@ -95,7 +95,10 @@ internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () ->
             error = TextKey.SHARED_FILE_TOO_LARGE
         } catch (_: Exception) {
             error = TextKey.UNSUPPORTED
-        } finally { loading = false }
+        } finally {
+            copy?.release()
+            loading = false
+        }
     }
     LaunchedEffect(tree) {
         val selected = tree ?: return@LaunchedEffect
@@ -133,6 +136,10 @@ internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () ->
                 saving = false
                 pending = journal.pending
                 error = when (result.exceptionOrNull()) {
+                    is ShareUnavailable -> {
+                        content = null
+                        TextKey.SHARE_UNAVAILABLE
+                    }
                     is VaultException.ReadOnly -> TextKey.SHARE_NEEDS_VAULT
                     is UnfinishedDraft -> TextKey.FINISH_EDITING_FIRST
                     is SharedFileTooLarge -> TextKey.SHARED_FILE_TOO_LARGE
@@ -161,10 +168,10 @@ internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () ->
             fun label(item: Recent): String = if (vaults.count { it.name == item.name } == 1) item.name
                 else item.name + " · " + item.tree.authority + " / " + android.provider.DocumentsContract.getTreeDocumentId(item.tree)
             val chosen = vaults.firstOrNull { it.tree == tree }
-            ListItem(onClick = { choices = TextKey.VAULT }, enabled = !pending && !saving && vaults.isNotEmpty(),
+            ListItem(onClick = { choices = TextKey.VAULT }, enabled = content != null && !pending && !saving && vaults.isNotEmpty(),
                 leadingContent = { Pixel("folder") }, trailingContent = { Pixel("chevron-down") },
                 supportingContent = { chosen?.let { Text(label(it)) } }) { Text(text(TextKey.VAULT)) }
-            ListItem(onClick = { choices = TextKey.FOLDER }, enabled = !pending && !saving && folders.isNotEmpty(),
+            ListItem(onClick = { choices = TextKey.FOLDER }, enabled = content != null && !pending && !saving && folders.isNotEmpty(),
                 leadingContent = { Pixel("folder") }, trailingContent = { Pixel("chevron-down") },
                 supportingContent = { if (tree != null) Text(folder.ifEmpty { text(TextKey.VAULT_ROOT) }) }) {
                 Text(text(TextKey.FOLDER))
