@@ -121,6 +121,22 @@ class FinishingTest(private val tree: Uri) {
         assertEquals(edit.start, edit.end)
     }
 
+    @Test fun returnEndsNumberedListsAcrossGapsWithoutErasingIsolatedYears() {
+        for (gap in listOf("\n", "   continuation\n", "   - child\n", "   1. nested\n\n")) {
+            val before = "1. first\n$gap"
+            val empty = "${before}2. "
+            val end = requireNotNull(continueList(empty, empty.length.toUInt()))
+            assertEquals(before, end.source)
+            val item = "${empty}second"
+            val cursor = empty.length.toUInt()
+            assertTrue(NoteAction.NUMBER in activeNoteActions(item, cursor, cursor))
+            assertEquals("${before}second", requireNotNull(applyNoteAction(item, cursor, cursor, NoteAction.NUMBER)).source)
+        }
+        for (source in listOf("1984. Un livre\n   1. nested", "1984. Un livre\ntext\n2. next")) {
+            assertEquals("# $source", requireNotNull(applyNoteAction(source, 1u, 1u, NoteAction.CYCLE_HEADING)).source)
+        }
+    }
+
     @Test fun headingPreservesAnIsolatedNumber() {
         val source = "1984. Un livre"
         val edit = requireNotNull(applyNoteAction(source, 6u, 6u, NoteAction.CYCLE_HEADING))
