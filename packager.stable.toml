@@ -1,5 +1,5 @@
 name = "datalith"
-binaries = [{ path = "datalith", main = true }]
+binaries = [{ path = "datalith-app", main = true }]
 product-name = "Datalith"
 identifier = "build.mycelium.datalith"
 publisher = "Mycelium Build"

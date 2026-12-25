@@ -21,7 +21,9 @@ pub enum FrontmatterValue {
     Text(String),
 }
 
-pub(super) fn extract_frontmatter(text: &str) -> (Option<String>, String) {
+/// Splits leading YAML frontmatter (`---` ... `---`) from the note body.
+#[must_use]
+pub fn extract_frontmatter(text: &str) -> (Option<String>, String) {
     if !text.starts_with("---") {
         return (None, text.to_string());
     }
@@ -37,21 +39,15 @@ pub(super) fn extract_frontmatter(text: &str) -> (Option<String>, String) {
     (Some(fm_content.trim().to_string()), body.to_string())
 }
 
-pub(super) fn parse_frontmatter(content: &str) -> Frontmatter {
-    let mapping = match yaml_serde::from_str(content) {
-        Ok(Value::Mapping(mapping)) => mapping,
-        Ok(_) => {
-            return Frontmatter {
-                properties: Vec::new(),
-                error: Some(
-                    "YAML frontmatter must be a mapping of property names to values".into(),
-                ),
-            };
-        }
+/// Parses a raw YAML frontmatter block (without the `---` delimiters) into properties.
+#[must_use]
+pub fn parse_frontmatter(content: &str) -> Frontmatter {
+    let mapping = match mapping(content) {
+        Ok(mapping) => mapping,
         Err(error) => {
             return Frontmatter {
                 properties: Vec::new(),
-                error: Some(format!("Invalid YAML frontmatter: {error}")),
+                error: Some(error),
             };
         }
     };
@@ -66,6 +62,56 @@ pub(super) fn parse_frontmatter(content: &str) -> Frontmatter {
             })
             .collect(),
         error: None,
+    }
+}
+
+fn mapping(content: &str) -> Result<yaml_serde::Mapping, String> {
+    match yaml_serde::from_str(content) {
+        Ok(Value::Mapping(mapping)) => Ok(mapping),
+        Ok(_) => Err("YAML frontmatter must be a mapping of property names to values".into()),
+        Err(error) => Err(format!("Invalid YAML frontmatter: {error}")),
+    }
+}
+
+pub struct TypedProperty {
+    pub key: String,
+    pub list: bool,
+    pub values: Vec<PropertyValue>,
+}
+
+pub enum PropertyValue {
+    Number(String),
+    Scalar(FrontmatterValue),
+}
+
+pub(super) fn typed_properties(content: &str) -> Result<Vec<TypedProperty>, String> {
+    Ok(mapping(content)?
+        .into_iter()
+        .filter_map(|(key, value)| {
+            Some(TypedProperty {
+                key: key.as_str()?.to_owned(),
+                list: value.is_sequence(),
+                values: typed_values(value),
+            })
+        })
+        .collect())
+}
+
+fn typed_values(value: Value) -> Vec<PropertyValue> {
+    match value {
+        Value::Sequence(items) => items.into_iter().flat_map(typed_values).collect(),
+        Value::Number(n) => vec![PropertyValue::Number(n.to_string())],
+        Value::String(ref s) if s.starts_with("[[") && s.ends_with("]]") => {
+            let (target, label) = parse_frontmatter_link(s).unwrap_or((s, s));
+            vec![PropertyValue::Scalar(FrontmatterValue::Link {
+                label: label.to_owned(),
+                target: target.to_owned(),
+            })]
+        }
+        other => frontmatter_values(other)
+            .into_iter()
+            .map(PropertyValue::Scalar)
+            .collect(),
     }
 }
 

@@ -5,3 +5,4 @@ ffi_module_name = "DatalithMobileFFI"
 [bindings.kotlin]
 package_name = "build.mycelium.datalith.core"
 cdylib_name = "datalith_mobile"
+android = true

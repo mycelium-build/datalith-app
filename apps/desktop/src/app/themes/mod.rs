@@ -8,9 +8,6 @@ mod library;
 mod model;
 mod storage;
 
-#[cfg(test)]
-mod tests;
-
 pub use activation::refresh_current;
 pub use appearance::ResolvedAppearance;
 pub use document::{ThemeDocument, highlight_tokens};

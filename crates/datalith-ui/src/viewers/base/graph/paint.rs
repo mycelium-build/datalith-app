@@ -5,8 +5,8 @@ use gpui_kit::{
 
 use datalith_core::base::GraphColor;
 
-use super::camera::Camera;
-use super::model::{GraphFocus, GraphSnapshot, IncidentDirection};
+use datalith_vault::graph::model::{GraphFocus, GraphSnapshot, IncidentDirection};
+use datalith_vault::graph::{Point as WorldPoint, camera::Camera, point as world_point};
 
 pub(super) const HOVER_DIM_OPACITY: f32 = 0.16;
 
@@ -21,9 +21,9 @@ pub(super) fn graph_color(color: GraphColor) -> Hsla {
 }
 
 fn screen_point(
-    world: Point<f32>,
+    world: WorldPoint,
     camera: Camera,
-    viewport: Point<f32>,
+    viewport: WorldPoint,
     origin: Point<Pixels>,
 ) -> Point<Pixels> {
     let local = camera.world_to_screen(world, viewport);
@@ -35,7 +35,7 @@ fn screen_point(
 
 struct PaintContext<'a> {
     bounds: Bounds<Pixels>,
-    viewport: Point<f32>,
+    viewport: WorldPoint,
     camera: Camera,
     focus: Option<GraphFocus>,
     edge_color: Hsla,
@@ -54,7 +54,7 @@ pub(super) fn paint_graph(
     theme: &gpui_kit::component::Theme,
     window: &mut Window,
 ) {
-    let viewport = point(f32::from(bounds.size.width), f32::from(bounds.size.height));
+    let viewport = world_point(f32::from(bounds.size.width), f32::from(bounds.size.height));
     let focus = hovered_node.map(|source| GraphFocus::new(snapshot, source));
     let edge_color = snapshot
         .edge_color
@@ -181,7 +181,7 @@ fn paint_arrows(context: &mut PaintContext, snapshot: &GraphSnapshot, hovered_no
             } else {
                 1.0
             };
-        let tip_world = point(
+        let tip_world = world_point(
             direction.x.mul_add(-target_radius, target_node.position.x),
             direction.y.mul_add(-target_radius, target_node.position.y),
         );

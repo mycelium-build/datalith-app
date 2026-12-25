@@ -1,19 +1,22 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
 use anyhow::{Context, Result, anyhow};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::RecommendedWatcher;
 
+mod browse;
 mod database;
+mod sync;
+#[cfg(test)]
+mod tests;
+mod types;
+
 use database::{Backlink, CatalogDatabase};
 
 use crate::search::{SearchEngine, SearchHit};
-use crate::{DATALITH_DIR_NAME, source::VaultSource};
+use crate::source::VaultSource;
 use datalith_core::file_types::RegisteredFileTypes;
 use datalith_core::links::qualified_target;
-
-mod types;
 
 const CATALOG_INITIALIZATION_STACK_SIZE: usize = 16 * 1024 * 1024;
 const CATALOG_WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
@@ -28,19 +31,12 @@ struct CatalogInner {
     subscribers: Mutex<Vec<mpsc::Sender<CatalogEvent>>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     state: Mutex<CatalogState>,
+    reconcile_lock: Mutex<()>,
 }
 
 #[derive(Clone)]
 pub struct VaultCatalog {
     inner: Arc<CatalogInner>,
-}
-
-fn rebase_event_paths(event: &mut notify::Event, observed_root: &Path, logical_root: &Path) {
-    for path in &mut event.paths {
-        if let Ok(relative) = path.strip_prefix(observed_root) {
-            *path = logical_root.join(relative);
-        }
-    }
 }
 
 impl VaultCatalog {
@@ -49,93 +45,156 @@ impl VaultCatalog {
     /// # Errors
     /// Returns an error if the vault, database, index or synchronization thread cannot be opened.
     pub fn open(root: &Path, file_types: RegisteredFileTypes) -> Result<Self> {
-        let source = VaultSource::for_root(root)?;
+        Self::open_source(VaultSource::for_root(root)?, file_types)
+    }
+
+    /// The private cache root is also the logical prefix of provider documents.
+    /// No filesystem watcher runs here. Call rescan after external changes.
+    ///
+    /// # Errors
+    /// Fails if private storage or the worker cannot be opened.
+    pub fn open_provider(
+        root: PathBuf,
+        scan: crate::source::Scan,
+        file_types: RegisteredFileTypes,
+    ) -> Result<Self> {
+        run_blocking("open", move || {
+            Self::open_source(VaultSource::Provider(root, scan), file_types)
+        })?
+    }
+
+    /// Open a provider whose owner coordinates the initial scan with incoming writes.
+    /// # Errors
+    /// Fails if private storage or the worker cannot be opened.
+    pub fn prepare_provider(
+        root: PathBuf,
+        scan: crate::source::Scan,
+        file_types: RegisteredFileTypes,
+    ) -> Result<Self> {
+        run_blocking("open", move || {
+            Self::prepare(VaultSource::Provider(root, scan), file_types)
+        })?
+    }
+
+    /// Identify the committed search index paired with a provider inventory.
+    /// # Errors
+    /// Fails for a non-provider source or an unavailable index.
+    pub fn provider_stamp(&self) -> Result<u64> {
+        anyhow::ensure!(matches!(self.inner.source, VaultSource::Provider(..)));
+        let search = self
+            .inner
+            .search
+            .lock()
+            .map_err(|_| anyhow!("Search lock poisoned"))?;
+        Ok(search.indexer.index.load_metas()?.opstamp)
+    }
+
+    /// Resume a prepared provider only if both private stores still match its last scan.
+    /// # Errors
+    /// Fails when the catalogue cannot be queried or the index is unavailable.
+    pub fn resume_provider(
+        &self,
+        stamp: u64,
+        paths: &std::collections::BTreeSet<PathBuf>,
+    ) -> Result<bool> {
+        if self.provider_stamp()? != stamp {
+            return Ok(false);
+        }
+        let database = self.inner.database.clone();
+        let stored = run_blocking("inventory", move || {
+            pollster::block_on(database.stored_paths())
+        })??;
+        if stored.len() != paths.len() || !stored.iter().all(|p| paths.contains(p)) {
+            return Ok(false);
+        }
+        *self
+            .inner
+            .state
+            .lock()
+            .map_err(|_| anyhow!("Catalog lock poisoned"))? = CatalogState::Ready;
+        Ok(true)
+    }
+
+    /// Apply relative provider paths without opening those paths on disk.
+    /// # Errors
+    /// Fails on an invalid source, database transaction or index commit.
+    pub fn update_provider(
+        &self,
+        removed: Vec<PathBuf>,
+        updates: crate::source::Snapshot,
+    ) -> Result<()> {
+        let inner = self.inner.clone();
+        anyhow::ensure!(matches!(inner.source, VaultSource::Provider(..)));
+        run_blocking("update", move || {
+            let _guard = inner
+                .reconcile_lock
+                .lock()
+                .map_err(|_| anyhow!("Catalog lock poisoned"))?;
+            let root = inner.source.root();
+            // The database API uses paths under the current root. Provider
+            // snapshots and search terms keep their portable relative keys.
+            let changed: Vec<_> = updates.keys().cloned().collect();
+            let rooted = |paths: &[PathBuf]| paths.iter().map(|p| root.join(p)).collect::<Vec<_>>();
+            pollster::block_on(inner.database.synchronize_snapshot(
+                &rooted(&removed),
+                &rooted(&changed),
+                &inner.file_types,
+                Some(&updates),
+            ))?;
+            let indexer = inner
+                .search
+                .lock()
+                .map_err(|_| anyhow!("Search lock poisoned"))?
+                .indexer
+                .clone();
+            indexer.apply_snapshot(&removed, &changed, Some(&updates))?;
+            Ok(())
+        })?
+    }
+
+    /// # Errors
+    /// Fails for a non-provider vault or if a scan could not be completed.
+    pub fn rescan(&self) -> Result<()> {
+        let inner = self.inner.clone();
+        anyhow::ensure!(matches!(inner.source, VaultSource::Provider(..)));
+        run_blocking("rescan", move || {
+            sync::sync_on_background_thread(&inner, &inner.file_types);
+        })?;
+        anyhow::ensure!(self.state() == CatalogState::Ready);
+        Ok(())
+    }
+
+    fn prepare(source: VaultSource, file_types: RegisteredFileTypes) -> Result<Self> {
+        let root = &source.root().into_owned();
         let database = pollster::block_on(CatalogDatabase::open(root))?;
         let search = SearchEngine::open_existing(root, file_types.clone())?;
 
         let inner = Arc::new(CatalogInner {
             source,
             database,
-            file_types: file_types.clone(),
+            file_types,
             search: Mutex::new(search),
             subscribers: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             state: Mutex::new(CatalogState::Syncing),
+            reconcile_lock: Mutex::new(()),
         });
-        let catalog = Self {
-            inner: inner.clone(),
-        };
+        Ok(Self { inner })
+    }
+
+    fn open_source(source: VaultSource, file_types: RegisteredFileTypes) -> Result<Self> {
+        let catalog = Self::prepare(source, file_types.clone())?;
+        let inner = catalog.inner.clone();
 
         std::thread::Builder::new()
             .name("vault-catalog-sync".into())
             .stack_size(CATALOG_INITIALIZATION_STACK_SIZE)
             .spawn(move || {
-                Self::sync_on_background_thread(&inner, &file_types);
+                sync::sync_on_background_thread(&inner, &file_types);
             })
             .context("Failed to start Vault Catalog sync thread")?;
 
         Ok(catalog)
-    }
-
-    fn sync_on_background_thread(inner: &Arc<CatalogInner>, file_types: &RegisteredFileTypes) {
-        let result = (|| -> Result<()> {
-            let root = inner.source.root();
-            let initial = walk_tracked_files(&root, file_types)?;
-            let stored = pollster::block_on(inner.database.stored_paths())?;
-            let removed = stored
-                .into_iter()
-                .filter(|path| !initial.contains(path))
-                .collect::<Vec<_>>();
-            let initial = initial.into_iter().collect::<Vec<_>>();
-            let sync_result =
-                pollster::block_on(inner.database.synchronize(&removed, &initial, file_types))?;
-
-            let search = inner
-                .search
-                .lock()
-                .map_err(|_| anyhow!("Failed to lock Vault Search Index"))?;
-            search.indexer.synchronize(&sync_result.all)?;
-            drop(search);
-
-            if matches!(&inner.source, VaultSource::Directory(_)) {
-                let (notify_tx, notify_rx) = mpsc::channel();
-                let observed_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-                let logical_root = root.to_path_buf();
-                let mut watcher = notify::recommended_watcher(
-                    move |mut event: notify::Result<notify::Event>| {
-                        if let Ok(event) = &mut event {
-                            rebase_event_paths(event, &observed_root, &logical_root);
-                        }
-                        if let Err(error) = notify_tx.send(event) {
-                            // Background task there can be no UI
-                            eprintln!("Vault Catalog watcher stopped: {error}");
-                        }
-                    },
-                )?;
-                watcher.watch(&root, RecursiveMode::Recursive)?;
-
-                if let Ok(mut guard) = inner.watcher.lock() {
-                    *guard = Some(watcher);
-                }
-
-                spawn_reconciler(inner, notify_rx)?;
-            }
-
-            publish_event(inner, sync_result.all, true);
-
-            if let Ok(mut state) = inner.state.lock() {
-                *state = CatalogState::Ready;
-            }
-            Ok(())
-        })();
-
-        if let Err(e) = result {
-            eprintln!("Catalog sync failed: {e}");
-            if let Ok(mut state) = inner.state.lock() {
-                *state = CatalogState::Failed;
-            }
-            publish_event(inner, Vec::new(), false);
-        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -175,6 +234,15 @@ impl VaultCatalog {
             .file_types
             .capabilities(path)
             .is_some_and(|capabilities| capabilities.yaml_frontmatter)
+    }
+
+    /// Whether `path` has a registered file type with `text_search` capability.
+    #[must_use]
+    pub fn is_searchable(&self, path: &Path) -> bool {
+        self.inner
+            .file_types
+            .capabilities(path)
+            .is_some_and(|capabilities| capabilities.text_search)
     }
 
     #[must_use]
@@ -252,10 +320,17 @@ impl VaultCatalog {
 
     #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {
-        self.inner
+        let mut hits = self
+            .inner
             .search
             .lock()
-            .map_or_default(|search| search.search(query))
+            .map_or_default(|search| search.search(query));
+        if let VaultSource::Provider(root, _) = &self.inner.source {
+            for hit in &mut hits {
+                hit.path = root.join(&hit.path);
+            }
+        }
+        hits
     }
 
     #[must_use]
@@ -278,6 +353,17 @@ impl VaultCatalog {
             pollster::block_on(database.resolve_paths(targets)).unwrap_or_default()
         })
         .unwrap_or_default()
+    }
+
+    /// Relative source, ordinal and authored target, including unresolved links.
+    /// Providers can resolve these against a fresh listing before moving a file.
+    /// # Errors
+    /// Returns an error if the catalog cannot be read.
+    pub fn authored_links(&self) -> Result<Vec<(String, usize, String)>> {
+        let database = self.inner.database.clone();
+        run_blocking("authored-links", move || {
+            pollster::block_on(database.authored_links())
+        })?
     }
 
     pub(crate) fn backlinks_under(&self, target: &Path) -> Result<Vec<Backlink>> {
@@ -304,7 +390,18 @@ impl VaultCatalog {
     /// instead of losing the race against the async notify watcher.
     pub fn refresh_paths(&self, paths: Vec<PathBuf>) {
         let inner = self.inner.clone();
-        let _ = run_blocking("refresh", move || reconcile_paths(&inner, paths));
+        let _ = run_blocking("refresh", move || sync::reconcile_paths(&inner, paths));
+    }
+
+    pub(crate) async fn query_on_worker(
+        &self,
+        query: BaseQuery,
+        cancelled: &std::sync::atomic::AtomicBool,
+    ) -> Result<BaseSelection> {
+        self.inner
+            .database
+            .query_cancellable(query, cancelled)
+            .await
     }
 
     // Callers await from UI code even though the body runs on a blocking thread.
@@ -332,277 +429,4 @@ where
         .context("Failed to start catalog worker thread")?
         .join()
         .map_err(|_| anyhow!("Catalog {label} thread panicked"))
-}
-
-fn spawn_reconciler(
-    inner: &Arc<CatalogInner>,
-    receiver: mpsc::Receiver<notify::Result<notify::Event>>,
-) -> Result<()> {
-    let weak = Arc::downgrade(inner);
-    std::thread::Builder::new()
-        .name("vault-catalog-reconciler".into())
-        .stack_size(CATALOG_WORKER_STACK_SIZE)
-        .spawn(move || {
-            while let Ok(event) = receiver.recv() {
-                let Some(inner) = weak.upgrade() else { break };
-                let Ok(event) = event else { continue };
-                let mut event_paths = event.paths;
-                while let Ok(next) = receiver.try_recv() {
-                    if let Ok(next) = next {
-                        event_paths.extend(next.paths);
-                    }
-                }
-                reconcile_paths(&inner, event_paths);
-            }
-        })
-        .context("Failed to start Vault Catalog reconciler")?;
-    Ok(())
-}
-
-fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) {
-    let mut changed = BTreeSet::new();
-    let mut removed = BTreeSet::new();
-    let root = inner.source.root();
-    let Ok(known) = pollster::block_on(inner.database.stored_paths()) else {
-        return;
-    };
-    let known = known.into_iter().collect::<BTreeSet<_>>();
-
-    for path in event_paths {
-        if !path.starts_with(&root) || path.starts_with(root.join(DATALITH_DIR_NAME)) {
-            continue;
-        }
-        if path.is_dir() {
-            let Ok(current) = walk_tracked_files(&path, &inner.file_types) else {
-                continue;
-            };
-            changed.extend(current.iter().cloned());
-            removed.extend(
-                known
-                    .iter()
-                    .filter(|known_path| {
-                        known_path.starts_with(&path) && !current.contains(*known_path)
-                    })
-                    .cloned(),
-            );
-        } else if path.is_file() && inner.file_types.is_tracked(&path) {
-            changed.insert(path);
-        } else {
-            removed.extend(
-                known
-                    .iter()
-                    .filter(|known_path| **known_path == path || known_path.starts_with(&path))
-                    .cloned(),
-            );
-        }
-    }
-    changed.retain(|path| !removed.contains(path));
-    if changed.is_empty() && removed.is_empty() {
-        return;
-    }
-
-    let changed = changed.into_iter().collect::<Vec<_>>();
-    let removed = removed.into_iter().collect::<Vec<_>>();
-    let Ok(sync_result) = pollster::block_on(inner.database.synchronize(
-        &removed,
-        &changed,
-        &inner.file_types,
-    )) else {
-        return;
-    };
-    // `sync_result.changed` contains only files whose content changed;
-    // unchanged files are not rewritten, reindexed, or re-published.
-    // A reported path that is absent from `sync_result.all` was not synchronized at all
-    // (deleted mid-sync or unreadable) and must be dropped from the derived representations too.
-    let synchronized_set = sync_result.all.iter().collect::<BTreeSet<_>>();
-    let omitted = changed
-        .iter()
-        .filter(|path| !synchronized_set.contains(path))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut removed_from_derived = removed;
-    removed_from_derived.extend(omitted);
-    let structure_changed = sync_result.all.iter().any(|path| !known.contains(path))
-        || removed_from_derived.iter().any(|path| known.contains(path));
-    if let Ok(search) = inner.search.lock() {
-        let search = search;
-        if let Err(error) = search
-            .indexer
-            .apply(&removed_from_derived, &sync_result.changed)
-        {
-            // Background task there can be no UI
-            eprintln!("Failed to update Vault Search Index: {error}");
-        }
-    }
-    let mut paths = removed_from_derived;
-    paths.extend(sync_result.changed);
-    publish_event(inner, paths, structure_changed);
-}
-
-fn publish_event(inner: &CatalogInner, mut paths: Vec<PathBuf>, structure_changed: bool) {
-    if paths.is_empty() {
-        return;
-    }
-    paths.sort();
-    paths.dedup();
-    let event = CatalogEvent {
-        paths,
-        structure_changed,
-    };
-    if let Ok(mut subscribers) = inner.subscribers.lock() {
-        subscribers.retain(|subscriber| subscriber.send(event.clone()).is_ok());
-    }
-}
-
-fn walk_tracked_files(root: &Path, file_types: &RegisteredFileTypes) -> Result<BTreeSet<PathBuf>> {
-    let source = VaultSource::for_root(root)
-        .with_context(|| format!("Failed to open Vault source: {}", root.display()))?;
-    Ok(source
-        .paths()?
-        .into_iter()
-        .filter(|path| file_types.is_tracked(path))
-        .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use datalith_core::file_types::FileTypeCapabilities;
-
-    fn searched_paths(hits: Vec<SearchHit>) -> Vec<PathBuf> {
-        hits.into_iter().map(|hit| hit.path).collect()
-    }
-
-    #[test]
-    fn changed_paths_reconcile_catalog_and_search_index() {
-        let root =
-            std::env::temp_dir().join(format!("datalith-catalog-notify-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let file_types = RegisteredFileTypes::new([(
-            "md".into(),
-            FileTypeCapabilities {
-                text_search: true,
-                wiki_links: true,
-                yaml_frontmatter: true,
-            },
-        )]);
-        let catalog = VaultCatalog::open(&root, file_types).unwrap();
-        let events = catalog.events();
-        catalog.wait_until_ready(std::time::Duration::from_secs(5));
-        while events.try_recv().is_ok() {}
-        let path = root.join("Observed.md");
-
-        std::fs::write(&path, "distinctive watcher content").unwrap();
-        reconcile_paths(&catalog.inner, vec![path.clone()]);
-
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let event = loop {
-            if let Ok(event) = events.recv_timeout(std::time::Duration::from_millis(50)) {
-                break event;
-            }
-            assert!(
-                std::time::Instant::now() <= deadline,
-                "catalog did not publish a reconcile event within 5s"
-            );
-        };
-        assert!(event.structure_changed);
-        assert!(catalog.paths().contains(&path));
-        assert_eq!(catalog.resolve("Observed"), Some(path.clone()));
-        let hits = catalog.search("distinctive watcher");
-        assert!(hits.iter().any(|hit| {
-            hit.snippet.contains("distinctive watcher") && !hit.highlights.is_empty()
-        }));
-        assert_eq!(searched_paths(hits), vec![path]);
-        drop(catalog);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn directory_observation_publishes_only_tracked_files() {
-        let root = std::env::temp_dir().join(format!(
-            "datalith-catalog-observed-paths-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let folder = root.join("folder");
-        std::fs::create_dir_all(&folder).unwrap();
-        let tracked = folder.join("Tracked.md");
-        let hidden_tracked = folder.join(".Hidden.md");
-        std::fs::write(&tracked, "tracked").unwrap();
-        std::fs::write(&hidden_tracked, "hidden but tracked").unwrap();
-        std::fs::write(folder.join("Ignored.txt"), "ignored").unwrap();
-        let file_types = RegisteredFileTypes::new([(
-            "md".into(),
-            FileTypeCapabilities {
-                text_search: true,
-                wiki_links: true,
-                yaml_frontmatter: true,
-            },
-        )]);
-        let catalog = VaultCatalog::open(&root, file_types).unwrap();
-        let events = catalog.events();
-        catalog.wait_until_ready(std::time::Duration::from_secs(5));
-        while events.try_recv().is_ok() {}
-        assert_eq!(
-            searched_paths(catalog.search("hidden")),
-            vec![hidden_tracked]
-        );
-
-        let added = folder.join("New.md");
-        std::fs::write(&added, "new tracked content").unwrap();
-        reconcile_paths(&catalog.inner, vec![folder]);
-
-        let event = events
-            .recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap();
-        assert_eq!(event.paths, vec![added]);
-        assert!(event.structure_changed);
-        drop(catalog);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn embedded_vault_is_catalogued_and_searchable_without_materialization() {
-        let root = crate::testing::DOCUMENTATION.root();
-        let file_types = RegisteredFileTypes::new([(
-            "md".into(),
-            FileTypeCapabilities {
-                text_search: true,
-                wiki_links: true,
-                yaml_frontmatter: true,
-            },
-        )]);
-        let catalog = VaultCatalog::open(&root, file_types).unwrap();
-        catalog.wait_until_ready(std::time::Duration::from_secs(5));
-
-        let welcome = root.join("Welcome.md");
-        assert_eq!(catalog.state(), CatalogState::Ready);
-        assert!(catalog.paths().contains(&welcome));
-        assert!(searched_paths(catalog.search("Datalith")).contains(&welcome));
-        assert_eq!(catalog.resolve("Basics"), Some(root.join("Basics.md")));
-        let base = pollster::block_on(catalog.query_base(BaseQuery {
-            filters: datalith_core::filter::Filter::MatchAll,
-            formulas: std::collections::BTreeMap::default(),
-            projections: vec!["category".into()],
-            sort: Vec::new(),
-            group_by: None,
-            summaries: Vec::new(),
-            classes: Vec::new(),
-            limit: Some(100),
-        }))
-        .unwrap();
-        let welcome_row = base
-            .documents
-            .iter()
-            .find(|document| document.path == welcome)
-            .expect("Base query includes embedded Welcome metadata");
-        assert_eq!(welcome_row.values, vec![serde_json::json!("welcome")]);
-        assert!(!root.exists());
-
-        drop(catalog);
-        let cache = crate::environment::vault_dir(&root).unwrap();
-        let test_cache_root = cache.parent().unwrap().parent().unwrap();
-        let _ = std::fs::remove_dir_all(test_cache_root);
-    }
 }

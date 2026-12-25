@@ -72,7 +72,8 @@ impl FileKind {
             .map(|(kind, _)| *kind)
     }
 
-    const fn capabilities(self) -> FileTypeCapabilities {
+    #[must_use]
+    pub const fn capabilities(self) -> FileTypeCapabilities {
         FileTypeCapabilities {
             text_search: matches!(self, Self::Markdown | Self::TodoTxt),
             wiki_links: matches!(self, Self::Markdown),

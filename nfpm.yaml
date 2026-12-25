@@ -13,7 +13,12 @@ homepage: https://github.com/mycelium-build/datalith-app
 license: MIT
 
 contents:
-  - src: target/${PACKAGE_TARGET}/release/${PACKAGE_STEM}
+  - src: target/${PACKAGE_TARGET}/release/datalith-app
+    dst: /usr/bin/${PACKAGE_STEM}-app
+    expand: true
+    file_info:
+      mode: 0755
+  - src: target/${PACKAGE_TARGET}/release/datalith
     dst: /usr/bin/${PACKAGE_STEM}
     expand: true
     file_info:

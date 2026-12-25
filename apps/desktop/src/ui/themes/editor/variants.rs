@@ -150,6 +150,7 @@ fn miniature_note(appearance: &ResolvedAppearance) -> impl IntoElement {
                     .text_xs()
                     .line_height(relative(1.3))
                     .font_family(appearance.fonts().code().clone())
+                    .font_features(datalith_ui::fonts::code_font_features())
                     .child("build()"),
             ),
         )

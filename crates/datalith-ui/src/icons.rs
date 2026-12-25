@@ -32,6 +32,7 @@ pub enum DatalithIcon {
     Shortcuts,
     Palette,
     Contrast,
+    InboxSort,
 }
 
 impl DatalithIcon {
@@ -55,6 +56,7 @@ impl DatalithIcon {
             Self::Shortcuts => icon_asset!("icons/shortcuts.svg"),
             Self::Palette => icon_asset!("icons/palette.svg"),
             Self::Contrast => icon_asset!("icons/contrast.svg"),
+            Self::InboxSort => icon_asset!("icons/inbox-sort.svg"),
         }
     }
 }
@@ -85,6 +87,7 @@ pub const ICON_ASSETS: &[(&str, &str)] = &[
     DatalithIcon::Shortcuts.asset(),
     DatalithIcon::Palette.asset(),
     DatalithIcon::Contrast.asset(),
+    DatalithIcon::InboxSort.asset(),
     // Overrides of gpui-component's lucide icons.
     icon_asset!("icons/menu.svg"),
     icon_asset!("icons/search.svg"),

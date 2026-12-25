@@ -35,7 +35,7 @@ To test another scenario, edit `target/update-ui/scenario` to one of these value
 
 Restart the app with the generated script between scenarios and use the menu command. Automatic failures are silent. Restarting the server clears the marker and regenerates the test key and launch script.
 
-When finished, stop the app and server. Run `cargo run --locked --bin datalith` normally to return to a development build without update controls.
+When finished, stop the app and server. Run `cargo run --locked --bin datalith-app` normally to return to a development build without update controls.
 
 ## Linux package mode
 
@@ -61,7 +61,7 @@ For release removal, use a disposable repository configured with the same releas
 
 Install a Stable and Preview package on each platform. Both should appear with separate names and launcher icons; Preview's icon and in-app monolith are yellow. Launch both, change a setting in one, and confirm the other keeps its own value. Both can open the same test Vault, with separate catalog and search caches. Uninstall Preview and confirm Stable still launches with its settings and shortcuts intact.
 
-For a local Preview UI check, put `preview` in `CHANNEL` and run `cargo run --locked --bin datalith`. Expect "Datalith Preview" in the menu and About, with the full stamped RC version when built with `DATALITH_RELEASE_TAG=vX.Y.Z-rc.N`, and separate settings. Put `dev` back in `CHANNEL` when finished; a normal `cargo run` should show a green monolith and the current Git commit in About. Preview checks only release candidates; its up-to-date notification and Updates setting should say so.
+For a local Preview UI check, put `preview` in `CHANNEL` and run `cargo run --locked --bin datalith-app`. Expect "Datalith Preview" in the menu and About, with the full stamped RC version when built with `DATALITH_RELEASE_TAG=vX.Y.Z-rc.N`, and separate settings. Put `dev` back in `CHANNEL` when finished; a normal `cargo run` should show a green monolith and the current Git commit in About. Preview checks only release candidates; its up-to-date notification and Updates setting should say so.
 
 ## Preview updates
 

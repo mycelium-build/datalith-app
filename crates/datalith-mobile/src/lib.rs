@@ -5,12 +5,57 @@
 //! one shows. Bindings are generated from the built library by `scripts/mobile/build-core.sh`.
 #![deny(warnings)]
 
+// scripts/mobile/build-core.sh detects edits that preserve timestamps.
+const _: Option<&str> = option_env!("DATALITH_MOBILE_INPUTS");
+
 mod documentation;
 mod palette;
 mod text;
 
 pub use documentation::{Note, open_documentation, start};
-pub use palette::{Palette, palette};
-pub use text::{TextKey, text};
+pub use palette::*;
+pub use text::{TextKey, position_text, showing_text, text};
 
 uniffi::setup_scaffolding!();
+
+mod files;
+mod reader;
+mod tasks;
+pub use documentation::{documentation_file, documentation_paths};
+pub use files::{
+    Entry, child_name, file_tree, has_refused_name_character, invalid_name_text, link_path,
+};
+pub use reader::*;
+pub use tasks::*;
+
+mod storage;
+pub use storage::{DocumentInfo, DocumentProvider, MobileVault, VaultError};
+
+mod catalog;
+pub use catalog::{
+    IndexState, MobileCatalog, VerificationProgress, VerificationState, documentation_catalog,
+};
+
+mod search;
+pub use search::*;
+
+mod operations;
+pub use operations::{RecoveryCopy, Relocation, UndoOption, private_recovery_copies};
+
+mod settings;
+pub use settings::*;
+
+mod structured;
+pub use structured::*;
+
+mod editing;
+pub use editing::*;
+
+mod bases;
+pub use bases::*;
+
+mod about;
+pub use about::*;
+
+mod incoming;
+pub use incoming::*;

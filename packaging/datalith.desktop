@@ -2,7 +2,7 @@
 Type=Application
 Name=Datalith
 Comment=A fast, local-first knowledge workspace.
-Exec=datalith %U
+Exec=datalith-app %U
 Icon=datalith
 StartupWMClass=datalith
 Terminal=false

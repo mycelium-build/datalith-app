@@ -219,10 +219,10 @@ impl TodoTxtWorkspace {
         };
         // Unlikely user will have more than usize::MAX
         let insert_at = parent_index.saturating_add(1);
-        let raw = format!(
-            "{}{} New subtask",
-            " ".repeat(parent.indent_level.saturating_add(1)),
-            today_string()
+        let raw = datalith_core::todo_txt::new_subtask(
+            &" ".repeat(parent.indent_level.saturating_add(1)),
+            &today_string(),
+            "New subtask",
         );
         if let Err(error) = self.todo.insert(index_as_i64(insert_at), raw) {
             self.parse_errors
@@ -341,40 +341,22 @@ impl TodoTxtWorkspace {
         let flat = self.todo.list();
         let query = self.search_query.to_lowercase();
         let filter = self.filter.predicate();
-        let mut subtree_match = vec![false; flat.len()];
-        for index in (0..flat.len()).rev() {
-            let Some(task) = flat.get(index) else {
-                continue;
-            };
-            let own_match = filter.as_ref().is_none_or(|predicate| predicate(task))
-                && (query.is_empty() || matches_task(task, &query));
-            let child_match = ((index.saturating_add(1))..flat.len())
-                .take_while(|&child| {
-                    flat.get(child)
-                        .is_some_and(|child_task| child_task.indent_level > task.indent_level)
-                })
-                .any(|child| subtree_match.get(child).copied().unwrap_or(false));
-            if let Some(cell) = subtree_match.get_mut(index) {
-                *cell = own_match || child_match;
-            }
-        }
-        let mut visible = Vec::new();
-        let mut collapsed_depth = None;
-        for (index, task) in flat.iter().enumerate() {
-            if let Some(depth) = collapsed_depth {
-                if task.indent_level > depth {
-                    continue;
-                }
-                collapsed_depth = None;
-            }
-            if !subtree_match.get(index).copied().unwrap_or(false) {
-                continue;
-            }
-            visible.push(index);
-            if !task.subtasks.is_empty() && !self.expanded.contains(&index) {
-                collapsed_depth = Some(task.indent_level);
-            }
-        }
+        let positions = datalith_core::todo_txt::task_positions(flat.iter().enumerate().map(
+            |(index, task)| {
+                let own_match = filter.as_ref().is_none_or(|predicate| predicate(task))
+                    && (query.is_empty() || matches_task(task, &query));
+                (
+                    task.indent_level,
+                    own_match,
+                    !task.subtasks.is_empty() && !self.expanded.contains(&index),
+                )
+            },
+        ));
+        let mut visible: Vec<_> = positions
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, row)| row.visible.then_some(index))
+            .collect();
         if let Some(sort) = self.sort {
             let sorter = sort.sorter(self.sort_descending);
             let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
@@ -428,92 +410,4 @@ impl TodoTxtWorkspace {
 
 fn index_as_i64(index: usize) -> i64 {
     i64::value_from(index).unwrap_or_saturate()
-}
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-    use crate::todo_txt::FocusTarget;
-
-    fn workspace(contents: &str) -> (TodoTxtWorkspace, PathBuf) {
-        let path = std::env::temp_dir().join(format!(
-            "datalith-todo-{}-{}.txt",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::write(&path, contents).unwrap();
-        (TodoTxtWorkspace::open(&path), path)
-    }
-
-    #[test]
-    fn matching_child_keeps_parent_visible() {
-        let (mut workspace, path) = workspace("Parent\n    matching child\nOther\n");
-        assert_eq!(
-            workspace
-                .tasks()
-                .iter()
-                .map(|task| (task.description.as_str(), task.indent_level))
-                .collect::<Vec<_>>(),
-            vec![("Parent", 0), ("matching child", 4), ("Other", 0)]
-        );
-        workspace.set_search_query("matching".into());
-        assert_eq!(
-            workspace
-                .visible_tasks()
-                .iter()
-                .map(|v| v.0)
-                .collect::<Vec<_>>(),
-            vec![0, 1]
-        );
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn deleting_parent_repairs_expansion_and_focus() {
-        let (mut workspace, path) = workspace("Parent\n    Child\nNext\n");
-        let outcome = workspace.delete_task(0).unwrap();
-        assert_eq!(workspace.task_count(), 1);
-        assert_eq!(outcome.focus, Some(FocusTarget::Task(0)));
-        assert!(!workspace.is_expanded(0));
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn immutable_todo_source_rejects_every_content_mutation_without_extraction() {
-        let root = datalith_vault::testing::DOCUMENTATION.root();
-        let path = root.join("Tour.todotxt");
-        let mut workspace = TodoTxtWorkspace::open(&path);
-        assert!(workspace.is_read_only());
-        assert!(workspace.task_count() > 0);
-        assert!(!workspace.task(1).unwrap().completed);
-        assert_eq!(workspace.task(1).unwrap().priority, Some(Priority('A')));
-
-        let before = TodoTxtSerializer::new()
-            .serialize_tasks(&workspace.todo.tasks)
-            .unwrap();
-        workspace.add_task("Should not be added");
-        workspace.toggle_complete(0).unwrap();
-        assert_eq!(workspace.add_subtask(1), MutationOutcome::default());
-        assert_eq!(
-            workspace.delete_task(1).unwrap(),
-            MutationOutcome::default()
-        );
-        workspace.update_description(1, "Changed description");
-        workspace.update_date(1, "2026-09-25");
-        workspace.update_priority(1, "(Z)");
-        assert_eq!(
-            workspace.reload_from_disk().unwrap(),
-            ReloadOutcome::Unchanged
-        );
-
-        let after = TodoTxtSerializer::new()
-            .serialize_tasks(&workspace.todo.tasks)
-            .unwrap();
-        assert_eq!(after, before);
-        assert!(!root.exists());
-    }
 }

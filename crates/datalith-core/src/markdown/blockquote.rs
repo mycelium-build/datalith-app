@@ -3,9 +3,15 @@
 /// `CommonMark` otherwise treats a line such as `> c` after `> > b` as a lazy
 /// continuation of the inner quote. In a preview editor, following the visible
 /// marker depth is less surprising.
-pub(super) fn normalize_blockquote_depth(text: &str) -> String {
+#[cfg(test)]
+fn normalize_blockquote_depth(text: &str) -> String {
+    normalize(text, &mut super::Offsets::default())
+}
+
+pub(super) fn normalize(text: &str, map: &mut super::Offsets) -> String {
     let mut normalized = String::with_capacity(text.len());
     let mut previous_depth = 0;
+    let mut source_offset = 0usize;
 
     for line in text.split_inclusive('\n') {
         let content = line.strip_suffix('\n').unwrap_or(line);
@@ -20,8 +26,10 @@ pub(super) fn normalize_blockquote_depth(text: &str) -> String {
                 normalized.push('>');
             }
             normalized.push('\n');
+            map.record(normalized.len(), source_offset);
         }
 
+        source_offset = source_offset.saturating_add(line.len());
         normalized.push_str(content);
         if has_newline {
             normalized.push('\n');

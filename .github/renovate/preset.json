@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Shared Renovate rules: ordinary releases wait three days and new PRs are scheduled on Tuesdays; security fixes skip the delay; existing PRs stay current with main.",
+  "description": "Shared Renovate rules: ordinary releases wait three days and new PRs are scheduled on Tuesdays; security fixes skip the delay; PRs are only rebased on conflicts, since the merge queue tests them on the latest main.",
   "extends": [
     "config:recommended",
     "customManagers:githubActionsVersions"
@@ -19,7 +19,7 @@
     "npmrc": "min-release-age=3\n"
   },
   "internalChecksFilter": "strict",
-  "rebaseWhen": "behind-base-branch",
+  "rebaseWhen": "conflicted",
   "updateNotScheduled": true,
   "prHourlyLimit": 0,
   "semanticCommits": "enabled",
@@ -92,10 +92,19 @@
       "commitMessagePrefix": "chore(deps):"
     },
     {
+      "description": "npm cannot move an overridden package in the lock file alone (EOVERRIDE): raise the override range instead.",
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "matchCurrentValue": "/^\\^/",
+      "rangeStrategy": "bump"
+    },
+    {
       "description": "The gpui crates pin each other to exact versions: they can only move together.",
       "matchPackageNames": [
         "gpui-kit",
-        "/^gpui-pre/"
+        "gpui",
+        "/^gpui[-_]/"
       ],
       "groupName": "gpui",
       "separateMajorMinor": false,

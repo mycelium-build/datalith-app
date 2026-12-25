@@ -18,6 +18,7 @@ pub mod design_tokens;
 pub mod editors;
 pub mod handler;
 pub mod icons;
+pub mod modal;
 pub mod notifications;
 pub mod registry;
 pub mod scroll;

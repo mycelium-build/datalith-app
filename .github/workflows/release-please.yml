@@ -24,7 +24,7 @@ jobs:
     steps:
       - name: Create automation token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
@@ -34,7 +34,7 @@ jobs:
       # Creates the draft release and, with force-tag-creation, its tag, which
       # starts Release. A no-op unless the push merged a release PR.
       - name: Create release from merged release PR
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ steps.app-token.outputs.token }}
           target-branch: main
@@ -53,7 +53,7 @@ jobs:
     steps:
       - name: Create automation token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
@@ -63,18 +63,13 @@ jobs:
       # The configured TOML updaters edit Cargo.toml/Cargo.lock without cargo package.
       - name: Prepare next release
         id: release-please
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ steps.app-token.outputs.token }}
           target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           skip-github-release: true
-
-      - name: Wait for release PR branch to propagate
-        if: steps.release-please.outputs.prs_created == 'true'
-        run: sleep 10
-        shell: bash
 
       - name: Verify release PR contains triggering commit
         if: steps.release-please.outputs.prs_created == 'true'
@@ -91,28 +86,37 @@ jobs:
               return
             }
 
-            const response = await github.rest.pulls.get({
-              ...context.repo,
-              pull_number: release.number,
-            })
-            const pull = response.data
             const expectedRepository = `${context.repo.owner}/${context.repo.repo}`
-            if (
-              pull.state !== 'open' ||
-              pull.base.ref !== 'main' ||
-              !pull.head.ref.startsWith('release-please--branches--main') ||
-              pull.head.repo?.full_name !== expectedRepository
-            ) {
-              core.setFailed(`release-please returned unexpected PR #${pull.number}`)
-              return
-            }
-
             const triggeringSha = process.env.TRIGGERING_SHA
-            const comparison = await github.rest.repos.compareCommitsWithBasehead({
-              ...context.repo,
-              basehead: `${triggeringSha}...${pull.head.sha}`,
-            })
-            const containsTrigger = ['ahead', 'identical'].includes(comparison.data.status)
+            const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+            let pull
+            let comparison
+            let containsTrigger = false
+            for (let attempt = 1; attempt <= 6; attempt++) {
+              const response = await github.rest.pulls.get({
+                ...context.repo,
+                pull_number: release.number,
+              })
+              pull = response.data
+              if (
+                pull.state !== 'open' ||
+                pull.base.ref !== 'main' ||
+                !pull.head.ref.startsWith('release-please--branches--main') ||
+                pull.head.repo?.full_name !== expectedRepository
+              ) {
+                core.setFailed(`release-please returned unexpected PR #${pull.number}`)
+                return
+              }
+
+              comparison = await github.rest.repos.compareCommitsWithBasehead({
+                ...context.repo,
+                basehead: `${triggeringSha}...${pull.head.sha}`,
+              })
+              containsTrigger = ['ahead', 'identical'].includes(comparison.data.status)
+              if (containsTrigger || attempt === 6) break
+              await sleep(2000)
+            }
 
             await core.summary
               .addHeading('Release PR ancestry check')

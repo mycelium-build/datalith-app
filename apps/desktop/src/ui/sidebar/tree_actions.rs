@@ -7,7 +7,8 @@ use super::file_tree::build_file_items_with_expanded;
 use datalith_vault::path::display_name;
 
 use crate::app::AppState;
-use crate::ui::{DatalithView, notifications};
+use crate::ui::{DatalithView, PendingOpen, notifications};
+use datalith_ai::{PurposeEntry, Purposes};
 use datalith_vault::file_ops::{self, Deleted};
 
 /// How many deletions Undo keeps track of.
@@ -15,12 +16,19 @@ const DELETED_HISTORY: usize = 20;
 
 pub struct DeletedItem {
     deleted: Deleted,
+    vault_root: PathBuf,
+    removed_purposes: Vec<PurposeEntry>,
     notification_id: u64,
 }
 
 impl DatalithView {
     /// Remember a deletion and offer to undo it.
-    pub(crate) fn push_deleted(&mut self, deleted: Deleted) {
+    pub(crate) fn push_deleted(
+        &mut self,
+        deleted: Deleted,
+        vault_root: PathBuf,
+        removed_purposes: Vec<PurposeEntry>,
+    ) {
         let notification_id = rand::random::<u64>();
         let name = deleted
             .original
@@ -31,6 +39,8 @@ impl DatalithView {
         }
         self.deleted_items.push(DeletedItem {
             deleted,
+            vault_root,
+            removed_purposes,
             notification_id,
         });
         self.pending_notifications
@@ -69,6 +79,15 @@ impl DatalithView {
             window.push_notification(notifications::file_restore_failed(&error), cx);
             self.deleted_items.insert(index, item);
             return;
+        }
+        if !item.removed_purposes.is_empty() {
+            match Purposes::restore_entries(&item.vault_root, &item.removed_purposes) {
+                Ok(true) => crate::ui::settings::SettingsView::invalidate_purposes_cache(),
+                Ok(false) => {}
+                Err(error) => {
+                    window.push_notification(notifications::purpose_save_failed(&error), cx);
+                }
+            }
         }
         notifications::remove_file_deletion(item.notification_id, window, cx);
         self.refresh_tree(cx);
@@ -136,6 +155,67 @@ impl DatalithView {
             let renamed = remap(&PathBuf::from(expanded.to_string()), old_path, new_path);
             *expanded = renamed.to_string_lossy().to_string().into();
         }
+        self.tree_state.update(cx, |state, cx| {
+            state.set_items(items, cx);
+            if let Some(selected) = selected {
+                let selected = TreeItem::new(
+                    selected.to_string_lossy().to_string(),
+                    display_name(&selected).to_string(),
+                );
+                state.set_selected_item(Some(&selected), cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Update tabs, pending opens, selection, and rebuild the sidebar tree once
+    /// after a batch of file moves completed on a background thread.
+    pub(crate) fn apply_batch_renames_to_ui(
+        &mut self,
+        moves: &[(PathBuf, PathBuf)],
+        cx: &mut Context<Self>,
+    ) {
+        fn remap(path: &Path, old_path: &Path, new_path: &Path) -> PathBuf {
+            path.strip_prefix(old_path)
+                .map_or_else(|_| path.to_path_buf(), |suffix| new_path.join(suffix))
+        }
+
+        if moves.is_empty() {
+            return;
+        }
+
+        let mut selected = self
+            .tree_state
+            .read(cx)
+            .selected_entry()
+            .map(|entry| PathBuf::from(entry.item().id.to_string()));
+
+        for (old_path, new_path) in moves {
+            self.tabs.rename_path(old_path, new_path);
+            if let Some(PendingOpen::Open(path) | PendingOpen::Created(path)) =
+                self.pending_open.as_mut()
+                && let Ok(suffix) = path.strip_prefix(old_path)
+            {
+                *path = new_path.join(suffix);
+            }
+            self.last_sidebar_selection = self
+                .last_sidebar_selection
+                .as_ref()
+                .map(|path| remap(path, old_path, new_path));
+            if let Some(sel) = selected.as_mut() {
+                *sel = remap(sel, old_path, new_path);
+            }
+            for expanded in &mut self.expanded_tree_ids {
+                let renamed = remap(&PathBuf::from(expanded.to_string()), old_path, new_path);
+                *expanded = renamed.to_string_lossy().to_string().into();
+            }
+        }
+
+        let Some(ref root) = self.root_path else {
+            cx.notify();
+            return;
+        };
+        let items = build_file_items_with_expanded(root, &self.expanded_tree_ids);
         self.tree_state.update(cx, |state, cx| {
             state.set_items(items, cx);
             if let Some(selected) = selected {

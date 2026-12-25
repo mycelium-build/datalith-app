@@ -37,6 +37,7 @@ impl MarkdownViewer {
         div()
             .min_w_0()
             .font_family(ctx.code_font.clone())
+            .font_features(crate::fonts::code_font_features())
             .child(StyledText::new(value.to_owned()).with_highlights([(0..value.len(), highlight)]))
             .into_any_element()
     }
@@ -229,6 +230,7 @@ impl MarkdownViewer {
         div()
             .bg(ctx.appearance.muted)
             .font_family(ctx.code_font.clone())
+            .font_features(crate::fonts::code_font_features())
             .text_size(px(BASE_FONT_SIZE * MD_CODE_FONT_SCALE))
             .rounded(px(MD_CODE_BLOCK_RADIUS))
             .p(px(MD_CODE_BLOCK_PADDING))

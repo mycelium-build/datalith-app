@@ -454,6 +454,7 @@ impl ShortcutsView {
             .rounded_sm()
             .bg(cx.theme().muted)
             .font_family(cx.theme().mono_font_family.clone())
+            .font_features(datalith_ui::fonts::code_font_features())
             .accessibility_label(current_binding)
             .tooltip(format!("Change shortcut for {}", shortcut.description()))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -542,6 +543,7 @@ impl ShortcutsView {
                             .id(format!("shortcut-proposed-{id}"))
                             .aria_label(keymap::display_binding(binding))
                             .font_family(cx.theme().mono_font_family.clone())
+                            .font_features(datalith_ui::fonts::code_font_features())
                             .child(keymap::display_binding(binding)),
                     )
                     .child(

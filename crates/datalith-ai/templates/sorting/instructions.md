@@ -1,0 +1,1 @@
+Choose the single best destination folder for this note from the options below. Judge by what the note is about, weighing each option's declared purpose, subfolders, and existing notes. Prefer the most specific matching folder, and only stay in a parent folder when no subfolder fits the note's subject.

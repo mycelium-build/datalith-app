@@ -29,7 +29,7 @@ pub fn machine_id() -> Result<String> {
 }
 
 fn identity_data_dir() -> std::path::PathBuf {
-    crate::channel::Channel::current().app_data_dir()
+    crate::channel::app_data_dir(crate::channel::Channel::current())
 }
 
 fn load_or_create_machine_id(data_dir: &Path) -> Result<String> {

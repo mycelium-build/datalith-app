@@ -15,7 +15,9 @@ use gpui_kit::{
 use super::icons::DatalithIcon;
 mod application_menu;
 use crate::app::{
-    actions::{OpenSettings, OpenShortcuts, OpenThemes, ToggleQuickSwitcher, ToggleSearch},
+    actions::{
+        OpenSettings, OpenShortcuts, OpenThemes, SortInbox, ToggleQuickSwitcher, ToggleSearch,
+    },
     update::{UpdatePresentation, Updater},
 };
 pub use application_menu::ApplicationMenu;
@@ -130,6 +132,12 @@ fn search_controls() -> impl IntoElement {
             IconName::LayoutDashboard,
             "Quick switcher",
             ToggleQuickSwitcher,
+        ))
+        .child(command_button(
+            "sort-inbox-trigger",
+            Icon::new(DatalithIcon::InboxSort),
+            "Sort inbox notes",
+            SortInbox,
         ))
 }
 

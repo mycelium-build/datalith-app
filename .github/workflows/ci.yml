@@ -5,6 +5,9 @@ on:
     branches: [main]
   push:
     branches: [main]
+  # The merge queue tests each group of PRs merged onto the latest main before main moves.
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -15,7 +18,9 @@ concurrency:
 
 jobs:
   # Decides what the other jobs must do, so nothing verifies the same inputs twice:
-  # - a push to main whose tree was already verified on its PR skips the heavy jobs;
+  # - a merge queue group runs every job whose inputs changed since the main it builds on;
+  # - a push to main that the merge queue (or, merged outside it, its PR) already verified skips
+  #   the heavy jobs;
   # - a push to a PR skips each job whose inputs did not change since the previous head, when
   #   that head passed it, so a docs-only push to a code PR does not rerun the tests;
   # - jobs whose inputs did not change are skipped (a skipped required check counts as passed),
@@ -50,14 +55,20 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.head_ref }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           set -euo pipefail
 
-          # On a PR, HEAD is the merge ref and its first parent is the base it merged with.
-          if [[ "$EVENT" == pull_request ]]; then base="$(git rev-parse HEAD^1)"; else base="$BEFORE"; fi
+          # On a PR, HEAD is the merge ref and its first parent is the base it merged with. A merge
+          # queue group builds on the main it names.
+          case "$EVENT" in
+            pull_request) base="$(git rev-parse HEAD^1)" ;;
+            merge_group) base="$QUEUE_BASE" ;;
+            *) base="$BEFORE" ;;
+          esac
           if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
             changed="$(git diff --name-only "$base" HEAD)"
           else
@@ -90,13 +101,13 @@ jobs:
           rust_deps="$(flag '^(Cargo\.(toml|lock)|(crates|apps)/[^/]+/Cargo\.toml|rust-toolchain\.toml|\.cargo/)')"
           mode=full
 
-          # verified COMMIT JOB: whether JOB passed in the latest run of this workflow on COMMIT,
-          # and that run completed successfully (a cancelled run leaves its pending jobs skipped).
-          # ci must also have run its tests: it succeeds without them when it only commits
-          # formatting, and in its light and warm modes.
+          # verified COMMIT JOB [EVENT]: whether JOB passed in the latest run of this workflow on
+          # COMMIT (triggered by EVENT, when given), and that run completed successfully (a
+          # cancelled run leaves its pending jobs skipped). ci must also have run its tests: it
+          # succeeds without them when it only commits formatting, and in its light and warm modes.
           verified() {
             local run
-            run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$1&per_page=1" \
+            run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$1${3:+&event=$3}&per_page=1" \
               --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')"
             [[ -n "$run" ]] || return 1
             gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq "
@@ -109,7 +120,13 @@ jobs:
           if [[ "$EVENT" == push ]]; then
             tree="$(git rev-parse HEAD^{tree})"
             verified=false
-            for pr in $(gh api "repos/$REPO/commits/$SHA/pulls" \
+            # The merge queue moves main to the very commit it tested.
+            if verified "$SHA" ci merge_group && verified "$SHA" license-compliance merge_group; then
+              verified=true
+              echo "::notice::$SHA was already verified in the merge queue: skipping the duplicate run."
+            fi
+            # A PR merged outside the queue: its head may hold the same tree.
+            $verified || for pr in $(gh api "repos/$REPO/commits/$SHA/pulls" \
                 --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number'); do
               head="$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)"
               head_tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)"
@@ -150,9 +167,9 @@ jobs:
           fi
 
           # A push to a PR: a job whose inputs are unchanged since the previous head reuses its
-          # result there. The main ruleset requires PRs to be up to date, so the previous head
-          # already contained the base it was verified with, and comparing the two heads covers
-          # every change, including a merge of main or a force-push.
+          # result there. Comparing the two heads ignores what main gained meanwhile: the merge
+          # queue tests every PR on the latest main before it merges, so a PR check is only a
+          # first pass.
           if [[ "$EVENT" == pull_request && "$ACTION" == synchronize && -n "$BEFORE" ]] \
               && { git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
                    || git fetch -q --no-tags --filter=blob:none origin "$BEFORE"; }; then
@@ -193,12 +210,12 @@ jobs:
       - name: Test update manifest validation
         run: |
           sudo apt-get update
-          sudo apt-get install -y minisign
+          sudo apt-get install --yes --no-install-recommends --no-upgrade minisign
           python3 -B -m unittest discover -s scripts/updates -v
           python3 -B -m unittest discover -s scripts -p test_prepare_release.py -v
 
-  # Modes: full (fmt, clippy, tests), light (cargo check, for version-bump-only release PRs),
-  # warm (clippy only, to refresh main's Rust cache after an already-verified merge).
+  # Modes: full (fmt, tests, clippy), light (cargo check, for version-bump-only release PRs),
+  # warm (test --no-run + clippy, to refresh main's Rust cache with both .rlib and .rmeta).
   ci:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.ci-mode != 'skip' }}
@@ -206,6 +223,10 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
       CARGO_TERM_COLOR: always
       MODE: ${{ needs.plan.outputs.ci-mode || 'full' }}
       INTERNAL_PR: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
@@ -216,10 +237,27 @@ jobs:
           persist-credentials: false
 
       - name: Install Linux dependencies
-        run: scripts/install-linux-build-dependencies.sh
+        uses: awalsh128/cache-apt-pkgs-action@e2386ded6683564b40299d8b8e2ecd74275cd899 # v2.1.0
+        with:
+          packages: clang cmake libasound2-dev libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libxrandr-dev lld pkg-config
+          version: "1.0"
+          execute_install_scripts: true
+
+      # Installs the toolchain pinned in rust-toolchain.toml and drops unused preinstalled toolchains.
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          prefix-key: v1-rust-ci
           save-if: ${{ github.event_name == 'push' }}
 
       - name: Apply formatting
@@ -231,14 +269,22 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Formatting changed: committing it and stopping here. The run on the formatted commit runs clippy and the tests."
+            echo "::notice::Formatting changed: committing it and stopping here. The run on the formatted commit runs the tests and clippy."
           fi
 
       - name: Check formatting
         if: env.INTERNAL_PR != 'true' && env.MODE == 'full'
         run: cargo fmt --all --check
 
+      - name: Warm test dependencies
+        if: env.MODE == 'warm'
+        run: cargo test --workspace --locked --no-run
+
       # Skipped when formatting changed: this tree will never be merged.
+      - name: Run tests
+        if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
+        run: cargo test --workspace --locked
+
       - name: Run clippy
         if: (env.MODE == 'full' || env.MODE == 'warm') && steps.fmt.outputs.changed != 'true'
         run: cargo clippy --workspace --locked --all-targets
@@ -247,15 +293,11 @@ jobs:
         if: env.MODE == 'light'
         run: cargo check --workspace --locked --all-targets
 
-      - name: Run tests
-        if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
-        run: cargo test --workspace --locked
-
       # Mint the write token only after project code has finished running.
       - name: Create formatter token
         if: steps.fmt.outputs.changed == 'true'
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
@@ -269,7 +311,7 @@ jobs:
 
       - name: Commit formatting
         if: steps.fmt.outputs.changed == 'true'
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
         with:
           branch: ${{ github.event.pull_request.head.ref }}
           commit_message: "chore: apply rustfmt"
@@ -293,14 +335,29 @@ jobs:
       # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
       - name: Install Rust toolchain
         shell: bash
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: licenses-registry
+          cache-targets: false
+          cache-bin: false
+          cache-all-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Load tool versions
         shell: bash
         run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
 
       - name: Install cargo-about and cargo-deny
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-about@${{ env.CARGO_ABOUT_VERSION }},cargo-deny@${{ env.CARGO_DENY_VERSION }}
 

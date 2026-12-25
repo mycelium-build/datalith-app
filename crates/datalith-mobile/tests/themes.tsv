@@ -1,0 +1,31 @@
+name	surface	surface-sunken	text	border	pressed	accent	text-on-accent	surface-bar	text-muted	text-link	hairline	selection	warning	prio-a-ink	prio-b-ink	prio-c-ink	prio-d-ink	prio-e-ink
+Asciinema	121314ff	1a1b1cff	ccccccff	3a3a3aff	1f2020ff	26b0d7ff	ffffffff	1a1b1cff	898989ff	26b0d7ff	3a3a3aff	1a1b1cff	ddaf3cff	d86787ff	ddaf3cff	4ebf22ff	54e1b9ff	26b0d7ff
+Ayu Dark	0d1016ff	16191fff	b3b1adff	292a2cff	26282fff	5ac1feff	1f2430ff	16191fff	83817eff	5ac1feff	38393bff	36a3d922	feb454ff	ef7177ff	feb454ff	aad84cff	7e8b99ff	5ac1feff
+Ayu Light	fcfcfcff	f4f4f5ff	5c6166ff	cfd1d2ff	cececeff	55b4d3ff	fafafaff	ececedff	686e73ff	5b727cff	cfd1d2ff	55b4d422	f1ad49ff	6b6367ff	6b6863ff	60695cff	5b6a6bff	5b6971ff
+Catppuccin Frappe	232634ff	2c303fff	c6d0f5ff	3e4255ff	313445ff	8caaeeff	232634ff	1d202bff	979db5ff	8caaeeff	30354bff	8caaee15	e7d682ff	e0929bff	e7d682ff	a6d189ff	81c8beff	8caaeeff
+Catppuccin Latte	e5e9efff	dce0e8ff	4c4f69ff	ccd0daff	ccd2deff	7287fdff	eff1f5ff	dce0e8ff	5c5f78ff	576096ff	bec3d0ff	7287fd22	df8e1dff	675465ff	695c5aff	4f6160ff	4d5c70ff	505874ff
+Catppuccin Macchiato	1e2030ff	282a3aff	cad3f5ff	494d64ff	3a3f55ff	8aadf4ff	24273aff	171926ff	b8c0e0ff	8aadf4ff	363a4fff	8aadf420	eed49fff	ed8796ff	eed49fff	a6da95ff	8bd5caff	8aadf4ff
+Catppuccin Mocha	181825ff	302d41ff	cdd6f4ff	313244ff	45475aff	89b4faff	1e1e2eff	11111bff	9399b2ff	89b4faff	313244ff	89b4fa15	f9e2afff	f38ba8ff	f9e2afff	a6e3a1ff	94e2d5ff	89b4faff
+Datalith Dark	131313ff	202020ff	dededeff	303030ff	353535ff	1e8dffff	f2f9ffff	1c1c1eff	9d9d9dff	419cffff	303030ff	1e8dff15	ffc600ff	ff5257ff	ffc600ff	30d158ff	07fdd3ff	3295fcff
+Datalith Light	f9f9f9ff	eaeaeaff	000000ff	d2d2d2ff	d9d9d9ff	1e8dffff	ffffffff	fefefeff	656565ff	1871ccff	dadadaff	1e8dff15	b59a00ff	a81906ff	6d5c00ff	226c00ff	00656eff	1563b3ff
+Everforest Dark	262e34ff	2e383bff	d3c6aaff	40484cff	303b3eff	e69875ff	262e34ff	1f262bff	aaa794ff	7fbbb3ff	40484cff	a7c08022	dbbc7fff	de9b91ff	dbbc7fff	a7c080ff	83c092ff	88bcb2ff
+Everforest Light	fefceeff	f1f0e2ff	5f6d75ff	e7e5d4ff	dfd8baff	e69875ff	fefceeff	f9f5e4ff	5f6d75ff	62757bff	e7e5d4ff	a7c08025	dbbc7fff	5f6d75ff	5f6d75ff	5f6d75ff	5f6d75ff	5f6d75ff
+Flexoki Dark	100f0fff	1c1b1aff	cecdc3ff	282726ff	262423ff	24837bff	fffcf0ff	191818ff	878580ff	358b82ff	282726ff	d0a21515	ad8301ff	bb6f67ff	b08b15ff	859742ff	579990ff	668ab2ff
+Flexoki Light	fffcf0ff	f2f0e5ff	100f0fff	e6e4d9ff	dad8ceff	3aa99fff	fafafaff	f2f0e5ff	656460ff	2d7b74ff	dad8ceff	d0a21520	d0a215ff	aa4137ff	836713ff	576228ff	296b65ff	34628aff
+Gruvbox Dark	1d2021ff	3c383655	ebdbb2ff	3e3936ff	333332ff	d79921ff	282828ff	252525ff	9b8c7aff	83a598ff	3e3936ff	d7992111	d79921ff	ef7d68ff	d79921ff	a9a538ff	82a978ff	769f95ff
+Gruvbox Light	fbf1c7ff	d5c4a166	3c3836ff	d5c4a1ff	d5c4a1ff	d79921ff	fbf1c7ff	ebdbb2ff	675d55ff	437678ff	d5c4a1ff	d7992122	b57614ff	9b4035ff	785725ff	4d6440ff	40674eff	0c6171ff
+Hybrid Dark	1d1f21ff	282a2e99	e8e8e8ff	34373cff	33363bff	15678aff	e8e8e8ff	242629ff	919191ff	81a2beff	34373cff	15678a10	8a7c15ff	b97f7fff	a69c54ff	9ca654ff	699bb0ff	699bb0ff
+Hybrid Light	e4e4e4ff	d7d7d7ff	1c1c1cff	cacacaff	c4c4c4ff	005f87ff	ffffffff	d0d0d0ff	585858ff	005f87ff	b3b3b3ff	79792c20	948000ff	5f0000ff	64580bff	005f00ff	005a5fff	00195fff
+Jellybeans	151515ff	242424ff	e8e8d3ff	2e2e2eff	2f2f2fff	97bedcff	151515ff	101010ff	8d8d89ff	97bedcff	2e2e2eff	97bedc15	ffba7bff	e27373ff	ffba7bff	94b979ff	18a095ff	97bedcff
+Matrix	020d02ff	001900ff	88ff88ff	12410eff	001b00ff	00ff00ff	0d0208ff	020d02ff	1b921bff	00ff00ff	12410eff	00ff0011	ffea00ff	cf6636ff	ffea00ff	00ff00ff	00ffd5ff	4480c3ff
+Mellifluous Dark	1a1a1aff	44444455	abb2bfff	444444ff	323232ff	5a6599ff	ecedf4ff	171717ff	8a919fff	7a84a8ff	444444ff	5a659922	c98d54ff	ba868aff	c98d54ff	979980ff	54c9bdff	7795c5ff
+Mellifluous Light	e7e7e7ff	e0e0e0ff	383a42ff	cacacaff	ccccccff	5a6599ff	f0f0f0ff	dfdfdfff	5d616cff	5a6599ff	cacacaff	5a659912	c98f54ff	80494bff	645447ff	5d5d41ff	406555ff	5a5967ff
+Solarized Dark	002b36ff	073642ff	fdf6e3ff	103a44ff	083e4bff	0d667dff	fdf6e3ff	09323dff	8f9e9eff	6da0a6ff	16404bff	0d667d25	7d650dff	bd9378ff	b09f63ff	6dad81ff	6dad9eff	85a3b0ff
+Solarized Light	fdf6e3ff	eee8d5ff	586e75ff	dcd4bcff	dcd4bcff	586e75ff	fdf6e3ff	f4ecd7ff	586e75ff	587573ff	dcd4bcff	586e75ff	756e58ff	755858ff	586e75ff	586e75ff	586e75ff	586e75ff
+Spaceduck	0f111bff	272c4255	a3a49dff	272c42ff	292b51ff	089cc5ff	ecf0c1ff	141724ff	808a8fff	089cc5ff	272c42ff	089cc511	b89c00ff	bd775eff	b89c00ff	5ccc96ff	089cc5ff	00a3ccff
+Tokyo Moon	222436ff	2d3149ff	c0caf5ff	323752ff	2f334cff	82aaffff	222436ff	1e2030ff	979fc1ff	82aaffff	323752ff	82aaff22	ffc777ff	f97e8bff	ffc777ff	c3e88dff	86e1fcff	82aaffff
+Tokyo Night	1a1b26ff	2c304544	c0caf5ff	292e42ff	292e42ff	7aa2f7ff	1a1b26ff	161720ff	808ab4ff	7aa2f7ff	292e42ff	7aa2f722	e0af68ff	f7768eff	e0af68ff	9ece6aff	7dcfffff	7aa2f7ff
+Tokyo Storm	24283bff	292e42ff	c0caf5ff	3d4462ff	323750ff	7aa2f7ff	24283bff	202435ff	8b95bfff	7aa2f7ff	3d4462ff	7aa2f711	e0af68ff	e78fadff	e0af68ff	9ece6aff	7dcfffff	88aaf7ff
+Twilight	141414ff	2e2e2e88	dcdcdcff	343434ff	2a2a2aff	cda869ff	1e1e1eff	1e1e1eff	8b8b8bff	cda869ff	343434ff	cda86911	c2a86cff	c68362ff	c2a86cff	afb97aff	8b9596ff	909293ff
+macOS Classic Dark	131313ff	202020ff	dededeff	303030ff	353535ff	077cfdff	f2f9ffff	1c1c1eff	9d9d9dff	419cffff	303030ff	0059d115	ffc600ff	ff5257ff	ffc600ff	30d158ff	07fdd3ff	419cffff
+macOS Classic Light	f9f9f9ff	eaeaeaff	000000ff	d2d2d2ff	d9d9d9ff	0060deff	ffffffff	fefefeff	656565ff	0060deff	dadadaff	0060de15	b59a00ff	a81906ff	6d5c00ff	226c00ff	00656eff	0056c7ff

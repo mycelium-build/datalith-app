@@ -1,11 +1,12 @@
 pub mod actions;
+pub mod ai;
 pub mod assets;
-mod atomic_file;
 pub mod deeplink;
 #[cfg(all(target_os = "macos", datalith_dev))]
 pub mod dock_icon;
 pub mod docs;
 pub mod fonts;
+mod http;
 pub mod keymap;
 mod machine;
 pub mod menus;
@@ -24,10 +25,10 @@ pub use state::AppState;
 
 pub fn init(cx: &mut gpui_kit::App) {
     gpui_kit::init(cx);
-    cx.set_http_client(std::sync::Arc::new(reqwest_client::ReqwestClient::new()));
+    cx.set_http_client(std::sync::Arc::new(http::UreqHttpClient::new()));
     update::init(cx);
 }
 
 pub fn data_dir() -> PathBuf {
-    crate::channel::Channel::current().app_data_dir()
+    crate::channel::app_data_dir(crate::channel::Channel::current())
 }

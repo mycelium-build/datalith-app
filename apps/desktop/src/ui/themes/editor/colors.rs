@@ -292,3 +292,168 @@ fn general_role_description(token: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+/// Token, label, description and core-color group.
+pub(super) type EssentialColor = (&'static str, &'static str, &'static str, &'static str);
+
+// Base roles first, then common overrides used by the bundled themes and Datalith.
+pub(super) const ESSENTIAL_COLORS: &[EssentialColor] = &[
+    (
+        "background",
+        "Background",
+        "The main workspace and reading surface",
+        CORE_GROUP,
+    ),
+    (
+        "foreground",
+        "Text",
+        "Body text and interface labels",
+        CORE_GROUP,
+    ),
+    (
+        "muted.background",
+        "Muted surface",
+        "Subdued surfaces such as code blocks and note properties",
+        CORE_GROUP,
+    ),
+    (
+        "border",
+        "Borders",
+        "Dividers between panels and controls",
+        CORE_GROUP,
+    ),
+    (
+        "primary.background",
+        "Primary",
+        "Primary action background",
+        CORE_GROUP,
+    ),
+    (
+        "secondary.background",
+        "Secondary",
+        "Secondary action background",
+        CORE_GROUP,
+    ),
+    (
+        "primary.foreground",
+        "Text on primary",
+        "Text on primary actions and checkbox marks. Reset follows Text.",
+        PRIMARY_GROUP,
+    ),
+    (
+        "primary.hover.background",
+        "Primary hover",
+        "Hovered primary actions. Reset derives from Primary and Background.",
+        PRIMARY_GROUP,
+    ),
+    (
+        "primary.active.background",
+        "Primary pressed",
+        "Pressed primary actions. Reset darkens Primary.",
+        PRIMARY_GROUP,
+    ),
+    (
+        "link",
+        "Link",
+        "Links in notes, properties and Base. Reset follows Primary.",
+        PRIMARY_GROUP,
+    ),
+    (
+        "selection.background",
+        "Text selection",
+        "Selected text in fields and source editors. Reset follows Primary.",
+        PRIMARY_GROUP,
+    ),
+    (
+        "list.active.background",
+        "Selected row",
+        "Selected files, Todo tasks and choices. Reset derives from Primary and Background.",
+        PRIMARY_GROUP,
+    ),
+    (
+        "list.active.border",
+        "Selected row border",
+        "Selected choices and file context-menu outlines. Reset derives from Primary and Background.",
+        PRIMARY_GROUP,
+    ),
+    (
+        "secondary.foreground",
+        "Text on secondary",
+        "Toolbar buttons and supporting surfaces. Reset follows Text.",
+        SECONDARY_GROUP,
+    ),
+    (
+        "secondary.hover.background",
+        "Secondary hover",
+        "Custom title-bar button hover. Reset derives from Secondary and Background.",
+        SECONDARY_GROUP,
+    ),
+    (
+        "secondary.active.background",
+        "Secondary selected",
+        "Selected or open toolbar buttons. Reset darkens Secondary.",
+        SECONDARY_GROUP,
+    ),
+    (
+        "accent.background",
+        "Accent",
+        "Menus and general highlights. Reset follows Secondary.",
+        SECONDARY_GROUP,
+    ),
+    (
+        "accent.foreground",
+        "Text on accent",
+        "Text on highlighted menu items. Reset follows Text.",
+        SECONDARY_GROUP,
+    ),
+    (
+        "list.hover.background",
+        "Hovered row",
+        "Hovered files and choices. Reset follows Accent.",
+        SECONDARY_GROUP,
+    ),
+    (
+        "scrollbar.thumb.background",
+        "Scrollbar thumb",
+        "Scrollbar handles. Reset follows Accent.",
+        SECONDARY_GROUP,
+    ),
+    (
+        "muted.foreground",
+        "Muted text",
+        "Hints, metadata and completed tasks. Reset blends Muted surface and Text.",
+        SURFACES_GROUP,
+    ),
+    (
+        "input.border",
+        "Input border",
+        "Text-field and select borders. Reset follows Borders.",
+        SURFACES_GROUP,
+    ),
+    (
+        "ring",
+        "Focus ring",
+        "Focused text fields and controls. Reset follows the Blue palette color.",
+        SURFACES_GROUP,
+    ),
+    (
+        "list.background",
+        "List background",
+        "List surface and default table background. Reset follows Background.",
+        SURFACES_GROUP,
+    ),
+    (
+        "list.head.background",
+        "List / table header",
+        "Default table headers and summary footers. Reset follows the list surface.",
+        SURFACES_GROUP,
+    ),
+];
+
+pub(super) fn essential(token: &str) -> Option<&'static EssentialColor> {
+    ESSENTIAL_COLORS.iter().find(|(key, ..)| *key == token)
+}
+
+pub(super) fn color_label(token: &str) -> String {
+    essential(token).map_or_else(|| label(token), |(_, label, ..)| (*label).to_owned())
+}

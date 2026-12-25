@@ -2,7 +2,7 @@
 Type=Application
 Name=Datalith Preview
 Comment=A fast, local-first knowledge workspace.
-Exec=datalith-preview
+Exec=datalith-preview-app
 Icon=datalith-preview
 StartupWMClass=datalith-preview
 Terminal=false
