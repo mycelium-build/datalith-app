@@ -1,8 +1,8 @@
 # Local Git hooks that mirror CI checks. Managed with prek (a pre-commit compatible runner):
-#   prek install          # once per clone; installs the pre-commit and pre-push hooks
+#   prek install          # once per clone; installs the pre-commit, commit-msg and pre-push hooks
 #   prek run --all-files  # run every pre-commit hook on the whole tree
 # Bypass once with `git commit --no-verify` / `git push --no-verify`. See CONTRIBUTING.md.
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
 
 repos:
@@ -25,6 +25,21 @@ repos:
         entry: scripts/hooks/license-compliance.sh
         files: ^(Cargo\.toml|Cargo\.lock|(apps|crates)/[^/]+/Cargo\.toml|deny\.toml|THIRD-PARTY-NOTICES\.md|assets/|scripts/licenses/|scripts/lib/tools\.sh$|scripts/tool-versions\.env$)
         pass_filenames: false
+
+      # The code rules of the iPhone app (AGENTS.md). Desktop-only commits skip them.
+      - id: mobile-rules
+        name: mobile code rules
+        language: system
+        entry: scripts/mobile/rules.py
+        files: ^(apps/ios/|scripts/mobile/rules\.py$)
+        pass_filenames: false
+
+      # Only the commit message says that a commit is a fix. The script ignores desktop files.
+      - id: mobile-third-fix
+        name: mobile third fix in a row
+        language: system
+        entry: scripts/mobile/rules.py --message
+        stages: [commit-msg]
 
       # Same command as CI's "Run clippy" step, on push only (it compiles the crate).
       - id: cargo-clippy
