@@ -187,6 +187,19 @@ impl CatalogDatabase {
         let connection = self.connection().await?;
         connection.execute("BEGIN IMMEDIATE", ()).await?;
         let result = async {
+            // A provider scan resolves many bare links against the same file stems.
+            // Index the exact SQL expression used to rank those candidates.
+            if snapshot.is_some() && changed.len() >= BATCH_SIZE {
+                connection
+                    .execute(
+                        format!(
+                            "CREATE INDEX IF NOT EXISTS documents_stem_idx ON documents(lower({}))",
+                            super::FILE_NAME_SQL
+                        ),
+                        (),
+                    )
+                    .await?;
+            }
             // load stored meta data
             let stored_meta =
                 load_stored_meta(&connection, root, changed, removed, snapshot.is_some()).await?;
@@ -659,6 +672,47 @@ mod tests {
             );
         });
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn provider_batch_keeps_link_priority_across_reopen_and_deletion() {
+        let root =
+            std::env::temp_dir().join(format!("datalith-provider-stems-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let types = markdown_file_types();
+        let mut files: source::Snapshot = (0..BATCH_SIZE)
+            .map(|n| (PathBuf::from(format!("Notes/Note{n}.md")), None))
+            .collect();
+        files.insert("Note1.md".into(), Some("[[note1]] [[Note2]]".into()));
+        let paths = files.keys().map(|p| root.join(p)).collect::<Vec<_>>();
+        pollster::block_on(async {
+            let database = CatalogDatabase::open(&root).await.unwrap();
+            database
+                .synchronize_snapshot(&[], &paths, &types, Some(&files))
+                .await
+                .unwrap();
+            drop(database);
+            let database = CatalogDatabase::open(&root).await.unwrap();
+            let top = root.join("Note1.md");
+            let nested = root.join("Notes/Note1.md");
+            assert_eq!(
+                database.resolve_path("note1").await.unwrap(),
+                Some(top.clone())
+            );
+            assert_eq!(database.backlinks_under(&top).await.unwrap().len(), 1);
+            let mut update = source::Snapshot::new();
+            update.insert("Other.md".into(), Some("[[Note1]]".into()));
+            database
+                .synchronize_snapshot(&[top], &[root.join("Other.md")], &types, Some(&update))
+                .await
+                .unwrap();
+            assert_eq!(
+                database.resolve_path("NOTE1").await.unwrap(),
+                Some(nested.clone())
+            );
+            assert_eq!(database.backlinks_under(&nested).await.unwrap().len(), 1);
+        });
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
