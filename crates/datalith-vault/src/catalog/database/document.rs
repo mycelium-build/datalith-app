@@ -187,18 +187,8 @@ impl CatalogDatabase {
         let connection = self.connection().await?;
         connection.execute("BEGIN IMMEDIATE", ()).await?;
         let result = async {
-            // A provider scan resolves many bare links against the same file stems.
-            // Index the exact SQL expression used to rank those candidates.
             if snapshot.is_some() && changed.len() >= BATCH_SIZE {
-                connection
-                    .execute(
-                        format!(
-                            "CREATE INDEX IF NOT EXISTS documents_stem_idx ON documents(lower({}))",
-                            super::FILE_NAME_SQL
-                        ),
-                        (),
-                    )
-                    .await?;
+                index_provider_stems(&connection).await?;
             }
             // load stored meta data
             let stored_meta =
@@ -309,6 +299,17 @@ impl CatalogDatabase {
             }
         }
     }
+}
+
+// A provider scan resolves many bare links against the same file stems.
+// Index the exact expression used to find those candidates.
+async fn index_provider_stems(connection: &turso::Connection) -> Result<()> {
+    let sql = format!(
+        "CREATE INDEX IF NOT EXISTS documents_stem_idx ON documents(lower({}))",
+        super::FILE_NAME_SQL
+    );
+    connection.execute(sql, ()).await?;
+    Ok(())
 }
 
 fn partition_changed(
