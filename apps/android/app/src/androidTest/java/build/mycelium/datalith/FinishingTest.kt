@@ -75,6 +75,37 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun exportsBothDraftsAndTheQuarantinedBytesIndependently() = run {
+        val drafts = listOf(Draft("$root/A.md", "old", "first é", Input.NOTE),
+            Draft("$root/B.md", "", "second 🌿", Input.NOTE))
+        val damaged = java.io.File(context.filesDir, "mobile-recovery/drafts/" + digest(tree.toString().toByteArray()) + ".creating")
+        main { vault.home() }
+        await { !vault.busy && vault.activeTree == null }
+        val bytes = byteArrayOf(0, -1, 123, 32)
+        check(damaged.createNewFile())
+        damaged.writeBytes(bytes)
+        main { vault.open(tree) }
+        await { !vault.busy && vault.recoveryCopies.any { it.originalPath.startsWith(damaged.name + ".") } }
+        val copy = vault.recoveryCopies.single { it.originalPath.startsWith(damaged.name + ".") }
+        val backup = java.io.File(copy.backupPath)
+        try {
+            drafts.forEachIndexed { index, draft -> DraftFile(context, tree, index == 1).write(draft) }
+            main { vault.error = null; vault.remove(vault.recents.first()) }
+            await { !vault.busy && vault.removing != null }
+            for (i in 0..2) {
+                val path = "$root/Export$i.txt"
+                folder.create(path, false, byteArrayOf())
+                val target = folder.uri(path)
+                main { vault.export(target, copy.takeIf { i == 2 }, drafts.getOrNull(i)) }
+                await { !vault.busy }
+                assertNull(vault.error)
+                assertArrayEquals(drafts.getOrNull(i)?.value?.toByteArray() ?: bytes, folder.read(path))
+            }
+            drafts.forEachIndexed { i, draft -> assertEquals(draft, DraftFile(context, tree, i == 1).read()) }
+            assertArrayEquals(bytes, backup.readBytes())
+        } finally { if (backup.readBytes().contentEquals(bytes)) backup.delete() }
+    }
+
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun keyboardStaysInTheBodyAcrossThreeNameCollisions() {
         var count = 0
