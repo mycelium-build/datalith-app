@@ -200,7 +200,7 @@ simsimd 6.5.16
 siphasher 1.0.5
 sketches-ddsketch 0.4.2
 slab 0.4.12
-smallvec 1.16.6
+smallvec 1.16.7
 softaes 0.1.8
 stable_deref_trait 1.2.1
 static_assertions 1.1.0
