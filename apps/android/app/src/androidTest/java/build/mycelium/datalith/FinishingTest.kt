@@ -75,6 +75,22 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun nonUtf8TextIsLinkedAndPreservedByteForByte() = run {
+        val bytes = byteArrayOf(99, 97, 102, 0xe9.toByte())
+        val path = "$root/Latin.txt"
+        folder.create(path, false, bytes)
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, folder.uri(path))
+        val incoming = SharedContent.read(context, send)
+        try {
+            ShareJournal(context).save(Share(incoming, tree, root, "Coffee"))
+            val files = folder.list().filter { it.path.startsWith("$root/") }
+            assertEquals(3, files.size)
+            val attached = files.single { it.path.endsWith(".txt") && it.path != path }
+            assertArrayEquals(bytes, folder.read(attached.path))
+            assertTrue(String(folder.read("$root/Coffee.md")).contains(sharedAttachmentMarkdown(attached.path.substringAfterLast('/'))))
+        } finally { incoming.release() }
+    }
+
     @Test fun repeatedFileContentsAreImportedOnlyOnce() = run {
         for (extension in listOf("txt", "md", "markdown", "todotxt")) {
             val source = "Read café\r\nCheck the map 🗺"
