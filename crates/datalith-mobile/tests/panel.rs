@@ -134,16 +134,16 @@ fn removing_a_fence_preserves_its_info_string_and_body_selection() {
     ] {
         let at = u32::try_from(
             source
-                .find("let")
-                .map_or(3, |i| source[..i].encode_utf16().count()),
+                .split_once("let")
+                .map_or(3, |(before, _)| before.encode_utf16().count()),
         )
         .unwrap();
         let change = apply_note_action(source.into(), at, at, A::CodeBlock).unwrap();
         assert_eq!(change.source, expected);
         let cursor = expected
-            .find("let")
-            .map_or(0, |i| expected[..i].encode_utf16().count());
-        assert_eq!(change.start as usize, cursor);
+            .split_once("let")
+            .map_or(0, |(before, _)| before.encode_utf16().count());
+        assert_eq!(usize::try_from(change.start).unwrap(), cursor);
         assert_eq!(change.end, change.start);
     }
 }
