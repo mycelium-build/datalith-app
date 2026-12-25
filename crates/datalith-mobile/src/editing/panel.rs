@@ -245,11 +245,14 @@ fn fence(source: &str, range: &Range<usize>) -> Option<(Range<usize>, Range<usiz
             }
         } else if line.starts_with("```") || line.starts_with("~~~") {
             let first = line.chars().next()?;
-            open = Some((
-                offset,
-                next,
-                line.get(..line.find(|c| c != first).unwrap_or(line.len()))?,
-            ));
+            let token = line.get(..line.find(|c| c != first).unwrap_or(line.len()))?;
+            let body = if token.len() == line.len() {
+                next
+            } else {
+                // Keep the entire info string as the first line of plain text.
+                offset.checked_add(token.len())?
+            };
+            open = Some((offset, body, token));
         }
         offset = next;
     }
