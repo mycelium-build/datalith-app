@@ -132,6 +132,7 @@ internal class ShareJournal(private val context: Context, id: String? = null) {
     val lastTree get() = prefs.getString("tree", null)?.toUri()
     val lastFolder get() = prefs.getString("folder", "").orEmpty()
     val pending get() = record.isFile
+    private var confirmed = pending
 
     private fun replace(file: File, data: ByteArray) {
         dir.mkdirs()
@@ -147,14 +148,20 @@ internal class ShareJournal(private val context: Context, id: String? = null) {
         return Share(content, json.getString("tree").toUri(), json.getString("folder"), json.getString("title"))
     }
 
-    fun clear() {
+    fun clear() = synchronized(ShareJournal::class.java) {
         check(!record.exists() || record.delete())
         stream.delete()
         attempts.delete()
         if (dir != root) dir.delete()
     }
 
+    fun retry() = synchronized(ShareJournal::class.java) {
+        if (pending) save(read())
+    }
+
     fun save(share: Share, step: (String) -> Unit = {}) = synchronized(ShareJournal::class.java) {
+        // Another window may already have published or discarded this journal.
+        if (confirmed && !pending) return@synchronized
         val (content, tree, folder, title) = share
         val target = context.shareFolder(tree, step)
         if (!pending) {
@@ -173,6 +180,7 @@ internal class ShareJournal(private val context: Context, id: String? = null) {
                 .put("file", content.file != null).put("tree", tree.toString()).put("folder", folder).put("title", title)
             content.caption?.let { json.put("caption", it) }
             replace(record, json.toString().toByteArray())
+            confirmed = true
             content.release()
         } else {
             val previous = read()
@@ -244,5 +252,6 @@ internal class ShareJournal(private val context: Context, id: String? = null) {
         }
         prefs.edit(commit = true) { putString("tree", tree.toString()); putString("folder", folder) }
         clear()
+        confirmed = false
     }
 }

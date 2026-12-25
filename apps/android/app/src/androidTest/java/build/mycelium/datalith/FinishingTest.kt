@@ -75,6 +75,24 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun staleWindowCannotPublishTheSameConfirmedShareTwice() = run {
+        val id = UUID.randomUUID().toString()
+        val first = ShareJournal(context, id)
+        val request = Share(SharedContent("One copy", "Once", null, true), tree, root, "Once")
+        try {
+            assertThrows(IOException::class.java) {
+                first.save(request) { if (it == "share-confirmed") throw IOException() }
+            }
+            val second = ShareJournal(context, id)
+            val stale = second.read()
+            first.save(first.read())
+            second.save(stale)
+            assertFalse(second.pending)
+            assertEquals(listOf("$root/Once.md"), folder.list().map { it.path }.filter { it.startsWith("$root/") })
+            assertTrue(String(folder.read("$root/Once.md")).endsWith("One copy"))
+        } finally { first.clear() }
+    }
+
     @Test fun laterReachesTheNextFailedShareWithoutDeletingTheFirst() = failedShare { first ->
         val second = ShareJournal(context, UUID.randomUUID().toString())
         try {

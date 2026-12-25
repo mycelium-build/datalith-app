@@ -63,8 +63,16 @@ internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () ->
     var saving by remember { mutableStateOf(false) }
     var choices by remember { mutableStateOf<TextKey?>(null) }
     val cancel = confirmDiscard({ pending }) {
-        if (pending) journal.clear()
-        close()
+        if (!pending) close() else {
+            saving = true
+            scope.launch {
+                val cleared = withContext(Dispatchers.IO) { runCatching { journal.clear() }.isSuccess }
+                if (cleared) close() else {
+                    saving = false
+                    error = TextKey.SAVE_FAILED
+                }
+            }
+        }
     }
     LaunchedEffect(intent) {
         if (intent == null && !pending) {
@@ -118,7 +126,9 @@ internal fun ShareSheet(intent: Intent?, pendingId: String? = null, close: () ->
         saving = true
         val resume = pending
         scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { journal.save(if (resume) journal.read() else request) } }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { if (resume) journal.retry() else journal.save(request) }
+            }
             if (result.isSuccess) close() else {
                 saving = false
                 pending = journal.pending
