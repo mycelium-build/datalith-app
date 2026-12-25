@@ -237,3 +237,15 @@ extension ShareNoteTests {
     XCTAssertEqual(try Data(contentsOf: pending), Data("pending".utf8))
   }
 }
+
+extension ShareNoteTests {
+  func testNonUTF8TextRemainsAnAttachment() throws {
+    let source = directory.appending(component: "Report.txt")
+    let session = try XCTUnwrap(ShareVault.read(from: directory).first).session()
+    let bytes = Data([0x63, 0x61, 0x66, 0xe9])
+    try bytes.write(to: source)
+    let path = try SharedFile(source: source).save(in: session, folder: "Inbox", title: "Day")
+    XCTAssertTrue(try session.readText(path: path).hasSuffix(sharedAttachmentMarkdown(filename: "Report.txt")))
+    XCTAssertEqual(try Data(contentsOf: root.appending(path: "Inbox/Report.txt")), bytes)
+  }
+}

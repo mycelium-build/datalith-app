@@ -105,12 +105,27 @@ final class SharedFile {
 
   deinit { try? FileManager.default.removeItem(at: url) }
 
+  private func readableText() throws -> Bool {
+    let data = try Data(contentsOf: url, options: .alwaysMapped)
+    return data.withUnsafeBytes { bytes in
+      var input = bytes.bindMemory(to: UInt8.self).makeIterator()
+      var decoder = UTF8()
+      while true {
+        switch decoder.decode(&input) {
+        case .scalarValue(let scalar) where scalar.value != 0: continue
+        case .emptyInput: return true
+        default: return false
+        }
+      }
+    }
+  }
+
   func save(in vault: ShareSession, folder: String, title: String) throws -> String {
     let ext = (name as NSString).pathExtension.lowercased()
     let plain = UTType(filenameExtension: ext)?.conforms(to: .plainText) == true
       || ["md", "markdown", "txt", "todotxt"].contains(ext)
     guard let provider = vault.folder, invalidNameText(name: title) == nil else { throw VaultError.Unavailable }
-    if plain && caption == nil {
+    if plain, caption == nil, try readableText() {
       let kind: TextKey = ext == "todotxt" ? .newTasks : .newNote
       guard let leaf = childName(kind: kind, input: title) else { throw VaultError.Unavailable }
       let path = try vault.availableSharedPath(folder: folder, filename: leaf)
