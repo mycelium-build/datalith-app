@@ -243,3 +243,30 @@ extension FormatTests {
     }
   }
 }
+
+extension FormatTests {
+  func testAdjacentToolbarKeysOnNarrowScreens() async throws {
+    try await exercise("A", NSRange(location: 1, length: 0)) { coordinator, view in
+      coordinator.update(view)
+      let bar = coordinator.toolbar
+      view.addSubview(bar)
+      defer { bar.removeFromSuperview() }
+      for width: CGFloat in [320, 375, 390, 402] {
+        bar.frame = CGRect(x: 0, y: 0, width: width, height: Tokens.rowIos)
+        bar.layoutIfNeeded()
+        let buttons = (bar.items ?? []).compactMap(\.customView).flatMap {
+          $0 is UIStackView ? $0.subviews.compactMap { $0 as? UIButton } : [$0]
+        }.sorted { $0.convert($0.bounds, to: bar).minX < $1.convert($1.bounds, to: bar).minX }
+        for key in buttons {
+          XCTAssertFalse(key.point(inside: CGPoint(x: -0.5, y: key.bounds.midY), with: nil))
+          XCTAssertFalse(key.point(inside: CGPoint(x: key.bounds.maxX + 0.5, y: key.bounds.midY), with: nil))
+        }
+        let frames = buttons.map { $0.convert($0.bounds, to: bar) }
+        XCTAssertEqual(frames.count, 9)
+        for (left, right) in zip(frames, frames.dropFirst()) {
+          XCTAssertEqual(left.maxX, right.minX, accuracy: 0.01, "width \(width)")
+        }
+      }
+    }
+  }
+}

@@ -703,7 +703,7 @@ struct SourceEditor: UIViewRepresentable {
       let row = KeyRow()
       row.distribution = .fillEqually
       for command in commands + (note ? [.format] : []) {
-        let button = UIButton(
+        let button = ToolbarKey(
           type: .custom,
           primaryAction: UIAction { [weak self, weak view] _ in
             if let view, view.isEditable {
@@ -739,16 +739,11 @@ struct SourceEditor: UIViewRepresentable {
       let item = UIBarButtonItem(customView: row)
       item.hidesSharedBackground = true
       item.isPaddingRemoved = true
-      var items: [UIBarButtonItem] = [.flexibleSpace(), item]
       if let button = buttons[.format] {
-        button.widthAnchor.constraint(equalToConstant: Tokens.rowIos).isActive = true
-        button.heightAnchor.constraint(equalToConstant: Tokens.rowIos).isActive = true
-        let format = UIBarButtonItem(customView: button)
-        format.hidesSharedBackground = true
-        format.isPaddingRemoved = true
-        items.append(format)
+        row.formatKey = button
+        row.addSubview(button)
       }
-      toolbar.items = items + [.flexibleSpace()]
+      toolbar.items = [.flexibleSpace(), item, .flexibleSpace()]
     }
 
     static func icon(_ key: TextKey) -> String {
@@ -864,8 +859,32 @@ struct SourceEditor: UIViewRepresentable {
   }
 }
 
+private final class ToolbarKey: UIButton {
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    bounds.contains(point)
+  }
+}
+
 private final class KeyRow: UIStackView {
+  weak var formatKey: UIButton?
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard !arrangedSubviews.isEmpty else { return }
+    let width = max(0, bounds.width - (formatKey == nil ? 0 : Tokens.rowIos))
+    let step = width / CGFloat(arrangedSubviews.count)
+    // Share each whole-point edge, including in accessibility frames.
+    var left: CGFloat = 0
+    for (index, key) in arrangedSubviews.enumerated() {
+      let right = (CGFloat(index + 1) * step).rounded()
+      key.frame = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+      left = right
+    }
+    formatKey?.frame = CGRect(x: left, y: 0, width: max(0, bounds.width - left), height: bounds.height)
+  }
+
   override var intrinsicContentSize: CGSize {
-    CGSize(width: CGFloat(arrangedSubviews.count) * Tokens.rowIos, height: Tokens.rowIos)
+    let count = arrangedSubviews.count + (formatKey == nil ? 0 : 1)
+    return CGSize(width: CGFloat(count) * Tokens.rowIos, height: Tokens.rowIos)
   }
 }
