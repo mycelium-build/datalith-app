@@ -9,7 +9,7 @@ Repository secrets:
 
 The GitHub App requires **Contents: read and write** and **Pull requests: read and write** repository permissions. It also requires **Actions: write** permission on the website repository (`mycelium-build/datalith`) so release CI can trigger its deployment workflow.
 
-After CI succeeds for a push to `main`, **Prepare release** runs Release Please to create or update a release PR when there are releasable changes. The PR updates `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, the release manifest, and the application version in `THIRD-PARTY-NOTICES.md`.
+After CI succeeds for a push to `main`, **Prepare release** runs Release Please to create or update a release PR when there are releasable changes. The PR updates `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, the release manifest, and the application version in `THIRD-PARTY-NOTICES.md`. `always-update` refreshes it after every such push, even when the changelog does not change (`chore:` or `refactor:` commits): otherwise the PR falls behind `main` and **Create release candidate** refuses it.
 
 Versioning follows conventional commits: `fix:` bumps the patch, `feat:` bumps the minor, and `!` or a `BREAKING CHANGE:` footer bumps the major. `bump-minor-pre-major` is explicitly disabled, so breaking changes also bump the major while the current version is `0.x`. The breaking changes accumulated since v0.1.0 therefore make the next stable release v1.0.0, with normal automatic versioning continuing afterward.
 
