@@ -137,6 +137,29 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun syntaxStylesSkipLineEndingsAndKeepVisibleMarkers() {
+        start(context.filesDir.path)
+        val source = "alpha\n\nbeta\r\n\r\n**bold**\n"
+        val model = documentationCatalog().use { it.reader("Note.md", source) }
+        val fonts = Fonts(context)
+        val field = androidx.compose.foundation.text.input.TextFieldState(source)
+        var rendered: androidx.compose.ui.text.AnnotatedString? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                androidx.compose.foundation.text.BasicTextField(field,
+                    outputTransformation = styledSource(source, model, false),
+                    onTextLayout = { rendered = it()?.layoutInput?.text })
+            }
+        }
+        await { rendered != null }
+        val text = requireNotNull(rendered)
+        assertEquals(source, text.text)
+        val spans = text.spanStyles.map { source.substring(it.start, it.end) }
+        assertTrue(spans.toString(), spans.none { it.trim('\r', '\n').isEmpty() })
+        assertTrue(spans.toString(), "bold" in spans)
+        assertEquals(2, spans.count { it.trimEnd('\r', '\n') == "**" })
+    }
+
     @Test fun headingPreservesAnIsolatedNumber() {
         val source = "1984. Un livre"
         val edit = requireNotNull(applyNoteAction(source, 6u, 6u, NoteAction.CYCLE_HEADING))

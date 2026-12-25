@@ -121,7 +121,10 @@ internal fun styledSource(source: String, model: ReaderModel?, yaml: Boolean): O
                     }, from, to)
                     last = to
                 }
-                if (last < end) addStyle(muted, last, end)
+                // Paragraph ranges include their line ending. A color on just that break paints nothing.
+                if (last < end && (last until end).any { source[it] != '\n' && source[it] != '\r' }) {
+                    addStyle(muted, last, end)
+                }
             }
         }
     }
