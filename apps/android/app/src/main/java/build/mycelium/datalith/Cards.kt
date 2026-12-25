@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 
@@ -81,7 +82,7 @@ private class Drag {
 }
 
 @Composable
-internal fun Board(vault: Vault, page: BaseRows, place: BasePosition) {
+internal fun Board(vault: Vault, page: BaseRows, place: BasePosition, clearance: Dp) {
     val layout = remember(page) { page.request.cardLayout() } ?: return
     val images = remember(page) { Images() }
     val count = page.groups.size
@@ -95,7 +96,7 @@ internal fun Board(vault: Vault, page: BaseRows, place: BasePosition) {
         if (landing >= 0) scroll.scrollToItem(landing)
         place.landing = null
     }
-    BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = clearance)
         .onGloballyPositioned { drag.board = it }.pointerInput(page) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)

@@ -115,9 +115,10 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
         state.firstVisibleItemIndex > 0 || info.totalItemsCount > info.visibleItemsInfo.size ||
             (info.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0) > info.viewportEndOffset
     } }
-    val inset = with(androidx.compose.ui.platform.LocalDensity.current) {
-        if (isList || !overflow) Tokens.space12 * 2 else maxOf(Tokens.space12 * 2, height.toDp() * .45f)
-    }
+    var toolbarHeight by remember { mutableIntStateOf(0) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val clearance = maxOf(Tokens.rowAndroid * 2, with(density) { toolbarHeight.toDp() } + Tokens.space2)
+    val inset = if (isList || !overflow) clearance else maxOf(clearance, with(density) { height.toDp() } * .45f)
     // Material computes the exit distance from the toolbar's parent. Include the
     // bottom system inset in that parent and pad the toolbar itself instead.
     val safe = WindowInsets.safeDrawing
@@ -137,7 +138,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         } else if (file.icon == "base" && editor == null) {
-            BasePage(vault, file)
+            BasePage(vault, file, clearance = clearance)
         } else if (file.icon == "image") {
             val scrollImage = page.image
             Column(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2).verticalScroll(scrollImage)) {
@@ -172,6 +173,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
             }
         }
         val bottom = Modifier.align(Alignment.BottomCenter)
+            .onSizeChanged { toolbarHeight = it.height }
             .then(if (readingPage) Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Bottom)) else Modifier)
         if (find.open) {
             find.Bar(bottom)

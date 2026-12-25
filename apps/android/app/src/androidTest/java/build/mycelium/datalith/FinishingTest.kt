@@ -75,6 +75,45 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun lastItemClearsTheToolbarAtDoubleTextSize() = run(buildMap {
+        put("Note.md", (1..45).joinToString("\n\n") { "Paragraph $it" })
+        put("Tasks.todotxt", (1..45).joinToString("\n") { "Task $it" })
+        for (i in 1..16) put("Item$i.md", "---\ncolumn: Blue\n---\nBody")
+        val filter = "filters: 'file.inFolder(\"$root\") && column != null'\n"
+        put("Grid.base", filter + "views: [{type: table, name: Grid, order: [file.name]}]")
+        put("Board.base", filter + "views: [{type: kanban, name: Board, order: [file.name], groupBy: {property: column}}]")
+    }) {
+        val fonts = Fonts(context)
+        main { androidx.core.view.WindowCompat.setDecorFitsSystemWindows(context.window, false) }
+        val density = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density, 2f)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts, androidx.compose.ui.platform.LocalDensity provides density) {
+                MaterialExpressiveTheme { Document(vault) }
+            }
+        }
+        for (name in listOf("Note.md", "Tasks.todotxt", "Grid.base", "Board.base")) {
+            select(name)
+            fun state() = when (name) {
+                "Grid.base" -> vault.page.base("Grid").list
+                "Board.base" -> vault.page.base("Board").columns.values.firstOrNull()
+                else -> vault.page.list
+            }
+            await { (state()?.layoutInfo?.totalItemsCount ?: 0) >= 16 }
+            val list = requireNotNull(state())
+            val last = list.layoutInfo.totalItemsCount - 1
+            main { kotlinx.coroutines.runBlocking { list.scrollToItem(last) } }
+            compose.waitForIdle()
+            val scroller = compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes()
+                .single { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) }
+            val bar = compose.onNodeWithContentDescription(text(TextKey.SEARCH)).assertIsDisplayed().fetchSemanticsNode()
+            val item = list.layoutInfo.visibleItemsInfo.last()
+            assertEquals(last, item.index)
+            assertFalse(list.canScrollForward)
+            val end = scroller.boundsInRoot.top + list.layoutInfo.beforeContentPadding + item.offset + item.size
+            assertTrue("$name ends at $end, toolbar control at ${bar.boundsInRoot.top}", end + with(density) { Tokens.space4.toPx() } <= bar.boundsInRoot.top)
+        }
+    }
+
     @Test fun removingCodeFencesKeepsLanguageAndCaret() {
         val edit = requireNotNull(applyNoteAction("```rust\nlet x\n```", 8u, 8u, NoteAction.CODE_BLOCK))
         assertEquals("rust\nlet x", edit.source)

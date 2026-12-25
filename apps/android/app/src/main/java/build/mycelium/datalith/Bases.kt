@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +75,7 @@ internal fun BaseIssue.description(): String {
 }
 
 @Composable
-internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) {
+internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, clearance: Dp = Tokens.rowAndroid * 2) {
     val catalog = vault.catalog
     var name by vault.page::baseView
     var menu by remember { mutableStateOf(false) }
@@ -171,9 +172,9 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
                 val place = vault.page.base(view.name)
                 when (val kind = view.kind) {
                     BaseKind.CARDS -> CardGrid(vault, page, place)
-                    BaseKind.KANBAN -> Board(vault, page, place)
+                    BaseKind.KANBAN -> Board(vault, page, place, clearance)
                     BaseKind.GRAPH -> BaseGraph(vault, page)
-                    else -> BaseRecords(vault, page, kind == BaseKind.TABLE, place.list, place.horizontal)
+                    else -> BaseRecords(vault, page, kind == BaseKind.TABLE, place.list, place.horizontal, clearance)
                 }
             }
         }
@@ -181,7 +182,7 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
 }
 
 @Composable
-private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: LazyListState, horizontal: ScrollState) {
+private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: LazyListState, horizontal: ScrollState, clearance: Dp) {
     val info = page.info
     val columns = info.columns
     val nameIndex = columns.indexOfFirst { it.source == "file.name" }
@@ -229,7 +230,7 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
         val pinned = if (table) Modifier.offset { IntOffset(horizontal.value, 0) }.width(screen)
             else Modifier.fillMaxWidth()
         Box(content.fillMaxHeight()) {
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = Tokens.rowAndroid * 2)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = clearance)) {
                 if (table) stickyHeader {
                     TableLine(vault, horizontal, nameIndex, widths, line, Modifier.background(color)) { i ->
                         if (i >= 0) Text(columns[i].label, Modifier.padding(Tokens.space2),
