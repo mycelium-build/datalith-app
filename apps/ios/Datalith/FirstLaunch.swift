@@ -77,7 +77,7 @@ struct FirstLaunch: View {
       }
       .alert(
         text(key: .lostAccess),
-        isPresented: Binding(get: { vault.lostAccess }, set: { vault.lostAccess = $0 })
+        isPresented: Binding(get: { vault.presentLostAccess }, set: { if !$0, vault.linkRequest == nil { vault.lostAccess = false } })
       ) {
         Button(text(key: .pickAgain)) {
           vault.beginPicking(continuing: vault.lostVault)

@@ -192,6 +192,7 @@ extension Entry {
     downloading = nil
   }
   var lostAccess = false
+  var presentLostAccess: Bool { lostAccess && linkRequest == nil }
   var taskEditing: Bool { taskDraft?.line != nil }
   private var sessionKey: String { activeID ?? "documentation" }
   private var fileKey: String { "lastFile:" + sessionKey }

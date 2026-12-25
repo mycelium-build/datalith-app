@@ -1133,3 +1133,16 @@ extension ReviewTests {
     XCTAssertEqual(try Data(contentsOf: file), Data("Outside".utf8))
   }
 }
+
+extension ReviewTests {
+  @MainActor func testLostAccessWaitsForLinkConfirmation() {
+    let vault = Vault()
+    vault.linkRequest = .init(identity: identity, name: "Walks", path: "Other.md")
+    vault.lostAccess = true
+    XCTAssertFalse(vault.presentLostAccess)
+    vault.linkRequest = nil
+    XCTAssertTrue(vault.presentLostAccess)
+    vault.lostAccess = false
+    XCTAssertFalse(vault.presentLostAccess)
+  }
+}
