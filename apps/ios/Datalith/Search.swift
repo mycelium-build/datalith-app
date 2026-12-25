@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Palette {
-  var searchHighlight: Color { Color(rgba: warning).opacity(0.3) }
+  var searchHighlight: Color { Color(rgba: highlight) }
 }
 
 struct Passage {

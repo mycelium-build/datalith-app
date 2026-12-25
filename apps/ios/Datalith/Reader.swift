@@ -924,7 +924,7 @@ private struct FindText<Content: View>: View {
           !range.isEmpty, let part = Range(range, in: result) {
       let offset = range.lowerBound.utf16Offset(in: display)
       let active = selected?.text == id && selected?.offset == offset
-      result[part].backgroundColor = Color(rgba: active ? colors.accent : colors.selection)
+      result[part].backgroundColor = Color(rgba: active ? colors.accent : colors.highlight)
       result[part].foregroundColor = Color(rgba: active ? colors.textOnAccent : colors.text)
       offsets.append(offset)
       start = range.upperBound

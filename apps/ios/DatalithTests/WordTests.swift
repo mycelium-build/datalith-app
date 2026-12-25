@@ -31,3 +31,12 @@ final class WordTests: XCTestCase {
     XCTAssertNil(vault.passage)
   }
 }
+
+extension WordTests {
+  func testSearchUsesThemeHighlightIncludingAlpha() {
+    for dark in [false, true] {
+      let colors = palette(dark: dark)
+      XCTAssertEqual(colors.searchHighlight, Color(rgba: colors.highlight))
+    }
+  }
+}
