@@ -152,5 +152,19 @@ for step in share-confirmed share-attached created copy-staged copy-installed cr
     fi
 done
 
+# Later after both publications, then resume in a fresh process.
+folder=$(uuidgen)
+test="am instrument -w -e postponeTree '$tree' -e folder '$folder' -e class build.mycelium.datalith.PostponedShareTest"
+killed=$(device "$test -e killAt later $runner")
+output=$(device "$test $runner")
+cases=$((cases + 1))
+if [[ $killed == *"Process crashed"* && $output == *"OK (1 test)"* ]]; then
+    echo "ok   incoming share killed after Later"
+else
+    failures=$((failures + 1))
+    echo "FAIL incoming share killed after Later"
+    echo "$killed" "$output"
+fi
+
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]

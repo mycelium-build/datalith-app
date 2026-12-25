@@ -1112,3 +1112,63 @@ class ShareInterruptionTest(private val tree: Uri) {
         }
     }
 }
+
+@RunWith(Parameterized::class)
+class PostponedShareTest(private val tree: Uri) {
+    companion object {
+        @JvmStatic @Parameterized.Parameters
+        fun grants() = listOfNotNull(InstrumentationRegistry.getArguments().getString("postponeTree")?.toUri())
+    }
+
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun postponeAndResumeAfterDeath() {
+        val args = InstrumentationRegistry.getArguments()
+        val context = compose.activity
+        val name = requireNotNull(args.getString("folder"))
+        start(context.filesDir.path)
+        val journal = ShareJournal(context)
+        val folder = Folder(context, tree)
+        val caption = "The bridge at dawn"
+        if (args.getString("killAt") != null) {
+            assertFalse(journal.pending)
+            folder.create(name, true, byteArrayOf())
+            val source = SharedContent.receive(context, null) { "photo".byteInputStream() }
+            val share = Share(SharedContent("Trail.png", "Morning", source, false, caption), tree, name, "Morning")
+            var installed = 0
+            assertThrows(VaultException.Unavailable::class.java) {
+                journal.save(share) { if (it == "copy-installed" && ++installed == 2) throw IOException() }
+            }
+            assertEquals(2, installed)
+            assertFalse(source.exists())
+        }
+        assertEquals(name, journal.read().folder)
+        val fonts = Fonts(context)
+        var closed by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                MaterialExpressiveTheme { if (!closed) ShareSheet(null) { closed = true } }
+            }
+        }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText(caption).fetchSemanticsNodes().isNotEmpty() }
+        if (args.getString("killAt") != null) {
+            compose.onNodeWithText(text(TextKey.LATER)).performClick()
+            compose.waitUntil(10_000) { closed }
+            assertTrue(journal.pending)
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
+        val save = hasText(text(TextKey.SAVE)) and isEnabled() and hasClickAction()
+        compose.waitUntil(20_000) { compose.onAllNodes(save).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(save).performClick()
+        compose.waitUntil(20_000) { closed }
+        assertFalse(journal.pending)
+        val paths = folder.list().map { it.path }.filter { it.startsWith("$name/") }
+        assertEquals(setOf("$name/Morning.md", "$name/Trail.png"), paths.toSet())
+        assertArrayEquals("photo".toByteArray(), folder.read("$name/Trail.png"))
+        val note = String(folder.read("$name/Morning.md"))
+        assertEquals(1, note.split(caption).size - 1)
+        assertTrue(note.contains(sharedAttachmentMarkdown("Trail.png")))
+        for (path in paths) folder.delete(path, folder.read(path))
+        folder.delete(name, null)
+    }
+}
