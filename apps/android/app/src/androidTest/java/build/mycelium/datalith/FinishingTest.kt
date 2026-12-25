@@ -75,6 +75,13 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun removingCodeFencesKeepsLanguageAndCaret() {
+        val edit = requireNotNull(applyNoteAction("```rust\nlet x\n```", 8u, 8u, NoteAction.CODE_BLOCK))
+        assertEquals("rust\nlet x", edit.source)
+        assertEquals(5u, edit.start)
+        assertEquals(edit.start, edit.end)
+    }
+
     @Test fun headingPreservesAnIsolatedNumber() {
         val source = "1984. Un livre"
         val edit = requireNotNull(applyNoteAction(source, 6u, 6u, NoteAction.CYCLE_HEADING))
