@@ -152,3 +152,24 @@ final class FinishingTests: XCTestCase {
   }
 }
 #endif
+
+#if targetEnvironment(simulator)
+extension FinishingTests {
+  func testDocumentationKeepsCreateDisabled() {
+    app.launchArguments = ["-recents", "<5b5d>", "-lastVault", "documentation",
+                           "-lastFile:documentation", "Welcome.md", "-showFiles", "YES"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.buttons["fileTitle"].firstMatch.waitForExistence(timeout: 10))
+    let window = app.windows.firstMatch
+    if window.frame.width < 600 {
+      let edge = window.coordinate(withNormalizedOffset: .init(dx: 0.01, dy: 0.5))
+      edge.press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: .init(dx: 0.85, dy: 0.5)))
+    }
+    let create = app.buttons["Create"].firstMatch
+    XCTAssertTrue(create.waitForExistence(timeout: 10))
+    XCTAssertFalse(create.isEnabled)
+    XCTAssertTrue(create.frame.intersects(app.windows.firstMatch.frame))
+  }
+}
+#endif

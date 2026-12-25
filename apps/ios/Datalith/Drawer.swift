@@ -226,7 +226,7 @@ struct Drawer: View {
         }
         HStack(spacing: 0) {
           if stack { Spacer() }
-          if !vault.readOnly && !vault.editing {
+          if !vault.editing {
             Menu {
               ForEach([TextKey.newFolder, .newTasks, .newBase], id: \.self) { key in
                 Button {
@@ -272,6 +272,8 @@ struct Drawer: View {
               create(.newNote, at: "")
             }
             .menuOrder(.fixed).accessibilityLabel(text(key: .create))
+            .disabled(vault.readOnly)
+            .opacity(vault.readOnly ? Tokens.opacityDisabled : 1)
           }
           Button {
             vault.drawer = false
