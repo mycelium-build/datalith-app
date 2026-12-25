@@ -43,7 +43,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
     val images = remember(file?.path) { Images() }
     val rows = remember(model) { model?.rows().orEmpty() }
     val reading = key(source) { produceState<Reading?>(null, editor, vault.passage, vault.catalog) {
-        if (file?.icon == "note" && editor == null && (vault.catalog == null || vault.passage != null)) {
+        if (file?.icon == "note" && editor == null && !vault.previewing && (vault.catalog == null || vault.passage != null)) {
             value = withContext(Dispatchers.Default) { readNote(source) }
         }
     }.value }

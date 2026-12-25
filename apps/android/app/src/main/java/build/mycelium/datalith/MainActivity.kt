@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) receive(intent)
         val requests = links.receiveAsFlow()
-        setContent { DatalithApp(lifecycle, requests) }
+        val launchLink = intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "datalith"
+        setContent { DatalithApp(lifecycle, requests, launchLink) }
     }
 }

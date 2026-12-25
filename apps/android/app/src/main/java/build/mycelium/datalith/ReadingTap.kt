@@ -40,7 +40,7 @@ internal class ReadingTap(
     var clearing = false
 
     fun edit(offset: Int, line: Float, baseline: Boolean = false) {
-        if (list.isScrollInProgress || vault.busy || !vault.canEdit || vault.composing || vault.showFiles ||
+        if (list.isScrollInProgress || vault.busy && !vault.previewing || !vault.canEdit || vault.composing || vault.showFiles ||
             vault.source != source || offset !in 0..source.length) return
         val safe = if (offset in 1 until source.length && source[offset].isLowSurrogate()) offset - 1 else offset
         passage.entry = Anchor(safe, (line - top).roundToInt(), baseline)

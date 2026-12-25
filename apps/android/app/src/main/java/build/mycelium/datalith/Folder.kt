@@ -3,6 +3,8 @@ package build.mycelium.datalith
 import android.content.Context
 import android.content.ContentProviderClient
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -17,7 +19,16 @@ import org.json.JSONObject
 class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -> Unit = {}) : DocumentProvider {
     private val lock = treeLock(tree)
 
+    @Volatile internal var confirming = false
+    @Volatile private var deferredRecovery = false
+
     private inline fun <T> mutating(action: () -> T) = synchronized(lock) {
+        if (confirming) {
+            // A catalog can try to repair an interrupted relocation before its scan.
+            // Restart through ordinary recovery instead of publishing a preview over it.
+            deferredRecovery = true
+            throw VaultException.Unavailable()
+        }
         lock.mutations++
         recover()
         action()
@@ -40,6 +51,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     init { synchronized(lock) { tryRecover() } }
 
     override fun list(): List<DocumentInfo> {
+        checkpoint("listing")
         // An overlapping save invalidates the snapshot. Even on retries never
         // hold the writer lock for a tree walk, which can take seconds on SAF.
         while (true) {
@@ -142,6 +154,47 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     internal val local = tree.authority == "com.android.externalstorage.documents"
 
     internal fun preservesName(path: String) = !local || !hasRefusedNameCharacter(path.substringAfterLast('/'))
+
+    // ExternalStorageProvider can reuse a document ID after a replacement. Match the
+    // opened file as well as its exact contents, including on the post-listing read.
+    private fun stamp(fd: ParcelFileDescriptor): String {
+        val stat = Os.fstat(fd.fileDescriptor)
+        check(OsConstants.S_ISREG(stat.st_mode) && stat.st_ino != 0L)
+        return "${stat.st_dev}:${stat.st_ino}:${stat.st_ctim.tv_sec}:${stat.st_ctim.tv_nsec}"
+    }
+
+    internal fun identity(path: String, source: String): String? {
+        if (!local || !writable || !preservesName(path)) return null
+        return runCatching {
+            val file = uri(path)
+            val stamp = requireNotNull(resolver.openFileDescriptor(file, "r")).use { stamp(it) }
+            JSONObject().put("path", path).put("id", DocumentsContract.getDocumentId(file))
+                .put("stamp", stamp).put("hash", digest(source.toByteArray())).toString()
+        }.getOrNull()
+    }
+
+    internal fun reopen(path: String, saved: String, listed: Boolean): String? = runCatching {
+        check(local && writable && preservesName(path) && !deferredRecovery && journal.pending() == null)
+        checkpoint("direct-read")
+        val record = JSONObject(saved)
+        check(record.getString("path") == path)
+        val file = document(record.getString("id"))
+        if (listed) {
+            check(uri(path) == file && nameOf(file) == path.substringAfterLast('/'))
+        } else {
+            val ids = requireNotNull(DocumentsContract.findDocumentPath(resolver, file)).path
+            check(ids.first() == rootId && ids.last() == record.getString("id"))
+            check(ids.drop(1).map { nameOf(document(it)) } == path.split('/'))
+        }
+        val fd = requireNotNull(resolver.openFileDescriptor(file, "r"))
+        ParcelFileDescriptor.AutoCloseInputStream(fd).use {
+            val expected = record.getString("stamp")
+            check(stamp(fd) == expected)
+            val data = it.readBytes()
+            check(stamp(fd) == expected && digest(data) == record.getString("hash"))
+            data.decodeToString(throwOnInvalidSequence = true)
+        }
+    }.getOrNull()
 
     private fun saveTarget(path: String): Uri {
         if (!preservesName(path)) throw VaultException.ReadOnly()
@@ -264,7 +317,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     }
 
     // Reading must stay possible when a repair is not. Mutations wait for it.
-    private fun tryRecover() { runCatching { recover() } }
+    private fun tryRecover() { if (!confirming) runCatching { recover() } }
 
     private fun recover() {
         val op = journal.pending()

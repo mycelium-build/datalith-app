@@ -37,8 +37,8 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
     val indentLimit = maxWidth / 4
     val rows = remember(vault.entries, vault.expanded.toList()) { visibleEntries(vault.entries, vault.expanded) }
     val path = vault.current?.path
-    LaunchedEffect(visible, path) {
-        if (!visible || path == vault.lastRevealed) return@LaunchedEffect
+    LaunchedEffect(visible, path, vault.previewing) {
+        if (!visible || vault.previewing || path == vault.lastRevealed) return@LaunchedEffect
         val index = rows.indexOfFirst { it.path == path }
         if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.key == path }) state.scrollToItem(index)
         vault.lastRevealed = path

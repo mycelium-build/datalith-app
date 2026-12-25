@@ -28,7 +28,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 
 @Composable
-fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow()) {
+fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
+    launchLink: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vault = remember { Vault(context, scope) }
@@ -38,7 +39,7 @@ fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String
     }
     DisposableEffect(vault) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) vault.resume()
+            if (event == Lifecycle.Event.ON_RESUME) vault.resume(launchLink)
             if (event == Lifecycle.Event.ON_PAUSE) vault.pause()
         }
         lifecycle.addObserver(observer)
