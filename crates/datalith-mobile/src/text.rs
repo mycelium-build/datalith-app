@@ -214,6 +214,7 @@ pub enum TextKey {
     ShareNeedsVault,
     CloseAndRemove,
     Later,
+    ShareUnavailable,
 }
 
 #[uniffi::export]
@@ -444,6 +445,7 @@ pub fn text(key: TextKey) -> String {
         TextKey::ShareNeedsVault => "Open a writable folder in Datalith first",
         TextKey::CloseAndRemove => "Close and remove",
         TextKey::Later => "Later",
+        TextKey::ShareUnavailable => "This share was already saved or discarded in another window.",
     })
 }
 
