@@ -76,6 +76,52 @@ class FinishingTest(private val tree: Uri) {
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun keyboardStaysInTheBodyAcrossThreeNameCollisions() {
+        var count = 0
+        val name = text(TextKey.NEW_NOTE)
+        fun path(n: Int) = "$root/$name" + (if (n == 1) "" else " $n") + ".md"
+        val blocked = List(3) { java.util.concurrent.CountDownLatch(1) }
+        val release = List(3) { java.util.concurrent.CountDownLatch(1) }
+        run(step = {
+            if (it == "before-create" && count < 3) {
+                val index = count++
+                folder.create(path(count), false, "outside $count".toByteArray())
+                blocked[index].countDown()
+                check(release[index].await(10, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }) {
+            val fonts = Fonts(context)
+            lateinit var connection: InputConnection
+            compose.setContent {
+                InterceptPlatformTextInput({ request, _ ->
+                    connection = request.createInputConnection(EditorInfo())
+                    awaitCancellation()
+                }) {
+                    CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Document(vault) } }
+                }
+            }
+            main { vault.create(TextKey.NEW_NOTE, name, root) }
+            await { !vault.busy && vault.naming }
+            compose.onNodeWithContentDescription(text(TextKey.TITLE)).assertIsFocused()
+            try {
+                main { connection.commitText("\n", 1) }
+                for ((i, part) in listOf("red", " apple", " tree").withIndex()) {
+                    assertTrue(blocked[i].await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    main { assertFalse(vault.naming); assertTrue(connection.commitText(part, 1)) }
+                    release[i].countDown()
+                }
+                await { !vault.creating }
+                compose.onNode(hasSetTextAction()).assertIsFocused().assertTextEquals("red apple tree")
+                main { vault.finishEditing() }
+                await { !vault.busy && !vault.editing }
+                folder.list()
+                for (i in 1..3) assertArrayEquals("outside $i".toByteArray(), folder.read(path(i)))
+                assertArrayEquals("red apple tree".toByteArray(), folder.read(path(4)))
+            } finally { release.forEach { it.countDown() } }
+        }
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun undoThroughCompositionAndBoldAfterLengthChangingCorrection() = run(mapOf("History.md" to "A paragraph")) {
         val fonts = Fonts(context)
         lateinit var input: InputConnection
