@@ -75,6 +75,41 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun repeatedFileContentsAreImportedOnlyOnce() = run {
+        for (extension in listOf("txt", "md", "markdown", "todotxt")) {
+            val source = "Read café\r\nCheck the map 🗺"
+            val path = "$root/Original.$extension"
+            folder.create(path, false, source.toByteArray())
+            val intent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, folder.uri(path))
+                .putExtra(Intent.EXTRA_TEXT, source)
+            val incoming = SharedContent.read(context, intent)
+            try {
+                assertNull(incoming.caption)
+                assertTrue(incoming.plain)
+                val title = "Copied-$extension"
+                val before = folder.list().size
+                ShareJournal(context).save(Share(incoming, tree, root, title))
+                val after = folder.list()
+                assertEquals(before + 1, after.size)
+                val copy = after.single { it.path.startsWith("$root/$title.") }
+                assertEquals(if (extension == "todotxt") "todotxt" else "md", copy.path.substringAfterLast('.'))
+                assertEquals(1, String(folder.read(copy.path)).split(source).size - 1)
+            } finally { incoming.release() }
+        }
+    }
+
+    @Test fun distinctDocumentCaptionExplainsTheRefusal() = run(mapOf("Text.md" to "body")) {
+        val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "body ")
+            .putExtra(Intent.EXTRA_STREAM, folder.uri("$root/Text.md"))
+        val fonts = Fonts(context)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { ShareSheet(send) {} } }
+        }
+        await { compose.onAllNodesWithText(text(TextKey.UNSUPPORTED)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(text(TextKey.SAVE)) and hasClickAction()).assertIsNotEnabled()
+        assertArrayEquals("body".toByteArray(), folder.read("$root/Text.md"))
+    }
+
     @Test fun failedStagingLeavesNoPrivateCopyOnCancel() = run {
         val id = UUID.randomUUID().toString()
         val dir = java.io.File(context.noBackupFilesDir, "incoming/$id")

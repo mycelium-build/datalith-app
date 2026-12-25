@@ -73,11 +73,23 @@ internal data class SharedContent(val preview: String, val suggestion: String, v
             val extension = name.substringAfterLast('.').lowercase()
             val document = extension in setOf("md", "markdown", "todotxt")
             val title = sharedNoteTitle(suggested, name.substringBeforeLast('.'))
-            val caption = body?.takeUnless { it.trim() in setOf(title, name, metadata?.first) }
-            require(!document || caption == null)
-            val plain = caption == null && (document || mime.startsWith("text/") || extension == "txt")
+            val textFile = document || mime.startsWith("text/") || extension == "txt"
             val copy = receive(context, metadata?.second) { resolver.openInputStream(stream) ?: throw IOException() }
-            return SharedContent(name, title, copy, plain, caption)
+            try {
+                val caption = body?.takeUnless {
+                    it.trim() in setOf(title, name, metadata?.first) || textFile && copy.matchesText(it)
+                }
+                require(!document || caption == null)
+                return SharedContent(name, title, copy, textFile && caption == null, caption)
+            } catch (failure: Throwable) {
+                copy.delete()
+                throw failure
+            }
+        }
+
+        private fun File.matchesText(body: String): Boolean {
+            val bytes = body.toByteArray()
+            return length() == bytes.size.toLong() && inputStream().use(::digest) == digest(bytes)
         }
 
         internal fun receive(context: Context, size: Long?, open: () -> InputStream): File {
