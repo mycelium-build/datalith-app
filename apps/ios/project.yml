@@ -1,0 +1,41 @@
+# XcodeGen spec: writes DatalithDuo.xcodeproj, which is not committed. scripts/mobile/duo.sh runs
+# it, after building the Rust core that the app links in place from the target directory.
+name: DatalithDuo
+options:
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    CORE_LIB_DIR: $(SRCROOT)/../../target/$(RUST_TRIPLE)/release
+    "RUST_TRIPLE[sdk=iphonesimulator*]": aarch64-apple-ios-sim
+    "RUST_TRIPLE[sdk=iphoneos*]": aarch64-apple-ios
+    SWIFT_VERSION: "5.0"
+    # The core is built for arm64 only.
+    ARCHS: arm64
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+targets:
+  DatalithDuo:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: build/core/DatalithMobile.swift
+        optional: true
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Datalith Duo
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.duo
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CORE_LIB_DIR)"]
+        SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
+        OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_mobile"]
+schemes:
+  DatalithDuo:
+    build:
+      targets:
+        DatalithDuo: all
