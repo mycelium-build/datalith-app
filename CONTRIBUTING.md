@@ -89,12 +89,14 @@ Renovate updates the dependencies of datalith-app, the website and the clipper. 
     uv tool install prek
     prek install
     ```
-    `prek install` reads `.pre-commit-config.yaml` and installs both hooks once for the clone:
+    `prek install` reads `.pre-commit-config.yaml` and installs the hooks once for the clone:
 
     | Hook | Runs when | Checks |
     |---|---|---|
     | pre-commit | Rust files are staged | `cargo fmt --all`; the formatting of the committed files is staged, so the commit goes through formatted |
     | pre-commit | dependency, license or `assets/` files are staged | `scripts/licenses/check.sh` without advisories (CI still checks them); stale notices are regenerated and staged, so the commit goes through with them. A real license or policy failure still stops the commit |
+    | pre-commit | iPhone app files are staged | `scripts/mobile/rules.py`, the code rules of [AGENTS.md](AGENTS.md) |
+    | commit-msg | the message starts with `fix` | the same script refuses a third fix in a row on an iPhone app file |
     | pre-push | the pushed commits touch Rust code or its build files | `cargo clippy --locked --all-targets` |
 
     The license hook installs the pinned `cargo-deny` and `cargo-about` into `target/tools` on its first run.
