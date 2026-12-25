@@ -69,12 +69,12 @@ final class ShareSession: MobileVault, @unchecked Sendable {
 final class SharedFile {
   enum Failure: Error { case tooLarge }
 
-  // This directory belongs only to the extension. A new process clears interrupted shares.
-  static let directory: URL = {
-    let url = URL.temporaryDirectory.appending(component: "DatalithShares", directoryHint: .isDirectory)
-    try? FileManager.default.removeItem(at: url)
-    return url
-  }()
+  // Extension processes can run concurrently in the same temporary container.
+  static let directory = stagingDirectory(in: .temporaryDirectory)
+
+  static func stagingDirectory(in parent: URL) -> URL {
+    parent.appending(component: "DatalithShares-" + UUID().uuidString, directoryHint: .isDirectory)
+  }
 
   let originalName: String
   let name: String

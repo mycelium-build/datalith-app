@@ -225,3 +225,15 @@ extension ShareNoteTests {
     }
   }
 }
+
+extension ShareNoteTests {
+  func testIndependentStagingDirectories() throws {
+    let first = SharedFile.stagingDirectory(in: directory)
+    try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
+    let pending = first.appending(component: UUID().uuidString)
+    try Data("pending".utf8).write(to: pending)
+    let second = SharedFile.stagingDirectory(in: directory)
+    XCTAssertNotEqual(first, second)
+    XCTAssertEqual(try Data(contentsOf: pending), Data("pending".utf8))
+  }
+}
