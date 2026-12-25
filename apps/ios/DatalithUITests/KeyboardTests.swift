@@ -303,3 +303,74 @@ extension KeyboardTests {
   }
 }
 #endif
+
+#if targetEnvironment(simulator)
+extension KeyboardTests {
+  private func undoAcrossPrediction(_ action: String? = nil) throws {
+    let file = try open("note.md", action: "Edit")
+    let view = app.textViews.firstMatch
+    let original = try String(contentsOf: file, encoding: .utf8)
+    let paragraph = try XCTUnwrap(original.split(separator: "\n").first)
+    view.coordinate(withNormalizedOffset: .zero).withOffset(.init(dx: 245, dy: 16)).tap()
+    view.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: paragraph.count))
+    try check(file, "\n\n")
+    view.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.8)).tap()
+    let (typed, proposed) = try showPrediction(view)
+    try check(file, typed)
+    if let action { app.buttons[action].firstMatch.tap() }
+    let formatted = action != nil && action != "Format"
+    if formatted {
+      let line = try XCTUnwrap(typed.split(separator: "\n").last)
+      let prefix = action == "Heading" ? "# " : action == "Bold" ? "" : "- [ ] "
+      let expected = String(typed.dropLast(line.count)) + prefix + line + (action == "Bold" ? "****" : "")
+      try check(file, expected)
+      app.buttons["Undo"].firstMatch.tap()
+      try check(file, typed)
+    }
+    let undo = app.buttons["Undo"].firstMatch
+    let redo = app.buttons["Redo"].firstMatch
+    // Each unsuccessful prompt adds its own typing run and newline.
+    var body = "\n\n"
+    var states = [original, body]
+    for (index, line) in typed.dropFirst(2).split(separator: "\n").enumerated() {
+      if index > 0 {
+        body += "\n"
+        states.append(body)
+      }
+      body += line
+      states.append(body)
+    }
+    XCTAssertEqual(body, typed)
+    let backward = Array(states.dropLast().reversed())
+    for (button, expected) in [(undo, backward), (redo, Array(states.dropFirst())), (undo, backward)] {
+      for state in expected {
+        XCTAssertTrue(button.isEnabled)
+        button.tap()
+        XCTAssertNotEqual(view.value as? String, proposed)
+        try check(file, state)
+      }
+    }
+  }
+
+  func testUndoAfterInlinePrediction() throws { try undoAcrossPrediction() }
+  func testUndoBeforeBoldWithPrediction() throws { try undoAcrossPrediction("Bold") }
+  func testUndoBeforeHeadingWithPrediction() throws { try undoAcrossPrediction("Heading") }
+  func testUndoBeforeTaskWithPrediction() throws { try undoAcrossPrediction("Add a task") }
+  func testUndoBeforePanelWithPrediction() throws { try undoAcrossPrediction("Format") }
+}
+#endif
+
+#if targetEnvironment(simulator)
+extension KeyboardTests {
+  func testHistoryThroughThreeFingerUndo() throws {
+    let file = try open("note.md", action: "Edit")
+    let original = try String(contentsOf: file, encoding: .utf8)
+    app.buttons["Heading"].firstMatch.tap()
+    try check(file, "# " + original)
+    app.textViews.firstMatch.tap(withNumberOfTaps: 2, numberOfTouches: 3)
+    try check(file, original)
+    app.buttons["Redo"].firstMatch.tap()
+    try check(file, "# " + original)
+  }
+}
+#endif

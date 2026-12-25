@@ -113,3 +113,133 @@ extension FormatTests {
     }
   }
 }
+
+extension FormatTests {
+  func testHistoryMatchesSettledEdits() async throws {
+    try await exercise("Note", NSRange(location: 4, length: 0)) { coordinator, view in
+      var seed: UInt64 = 348_529
+      var past: [String] = []
+      var future: [String] = []
+      var current = "Note"
+      func record(_ value: String) {
+        past.append(current)
+        future.removeAll()
+        current = value
+      }
+      @MainActor func predict() {
+        view.setMarkedText("suffix", selectedRange: NSRange(location: 0, length: 0))
+        XCTAssertEqual(coordinator.document.value, current)
+      }
+      for step in 0..<120 {
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1
+        let choice = Int(seed >> 32) % 8
+        // Move the caret between independent typing runs.
+        view.selectedRange = NSRange(location: 0, length: 0)
+        view.selectedRange = NSRange(location: current.utf16.count, length: 0)
+        switch choice {
+        case 0:
+          view.insertText("é")
+          view.insertText("a")
+          record(current + "éa")
+        case 1 where !current.isEmpty:
+          view.deleteBackward()
+          record(String(current.dropLast()))
+        case 2:
+          let pasted = " tree 🍋"
+          view.insertText(pasted)
+          record(current + pasted)
+        case 3, 4:
+          if choice == 3 { predict() }
+          coordinator.perform(.addTask, in: view)
+          record(current.hasPrefix("- [ ] ") ? String(current.dropFirst(6)) : "- [ ] " + current)
+        case 5, 6:
+          if choice == 5 { predict() }
+          coordinator.perform(.undo, in: view)
+          if let previous = past.popLast() {
+            future.append(current)
+            current = previous
+          }
+        default:
+          view.undoManager?.redo()
+          if let next = future.popLast() {
+            past.append(current)
+            current = next
+          }
+        }
+        guard view.text == current && coordinator.document.value == current else {
+          return XCTFail("Step \(step), action \(choice), expected \(current.debugDescription), saw \(view.text.debugDescription), saved \(coordinator.document.value.debugDescription)")
+        }
+      }
+    }
+  }
+}
+
+extension FormatTests {
+  func testHistoryRestoresSelectionAndDropsReplacedRedo() async throws {
+    let selection = NSRange(location: 2, length: 5)
+    try await exercise("A 🍋abc end", selection) { coordinator, view in
+      coordinator.perform(.bold, in: view)
+      XCTAssertEqual(view.text, "A **🍋abc** end")
+      let formatted = view.selectedRange
+      view.undoManager?.undo()
+      XCTAssertEqual(view.text, "A 🍋abc end")
+      XCTAssertEqual(view.selectedRange, selection)
+      coordinator.perform(.redo, in: view)
+      XCTAssertEqual(view.selectedRange, formatted)
+      XCTAssertEqual(view.text, "A **🍋abc** end")
+      coordinator.perform(.undo, in: view)
+      view.insertText("é")
+      XCTAssertEqual(view.text, "A é end")
+      XCTAssertFalse(view.undoManager?.canRedo == true)
+      coordinator.perform(.undo, in: view)
+      XCTAssertEqual(view.text, "A 🍋abc end")
+      XCTAssertEqual(view.selectedRange, selection)
+    }
+  }
+}
+
+extension FormatTests {
+  func testHistoryGroupsTypingAndClearsOnlyUnacceptedCompletion() async throws {
+    try await exercise("A", NSRange(location: 1, length: 0)) { coordinator, view in
+      view.insertText("b")
+      view.insertText("c")
+      view.setMarkedText("def", selectedRange: NSRange(location: 0, length: 0))
+      XCTAssertEqual(view.undoManager?.undoCount, 1)
+      XCTAssertTrue(coordinator.settleInput(view))
+      XCTAssertEqual(view.text, "Abc")
+      XCTAssertEqual(view.undoManager?.undoCount, 1)
+      view.undoManager?.undo()
+      XCTAssertEqual(view.text, "A")
+      XCTAssertEqual(view.undoManager?.undoCount, 0)
+      view.setMarkedText("xyz", selectedRange: NSRange(location: 0, length: 0))
+      view.undoManager?.redo()
+      XCTAssertEqual(view.text, "Abc")
+      XCTAssertFalse(view.undoManager?.canRedo == true)
+      view.selectedRange = NSRange(location: 1, length: 1)
+      view.insertText("x")
+      view.undoManager?.undo()
+      XCTAssertEqual(view.text, "Abc")
+      XCTAssertEqual(view.selectedRange, NSRange(location: 1, length: 1))
+    }
+  }
+}
+
+extension FormatTests {
+  func testHistoryThroughResponderKeyCommands() async throws {
+    try await exercise("A", NSRange(location: 1, length: 0)) { coordinator, view in
+      XCTAssertTrue(view.becomeFirstResponder())
+      coordinator.perform(.heading, in: view)
+      XCTAssertEqual(view.text, "# A")
+      for (modifiers, expected): (UIKeyModifierFlags, String) in [
+        (.command, "A"), ([.command, .shift], "# A")
+      ] {
+        guard let command = view.keyCommands?.first(where: {
+          $0.input == "z" && $0.modifierFlags == modifiers
+        }), let action = command.action else { return XCTFail("Missing shortcut") }
+        XCTAssertTrue(UIApplication.shared.sendAction(action, to: nil, from: command, for: nil))
+        XCTAssertEqual(view.text, expected)
+        XCTAssertEqual(coordinator.document.value, expected)
+      }
+    }
+  }
+}

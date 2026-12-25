@@ -30,6 +30,21 @@ extension UITextInput {
 }
 
 private final class EditingView: UITextView, UIGestureRecognizerDelegate {
+  private lazy var history = EditorHistory(self)
+  override var undoManager: UndoManager? { returnKeyType == .next ? super.undoManager : history }
+
+  override var keyCommands: [UIKeyCommand]? {
+    guard isEditable, returnKeyType != .next else { return super.keyCommands }
+    let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoEdit))
+    let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoEdit))
+    undo.wantsPriorityOverSystemBehavior = true
+    redo.wantsPriorityOverSystemBehavior = true
+    return [undo, redo] + (super.keyCommands ?? [])
+  }
+
+  @objc private func undoEdit() { history.undo() }
+  @objc private func redoEdit() { history.redo() }
+
   private var keyboardHeight: CGFloat = 0
   private var panelWidth: CGFloat = 0
   private var measuringKeyboard = false
@@ -492,11 +507,15 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChange(_ view: UITextView) {
-      guard !settling, !view.showsPrediction(in: view.text, over: vault?.newTitle ?? document.value) else { return }
+      guard !applying, !settling, !view.showsPrediction(in: view.text, over: vault?.newTitle ?? document.value) else { return }
       if view.returnKeyType == .next {
         vault?.newTitle = view.text
         return
       }
+      (view.undoManager as? EditorHistory)?.record(
+        from: document.value, to: view.text, before: document.selection, after: view.selectedRange,
+        command: false)
+      document.selection = view.selectedRange
       document.edit(view.text)
       restyle(view)
       (view as? EditingView)?.revealCaret()
@@ -504,8 +523,13 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChangeSelection(_ view: UITextView) {
-      guard !applying, view.returnKeyType != .next else { return }
-      document.selection = view.selectedRange
+      guard !applying, !settling, view.returnKeyType != .next else { return }
+      // UIKit can move the selection before delivering the corresponding text change.
+      if view.markedTextRange == nil, view.textStorage.length == document.value.utf16.count,
+        view.text.utf8.elementsEqual(document.value.utf8) {
+        document.selection = view.selectedRange
+        (view.undoManager as? EditorHistory)?.moveSelection(to: view.selectedRange)
+      }
       restyle(view)
       update(view)
     }
@@ -530,6 +554,9 @@ struct SourceEditor: UIViewRepresentable {
         }
         return !text.contains(where: \.isNewline)
       }
+      if !applying, !settling {
+        (view.undoManager as? EditorHistory)?.pendingSelection = view.selectedRange
+      }
       guard note, !applying, text == "\n", range.length == 0,
         range == view.selectedRange, settleInput(view), range == view.selectedRange,
         let change = continueList(source: view.text, cursor: UInt32(range.location))
@@ -540,30 +567,16 @@ struct SourceEditor: UIViewRepresentable {
 
     func apply(_ change: EditorChange, in view: UITextView) {
       guard view.isEditable, view.markedTextRange == nil, document.editor === view else { return }
-      let before = view.text as NSString
+      let before = view.selectedRange
+      let source = view.text ?? ""
+      let history = view.undoManager as? EditorHistory
+      if !source.utf8.elementsEqual(document.value.utf8) { history?.reset() }
+      let old = EditorHistory.difference(source, change.source)
       let after = change.source as NSString
-      let oldText = view.text ?? ""
-      func matching<A: Sequence, B: Sequence>(_ a: A, _ b: B) -> Int
-      where A.Element == Character, B.Element == Character {
-        var count = 0
-        for (lhs, rhs) in zip(a, b) {
-          guard lhs.utf8.elementsEqual(rhs.utf8) else { break }
-          count += lhs.utf16.count
-        }
-        return count
-      }
-      let prefix = matching(oldText, change.source)
-      let suffix = matching(
-        before.substring(from: prefix).reversed(), after.substring(from: prefix).reversed())
-      let old = NSRange(location: prefix, length: before.length - prefix - suffix)
-      let replacement = after.substring(
-        with: NSRange(location: prefix, length: after.length - prefix - suffix))
+      let replacement = after.substring(with: NSRange(
+        location: old.location, length: old.length + after.length - view.textStorage.length))
       applying = true
       view.selectedRange = old
-      let undo = view.undoManager
-      let automatic = undo?.groupsByEvent == true
-      if automatic { undo?.groupsByEvent = false }
-      undo?.beginUndoGrouping()
       if replacement.isEmpty {
         if old.length > 0 { view.deleteBackward() }
       } else {
@@ -571,11 +584,25 @@ struct SourceEditor: UIViewRepresentable {
       }
       view.selectedRange = NSRange(
         location: Int(change.start), length: Int(change.end - change.start))
-      undo?.endUndoGrouping()
-      if automatic { undo?.groupsByEvent = true }
       applying = false
+      history?.record(from: source, to: view.text, before: before, after: view.selectedRange, command: true)
+      finishChange(view)
+    }
+
+    func replay(in view: UITextView, range: NSRange, text: String, selection: NSRange) {
+      applying = true
+      view.inputDelegate?.textWillChange(view)
+      view.textStorage.replaceCharacters(in: range, with: text)
+      view.selectedRange = selection
+      view.inputDelegate?.textDidChange(view)
+      applying = false
+      finishChange(view)
+    }
+
+    private func finishChange(_ view: UITextView) {
       document.selection = view.selectedRange
       if !document.value.utf8.elementsEqual(view.text.utf8) { document.edit(view.text) }
+      restyle(view)
       (view as? EditingView)?.revealCaret()
       update(view)
     }
@@ -752,11 +779,6 @@ struct SourceEditor: UIViewRepresentable {
       view.inputDelegate?.selectionDidChange(view)
       settling = false
       if !saved.utf8.elementsEqual(view.text.utf8) { textViewDidChange(view) }
-      // The next command must undo separately from the just-committed composition.
-      if prediction == nil, let undo = view.undoManager, undo.groupsByEvent, undo.groupingLevel == 1 {
-        undo.endUndoGrouping()
-        undo.beginUndoGrouping()
-      }
       return view.markedTextRange == nil
     }
 
