@@ -35,3 +35,8 @@ right sidebar
 modular tab (need rebuild)
 
 format in edit (need to rebuild editor from scratch)
+
+todotxt
+    due date: show, edit, sort, filter
+    creation date set automatically on new tasks
+    completed tasks at the bottom (opt-in setting, off by default)
