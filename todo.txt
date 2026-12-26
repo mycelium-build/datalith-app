@@ -40,3 +40,8 @@ todotxt
     due date: show, edit, sort, filter
     creation date set automatically on new tasks
     completed tasks at the bottom (opt-in setting, off by default)
+
+graph physics (shared by desktop and mobile)
+    replace the forces with Obsidian's: x/y pull, links, repulsion, collisions
+    keep the graph warm while a note is dragged, let it cool on release
+    convert the `physics` values already written in .base files
