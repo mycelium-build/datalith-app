@@ -21,7 +21,7 @@ fun Editor(folder: Folder, draft: Draft) {
     val scope = rememberCoroutineScope()
     val done: () -> Unit = {
         field.keyboard(false)
-        scope.launch { folder.editing.finish() }
+        scope.launch { folder.ui.editing.finish() }
     }
     var pad by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf(false) }
@@ -57,7 +57,7 @@ fun Editor(folder: Folder, draft: Draft) {
     draft.error?.let { message ->
         AlertDialog(onDismissRequest = { draft.error = null }, text = { Text(message) },
             confirmButton = {
-                TextButton(onClick = { scope.launch { folder.editing.finish(copy = true) } }) { Text("Save a copy") }
+                TextButton(onClick = { scope.launch { folder.ui.editing.finish(copy = true) } }) { Text("Save a copy") }
             },
             dismissButton = { TextButton({ draft.error = null }) { Text("Keep editing") } },
         )

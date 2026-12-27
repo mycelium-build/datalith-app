@@ -33,8 +33,8 @@ class FileCommands(
         busy = true
         scope.launch {
             try {
-                if (folder.editing.draft != null) folder.editing.finish()
-                if (folder.editing.draft == null) action()
+                if (folder.ui.editing.draft != null) folder.ui.editing.finish()
+                if (folder.ui.editing.draft == null) action()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -54,7 +54,7 @@ class FileCommands(
     }
 
     fun openNew(entry: Entry) = perform {
-        folder.tabs.show(folder.read(entry), Visit.NewTab)
+        folder.ui.tabs.show(folder.read(entry), Visit.NewTab)
         closePanel()
     }
 
@@ -62,18 +62,18 @@ class FileCommands(
         val path = withContext(Dispatchers.IO) { folder.vault.createItem(request.parent, request.kind, name) }
         folder.refresh()
         dialog = null
-        if (request.parent.isNotEmpty()) folder.expanded.add(request.parent)
+        if (request.parent.isNotEmpty()) folder.ui.expanded.add(request.parent)
         val file = folder.files[path] ?: return@perform
         val page = folder.read(file)
-        folder.tabs.show(page, Visit.Open)
+        folder.ui.tabs.show(page, Visit.Open)
         closePanel()
-        if (page.note != null) folder.editing.begin(page, 0)
+        if (page.note != null) folder.ui.editing.begin(page, 0)
     }
 
     fun updateList(page: Page, before: String, after: String, deletion: TaskDeletion? = null): Unit = perform {
         val path = page.entry.path
         withContext(Dispatchers.IO) { folder.vault.save(path, before, after) }
-        folder.tabs.all.mapNotNull { it.page }.filter { it.entry.path == path }.forEach { it.text = after }
+        folder.ui.tabs.all.mapNotNull { it.page }.filter { it.entry.path == path }.forEach { it.text = after }
         if (deletion != null) scope.launch {
             val result = messages.showSnackbar("Task deleted", "Undo", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) {
@@ -142,10 +142,10 @@ private suspend fun Folder.reconcile(old: String, next: String?) {
         if (path != old && !path.startsWith("$old/")) return path
         return next?.plus(path.removePrefix(old))
     }
-    val directories = expanded.mapNotNull(::moved)
-    expanded.clear()
-    expanded.addAll(directories)
-    tabs.all.forEach { tab ->
+    val directories = ui.expanded.mapNotNull(::moved)
+    ui.expanded.clear()
+    ui.expanded.addAll(directories)
+    ui.tabs.all.forEach { tab ->
         tab.updateHistory { entry -> moved(entry.path)?.let(files::get) }
         val path = tab.page?.entry?.path ?: return@forEach
         val entry = moved(path)?.let(files::get)

@@ -21,12 +21,13 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun EmbeddedImage(reader: Reader, run: Run) {
     val path = run.path
+    val ratios = reader.folder.ui.aspectRatios
     var image by remember(path) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(path) { mutableStateOf(false) }
     LaunchedEffect(path) {
         if (path == null) return@LaunchedEffect
         try {
-            image = reader.folder.image(path)
+            image = reader.folder.image(path).also { ratios[path] = it.width.toFloat() / it.height }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -37,7 +38,11 @@ fun EmbeddedImage(reader: Reader, run: Run) {
     when {
         failed || path == null -> Text("Image unavailable · " + run.value.ifEmpty { run.image.orEmpty() },
             color = colors.textMuted, style = Styles.uiSecondary)
-        bitmap == null -> LinearProgressIndicator()
+        bitmap == null -> {
+            val ratio = ratios[path]
+            if (ratio == null) LinearProgressIndicator()
+            else Box(Modifier.fillMaxWidth().aspectRatio(ratio), Alignment.Center) { LinearProgressIndicator() }
+        }
         else -> {
             Image(bitmap, run.value.ifEmpty { path },
                 Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height)

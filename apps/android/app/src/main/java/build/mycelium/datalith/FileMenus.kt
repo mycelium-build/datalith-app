@@ -84,7 +84,7 @@ private fun MenuAction(label: String, icon: String, click: () -> Unit) {
 
 @Composable
 fun MenuRow(label: String, icon: String, click: () -> Unit) {
-    DropdownMenuItem(text = { Text(label) }, onClick = click,
+    DropdownMenuItem(text = { Text(label, style = Styles.ui) }, onClick = click,
         leadingIcon = { PixelIcon(icon, tint = if (icon == "trash") colors.danger else colors.text) })
 }
 

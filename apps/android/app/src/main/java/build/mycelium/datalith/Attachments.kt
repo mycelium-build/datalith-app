@@ -34,7 +34,7 @@ fun RowScope.Attachments(field: SourceField, draft: Draft) {
         scope.launch {
             try {
                 val path = folder.storeImage(draft.page.entry.parent, bitmap, label)
-                if (folder.editing.draft === draft) {
+                if (folder.ui.editing.draft === draft) {
                     field.insert(sharedAttachmentMarkdown(path.substringAfterLast('/')))
                     field.keyboard(true)
                 }

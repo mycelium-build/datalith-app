@@ -9,14 +9,19 @@ import build.mycelium.datalith.core.*
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
 
+class LibraryState(folder: Folder) {
+    val expanded = mutableStateSetOf<String>()
+    val treeScroll = androidx.compose.foundation.lazy.LazyListState()
+    val tabs = NoteTabs()
+    val editing = Editing(folder)
+    val aspectRatios = mutableMapOf<String, Float>()
+}
+
 class Folder(val provider: SafProvider) : AutoCloseable {
     val writable = provider.writable
     val vault = MobileVault(provider, readOnly = !writable)
     val name = provider.name
-    val expanded = androidx.compose.runtime.mutableStateSetOf<String>()
-    val treeScroll = androidx.compose.foundation.lazy.LazyListState()
-    val tabs = NoteTabs()
-    val editing = Editing(this)
+    val ui = LibraryState(this)
     private fun listing() = vault.entries().filter { it.folder || it.readable || it.supportedImage() }
     var entries by mutableStateOf(try {
         listing()
@@ -38,7 +43,8 @@ class Folder(val provider: SafProvider) : AutoCloseable {
             "image" -> Page(entry, image = image(entry.path))
             "note" -> {
                 val source = vault.readText(entry.path)
-                Page(entry, note = readNoteInFolder(source, entry.path, files.keys.toList()), source = source)
+                Page(entry, note = readNoteInFolder(source, entry.path, files.keys.toList()), source = source,
+                    positions = catalog.reader(entry.path, source))
             }
             else -> Page(entry, text = vault.readText(entry.path))
         }
@@ -65,6 +71,6 @@ private fun Entry.supportedImage(): Boolean = icon == "image" && when (path.subs
 }
 
 class Page(val entry: Entry, val note: Reading? = null, text: String? = null, val image: ImageBitmap? = null,
-    val source: String = "") {
+    val source: String = "", val positions: ReaderModel? = null) {
     var text by mutableStateOf(text)
 }

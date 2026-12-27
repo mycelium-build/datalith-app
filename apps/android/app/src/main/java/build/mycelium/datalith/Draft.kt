@@ -66,10 +66,10 @@ class Editing(private val folder: Folder) {
             if (copy) {
                 val path = withContext(Dispatchers.IO) { folder.vault.saveCopy(entry.path, current.source) }
                 folder.refresh()
-                folder.tabs.show(folder.read(folder.files.getValue(path)), Visit.NewTab)
+                folder.ui.tabs.show(folder.read(folder.files.getValue(path)), Visit.NewTab)
             } else if (!current.flush(folder)) return
             val updated = folder.read(entry)
-            folder.tabs.all.filter { it.page?.entry == entry }.forEach { it.reload(updated) }
+            folder.ui.tabs.all.filter { it.page?.entry == entry }.forEach { it.reload(updated) }
             draft = null
         } catch (e: CancellationException) {
             throw e

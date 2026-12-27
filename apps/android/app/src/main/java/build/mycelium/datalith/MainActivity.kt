@@ -22,6 +22,11 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     private val folders by viewModels<FolderPicker>()
 
+    override fun onRestart() {
+        super.onRestart()
+        folders.refresh()
+    }
+
     override fun onStop() {
         folders.savePending()
         super.onStop()
@@ -80,9 +85,23 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun refresh() {
+        val current = folder ?: return
+        viewModelScope.launch {
+            try {
+                current.refresh()
+                current.catalog.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (folder === current) failure = "The folder is no longer available."
+            }
+        }
+    }
+
     fun savePending() {
         val current = folder ?: return
-        val draft = current.editing.draft ?: return
+        val draft = current.ui.editing.draft ?: return
         if (!draft.finishing && draft.error == null) viewModelScope.launch { draft.flush(current) }
     }
 

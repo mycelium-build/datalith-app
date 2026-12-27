@@ -92,7 +92,7 @@ private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Run, links: T
         link == null -> append(run.value)
         link.startsWith("https://") || link.startsWith("http://") || link.startsWith("mailto:") ->
             withLink(LinkAnnotation.Url(link, links)) { append(run.value) }
-        path != null -> withLink(LinkAnnotation.Clickable(path, links) { reader.follow(path) }) { append(run.value) }
+        path != null -> withLink(LinkAnnotation.Clickable(path, links) { reader.follow(path, link) }) { append(run.value) }
         run.value.isNotEmpty() -> withAnnotation("missing", link) {
             withStyle(SpanStyle(color = muted)) { append(run.value) }
         }
@@ -112,12 +112,22 @@ fun ReadingTable(reader: Reader, rows: List<List<List<Run>>>) {
             with(density) { px.toDp().coerceIn(72.dp, 240.dp) + Tokens.fib21 }
         }
     }
+    val right = remember(rows) {
+        val numeric = Regex("""[+-]?[0-9][0-9 .,/:–%+-]*""")
+        widths.indices.map { i ->
+            val values = rows.drop(1).map { r -> r.getOrNull(i).orEmpty().joinToString("") { it.value }.trim() }
+                .filter(String::isNotEmpty)
+            values.isNotEmpty() && values.all { numeric.matches(it) }
+        }
+    }
     Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max)) {
         rows.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider()
             Row(Modifier.padding(vertical = Tokens.fib8)) {
                 row.forEachIndexed { column, cell ->
-                    Runs(reader, cell, Styles.body, if (index == 0) colors.textMuted else colors.text,
+                    val style = if (right[column]) Styles.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                        else Styles.body
+                    Runs(reader, cell, style, if (index == 0) colors.textMuted else colors.text,
                         Modifier.width(widths[column]).padding(end = Tokens.fib13))
                 }
             }

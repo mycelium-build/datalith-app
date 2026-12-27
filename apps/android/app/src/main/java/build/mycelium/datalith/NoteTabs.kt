@@ -7,6 +7,7 @@ import build.mycelium.datalith.core.Entry
 enum class Visit { Open, NewTab, Back, Forward }
 
 class Tab {
+    var anchor by mutableStateOf<Pair<String, String>?>(null)
     private data class Place(val entry: Entry, val index: Int, val offset: Int)
     private val past = mutableStateListOf<Place>()
     private val future = mutableStateListOf<Place>()

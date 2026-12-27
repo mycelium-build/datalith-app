@@ -36,8 +36,8 @@ fun Library(folder: Folder, choose: () -> Unit) {
 private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
-    val tabs = folder.tabs
-    val draft = folder.editing.draft
+    val tabs = folder.ui.tabs
+    val draft = folder.ui.editing.draft
     if (draft != null) {
         Editor(folder, draft)
         return
@@ -82,7 +82,7 @@ private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> 
     LaunchedEffect(request) {
         val (entry, visit) = request ?: return@LaunchedEffect
         try {
-            folder.tabs.show(folder.read(entry), visit)
+            folder.ui.tabs.show(folder.read(entry), visit)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

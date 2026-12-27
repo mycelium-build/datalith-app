@@ -3,7 +3,6 @@ package build.mycelium.datalith
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -27,7 +26,7 @@ class Bars : NestedScrollConnection {
 fun BoxScope.NavigationBars(
     folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, openTabs: () -> Unit,
 ) {
-    val tabs = folder.tabs
+    val tabs = folder.ui.tabs
     val tab = tabs.current
     val scroll = tab.scroll
     val scrolled by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
@@ -47,7 +46,7 @@ fun BoxScope.NavigationBars(
             visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
             enter = slideInVertically(), exit = slideOutVertically(),
         ) {
-            IconButton(onClick = { folder.editing.begin(page, 0) },
+            IconButton(onClick = { folder.ui.editing.begin(page, 0) },
                 Modifier.statusBarsPadding().padding(top = Tokens.fib5, end = Tokens.fib8)) {
                 PixelIcon("pen", "Edit note")
             }
@@ -79,12 +78,11 @@ fun BoxScope.NavigationBars(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Island(content: @Composable RowScope.() -> Unit) {
-    Surface(shape = CircleShape, color = colors.surfaceControl, contentColor = colors.text, shadowElevation = 4.dp) {
-        Row(Modifier.heightIn(min = Tokens.barAndroid).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, content = content)
-    }
+    HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+        toolbarContainerColor = colors.surfaceControl, toolbarContentColor = colors.text), content = content)
 }
 
 @Composable

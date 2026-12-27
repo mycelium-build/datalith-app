@@ -19,20 +19,25 @@ class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, V
     private val offsets = java.util.IdentityHashMap<Run, Int>()
 
     init {
-        var cursor = 0
-        fun locate(runs: List<Run>) {
-            for (run in runs) {
-                val index = page.source.indexOf(run.value, cursor)
-                if (index >= 0) {
-                    offsets[run] = index
-                    cursor = index + run.value.length
-                }
+        val blocks = page.positions?.blocks.orEmpty().filter {
+            it.content !is BlockContent.Items && it.content !is BlockContent.Item && it.content !is BlockContent.Quote
+        }
+        page.note?.paragraphs.orEmpty().zip(blocks).forEach { (paragraph, block) ->
+            when (val body = block.content) {
+                is BlockContent.Heading -> locate(paragraph.runs, body.spans)
+                is BlockContent.Paragraph -> locate(paragraph.runs, body.spans)
+                is BlockContent.Table -> paragraph.table.flatten().zip(body.headers + body.rows.flatten())
+                    .forEach { (runs, spans) -> locate(runs, spans) }
+                else -> Unit
             }
         }
-        page.note?.properties?.forEach { locate(it.items) }
-        page.note?.paragraphs?.forEach { block ->
-            locate(block.runs)
-            block.table.forEach { row -> row.forEach { locate(it) } }
+    }
+
+    private fun locate(runs: List<Run>, spans: List<NoteSpan>) {
+        runs.zip(spans).forEach { (run, span) ->
+            val start = span.sourceStart.toInt()
+            val exact = page.source.indexOf(run.value, start)
+            offsets[run] = if (exact in start until span.sourceEnd.toInt()) exact else start
         }
     }
 
@@ -40,20 +45,38 @@ class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, V
         var local = offset
         for (run in runs) {
             if (local < run.value.length) {
-                if (run.link == null) folder.editing.begin(page, (offsets[run] ?: page.source.indexOf(run.value).coerceAtLeast(0)) + local)
+                if (run.link == null) folder.ui.editing.begin(page, (offsets[run] ?: page.source.indexOf(run.value).coerceAtLeast(0)) + local)
                 return
             }
             local -= run.value.length
         }
     }
 
-    fun follow(path: String) { folder.files[path]?.let { navigate(it, Visit.Open) } }
+    fun follow(path: String, link: String = "") {
+        val file = folder.files[path] ?: return
+        val tab = folder.ui.tabs.current
+        val heading = android.net.Uri.decode(link.substringAfter('#', ""))
+        if (heading.isNotBlank()) tab.anchor = path to heading
+        navigate(file, Visit.Open)
+    }
 }
 
 @Composable
 fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Entry, Visit) -> Unit) {
     val reader = remember(page) { Reader(folder, page, navigate) }
     val note = page.note
+    val tab = folder.ui.tabs.current
+    val toolbar = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.barAndroid.roundToPx() }
+    LaunchedEffect(page, tab.anchor) {
+        val (path, title) = tab.anchor ?: return@LaunchedEffect
+        if (path == page.entry.path) {
+            val target = page.headings().drop(1).firstOrNull {
+                it.title.equals(title, true) || it.title.replace(' ', '-').equals(title, true)
+            }
+            if (target != null) scroll.scrollToItem(target.index, -toolbar)
+            tab.anchor = null
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val hasHeadings = note?.paragraphs?.any { it.heading > 0u } == true
         val bottom = if (hasHeadings) maxHeight - Tokens.barAndroid else Tokens.barAndroid + Tokens.fib34
@@ -107,6 +130,7 @@ private fun ParagraphView(reader: Reader, p: Paragraph) {
     val margin = Tokens.marginAndroid
     val space = when {
         p.heading > 0u -> Tokens.fib21
+        p.task != null -> Tokens.fib13
         p.listDepth > 0u -> Tokens.fib8
         else -> Tokens.fib13
     }
