@@ -96,6 +96,15 @@ struct OpenNotes: View {
 }
 
 struct EmptyTab: View {
+  var body: some View {
+    DatalithLogo(empty: true)
+      .opacity(0.24)
+      .accessibilityLabel("Empty Tab")
+  }
+}
+
+struct DatalithLogo: View {
+  var empty = false
   private static let rows: [Substring] = {
     guard let url = Bundle.main.url(forResource: "datalith", withExtension: "txt"),
       let logo = try? String(contentsOf: url, encoding: .utf8)
@@ -106,18 +115,20 @@ struct EmptyTab: View {
   var body: some View {
     Canvas { context, size in
       let shades: [Character: Double] = ["M": 0.65, "1": 0.25, "2": 0.4, "I": 1, "0": 0.45]
+      let colors: [Character: Color] = [
+        "M": Colors.accent, "1": Color(red: 0.53, green: 0.72, blue: 0.9),
+        "2": Color(red: 0.75, green: 0.85, blue: 0.94), "I": .white, "0": Color(red: 0.9, green: 0.94, blue: 1)
+      ]
       let pixel = size.width / CGFloat(Self.rows.count)
       for (y, row) in Self.rows.enumerated() {
         for (x, cell) in row.enumerated() {
           guard let shade = shades[cell] else { continue }
           let rect = CGRect(x: CGFloat(x) * pixel, y: CGFloat(y) * pixel, width: pixel, height: pixel)
-          context.fill(Path(rect), with: .color(Colors.text.opacity(shade)))
+          context.fill(Path(rect), with: .color(empty ? Colors.text.opacity(shade) : colors[cell] ?? .clear))
         }
       }
     }
-    .frame(width: 224, height: 224)
-    .opacity(0.24)
-    .accessibilityLabel("Empty Tab")
+    .frame(width: empty ? 224 : 96, height: empty ? 224 : 96)
   }
 }
 

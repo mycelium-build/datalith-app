@@ -5,8 +5,17 @@ final class FolderProvider: DocumentProvider {
   private let root: URL
   let inICloud: Bool
   private let scoped: Bool
+  let embedded: MobileCatalog?
+
+  init(documentation: MobileCatalog) {
+    embedded = documentation
+    scoped = false
+    inICloud = false
+    root = OpenFolder.documentationRoot
+  }
 
   init(root: URL) throws {
+    embedded = nil
     scoped = root.startAccessingSecurityScopedResource()
     let home = URL(filePath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"
     guard scoped || root.resolvingSymlinksInPath().path.hasPrefix(home) else { throw VaultError.Unavailable }
@@ -17,11 +26,18 @@ final class FolderProvider: DocumentProvider {
   deinit { if scoped { root.stopAccessingSecurityScopedResource() } }
 
   func list() throws -> [DocumentInfo] {
-    try coordinatedRead(root) { try self.documents(in: $0, prefix: "") }
+    if embedded != nil {
+      return documentationPaths().map { DocumentInfo(path: $0, folder: false) }
+    }
+    return try coordinatedRead(root) { try self.documents(in: $0, prefix: "") }
   }
 
   func read(path: String) throws -> Data {
-    try coordinatedRead(location(path)) { try Data(contentsOf: $0) }
+    if let embedded {
+      if let text = documentationFile(name: path) { return Data(text.utf8) }
+      return try embedded.imageBytes(path: path)
+    }
+    return try coordinatedRead(location(path)) { try Data(contentsOf: $0) }
   }
 
   func write(path: String, expected: Data, data: Data) throws {
@@ -69,6 +85,7 @@ final class FolderProvider: DocumentProvider {
   }
 
   private func location(_ path: String) throws -> URL {
+    guard embedded == nil else { throw VaultError.ReadOnly }
     var url = root
     for part in path.split(separator: "/", omittingEmptySubsequences: false) {
       guard !part.isEmpty, !part.hasPrefix("."), !part.contains("\\") else { throw VaultError.Unavailable }
@@ -119,6 +136,36 @@ final class FolderProvider: DocumentProvider {
       if folder { found += try documents(in: child, prefix: path + "/") }
     }
     return found
+  }
+
+  func download(progress: @Sendable (Int, Int) async -> Void) async throws {
+    let manager = FileManager.default
+    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey,
+      .ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey]
+    guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: Array(keys),
+      options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { throw VaultError.Unavailable }
+    var total = 0
+    var pending: [URL] = []
+    while let file = entries.nextObject() as? URL {
+      try Task.checkCancellation()
+      let values = try file.resourceValues(forKeys: keys)
+      if values.isDirectory == true || values.isSymbolicLink == true { continue }
+      total += 1
+      if values.ubiquitousItemDownloadingStatus == .notDownloaded {
+        try manager.startDownloadingUbiquitousItem(at: file)
+        pending.append(file)
+      }
+    }
+    while !pending.isEmpty {
+      await progress(total - pending.count, total)
+      try await Task.sleep(for: .milliseconds(300))
+      pending = try pending.filter { file in
+        let values = try file.resourceValues(forKeys: keys)
+        if let failure = values.ubiquitousItemDownloadingError { throw failure }
+        return values.ubiquitousItemDownloadingStatus == .notDownloaded
+      }
+    }
+    await progress(total, total)
   }
 
   /// Waits for iCloud to bring the file down when it is not on the phone.

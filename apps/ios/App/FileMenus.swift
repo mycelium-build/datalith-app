@@ -10,6 +10,7 @@ enum FileCommand {
   case copyLink(Entry)
   case share(Entry)
   case delete(Entry)
+  case readOnly
 }
 
 struct FileCommands {
@@ -94,7 +95,7 @@ struct CreateMenu: View {
   @Environment(\.fileCommands) private var commands
 
   var body: some View {
-    if commands?.readOnly == false {
+    if let commands {
       Menu {
         CreationItems(parent: "", includeFolder: includeFolder)
       } label: {
@@ -105,6 +106,8 @@ struct CreateMenu: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Create")
+      .disabled(commands.readOnly)
+      .opacity(commands.readOnly ? 0.4 : 1)
     }
   }
 }

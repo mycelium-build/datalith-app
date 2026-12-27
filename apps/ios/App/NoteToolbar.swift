@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct NoteToolbar: ToolbarContent {
+  @Environment(\.fileCommands) private var commands
   let layout: PanelLayout
   @Binding var panel: Panel?
   let tabs: NoteTabs
@@ -53,7 +54,7 @@ struct NoteToolbar: ToolbarContent {
   @ToolbarContentBuilder private var editTools: some ToolbarContent {
     let column = layout.column
     if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
-    if tabs.current.document?.source != nil {
+    if hasNote {
       ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) { pen }
     }
   }
@@ -65,8 +66,15 @@ struct NoteToolbar: ToolbarContent {
     }.sharedBackgroundVisibility(.hidden)
   }
 
+  private var hasNote: Bool {
+    if case .note = tabs.current.document?.content { return true }
+    return false
+  }
+
   private var pen: some View {
-    Button(action: edit) { PixelIcon(.pen) }.accessibilityLabel("Edit Note")
+    Button {
+      if commands?.readOnly == true { commands?.perform(.readOnly) } else { edit() }
+    } label: { PixelIcon(.pen) }.accessibilityLabel("Edit Note")
   }
 
   @ViewBuilder private var history: some View {
@@ -98,7 +106,7 @@ struct NoteToolbar: ToolbarContent {
           .frame(width: layout.documentWidth(panel) - (files ? 384 : 444))
       }.sharedBackgroundVisibility(.hidden)
     }
-    if !editing && tabs.current.document?.source != nil {
+    if !editing && hasNote {
       ToolbarItem(placement: .topBarTrailing) { pen }
     }
     if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }

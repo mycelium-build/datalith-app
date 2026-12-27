@@ -48,6 +48,7 @@ struct NoteScreen: View {
   let onPlace: (ReadingPlace) -> Void
   let edit: (Int) -> Void
   let hideBars: (Bool) -> Void
+  @Environment(\.fileCommands) private var commands
   @State private var onTop = true
   @Environment(\.passage) private var passage
   @State private var finding = false
@@ -154,8 +155,9 @@ struct NoteScreen: View {
           .padding(.bottom, Tokens.fib8)
       }
       ForEach(reading.paragraphs.indices, id: \.self) { index in
-        ReadingBlock(paragraph: reading.paragraphs[index], edit: document.source.map { source in
-          { run, offset in edit(source.position(index, run: run, offset: offset)) }
+        ReadingBlock(paragraph: reading.paragraphs[index], edit: { run, offset in
+          if reading.editable { edit(reading.position(index, run: run, offset: offset)) }
+          else { commands?.perform(.readOnly) }
         })
           .environment(\.readingMarks, matches.marks(index))
           .id(index)

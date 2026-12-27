@@ -6,6 +6,8 @@ struct FolderContents: View {
   private var folder: OpenFolder { directory.current }
   let initialFile: String?
   @Environment(\.openWindow) private var openWindow
+  let incoming: URL?
+  let follow: (URL) -> Void
   let openFolder: () -> Void
   @State private var imageSizes = ImageSizes()
   @State private var searching = false
@@ -13,9 +15,11 @@ struct FolderContents: View {
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
 
-  init(folder: OpenFolder, initialFile: String?, openFolder: @escaping () -> Void) {
+  init(folder: OpenFolder, initialFile: String?, incoming: URL?, follow: @escaping (URL) -> Void, openFolder: @escaping () -> Void) {
     _directory = State(initialValue: FolderIndex(folder))
     self.initialFile = initialFile
+    self.incoming = incoming
+    self.follow = follow
     self.openFolder = openFolder
   }
 
@@ -29,6 +33,9 @@ struct FolderContents: View {
           } else {
             workspace(layout)
           }
+        }
+        .onChange(of: incoming) { _, url in
+          if let url { afterEditing(layout) { follow(url) } }
         }
         .modifier(FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
           editing: draft != nil, afterEditing: { afterEditing(layout, then: $0) },
@@ -52,7 +59,7 @@ struct FolderContents: View {
       FileTree(
         rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
         pick: { navigate(.open($0), layout) },
-        openFolder: { afterEditing(layout, then: openFolder) })
+        folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) })
     } reader: {
       reader(layout)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

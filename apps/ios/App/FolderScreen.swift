@@ -1,84 +1,208 @@
 import SwiftUI
 
-/// Picks a folder and lists its notes.
 struct FolderScreen: View {
   let start: WindowNote?
-
-  private struct Loading {
-    let id = UUID()
-    let message: String
-    let task: Task<OpenFolder, Error>
-  }
-
+  @State private var recent = SavedFolder.recent
   @State private var picking = false
-  @State private var loading: Loading?
+  @State private var switching = false
+  @State private var choice: VaultChoice?
+  @State private var loading: FolderLoad?
   @State private var folder: OpenFolder?
+  @State private var first: String?
+  @State private var lost: SavedFolder?
   @State private var failure: String?
+  @State private var link: URL?
 
   var body: some View {
     content
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Colors.surface)
-      .task {
-        guard let start, folder == nil else { return }
-        var stale = false
-        await open(Result {
-          try URL(resolvingBookmarkData: start.folder, bookmarkDataIsStale: &stale)
-        })
+      .task { openWindowNote() }
+      .onOpenURL { url in
+        if folder != nil { link = url } else { follow(url) }
+      }
+      .sheet(isPresented: $switching, onDismiss: takeChoice) {
+        VaultHome(recent: recent, current: folder?.root.standardizedFileURL.path, pick: { value in
+          choice = value
+          switching = false
+        }, forget: forget)
       }
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-        Task { await open(result) }
+        if case .success(let url) = result { open(url, replacing: lost) }
+      }
+      .overlay(alignment: .bottom) {
+        if let failure {
+          FileMessage(message: failure, dismiss: { self.failure = nil })
+            .padding(.bottom, Tokens.fib13)
+        }
       }
   }
 
   @ViewBuilder private var content: some View {
     if let loading {
-      ProgressView(loading.message)
+      loadingView(loading)
+    } else if let lost {
+      missing(lost)
     } else if let folder {
-      FolderContents(folder: folder, initialFile: start?.path) { picking = true }
+      FolderContents(folder: folder, initialFile: first, incoming: link, follow: {
+        link = nil
+        follow($0)
+      }, openFolder: {
+        recent = SavedFolder.recent
+        switching = true
+      })
+      .id(folder.root)
     } else {
-      ContentUnavailableView {
-        Label {
-          Text("No Folder Open").textStyle(.uiSection).foregroundStyle(Colors.text)
-        } icon: {
-          PixelIcon(.folder, size: Tokens.iconLg).foregroundStyle(Colors.textMuted)
+      VaultHome(recent: recent, current: nil, pick: choose, forget: forget)
+    }
+  }
+
+  private func loadingView(_ load: FolderLoad) -> some View {
+    VStack(spacing: Tokens.fib21) {
+      Text(load.name).textStyle(.noteTitle)
+      if let progress = load.cloud {
+        Text("Downloading from iCloud").foregroundStyle(Colors.textMuted)
+        ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
+        Text("\(progress.done) of \(progress.total) files").textStyle(.uiSecondary)
+      } else {
+        ProgressView()
+      }
+      Button("Cancel") {
+        load.task?.cancel()
+        loading = nil
+      }.foregroundStyle(Colors.text)
+    }
+    .frame(maxWidth: 340)
+    .padding(Tokens.marginIos)
+  }
+
+  private func missing(_ item: SavedFolder) -> some View {
+    VStack(spacing: Tokens.fib21) {
+      Text(item.name).textStyle(.noteTitle)
+      Text("Folder not found. It may have been moved or renamed.")
+        .multilineTextAlignment(.center).foregroundStyle(Colors.textMuted)
+      FolderButton(title: "Find the Folder") { picking = true }
+      Button("Remove from Recents") { forget(item); lost = nil }.foregroundStyle(Colors.text)
+      Button("Cancel") { lost = nil }
+    }
+    .frame(maxWidth: 430)
+    .padding(Tokens.marginIos)
+  }
+
+  private func takeChoice() {
+    guard let choice else { return }
+    self.choice = nil
+    choose(choice)
+  }
+
+  private func choose(_ next: VaultChoice) {
+    failure = nil
+    switch next {
+    case .home: folder = nil; first = nil
+    case .browse: picking = true
+    case .documentation:
+      if folder?.provider.embedded == nil { openDocumentationVault() }
+    case .recent(let item):
+      if item.id != folder?.root.standardizedFileURL.path { resolve(item) }
+    }
+  }
+
+  private func forget(_ item: SavedFolder) {
+    recent = SavedFolder.recent.filter { $0.id != item.id }
+    do { try SavedFolder.save(recent) }
+    catch { failure = "Couldn’t save Recents." }
+  }
+
+  private func openWindowNote() {
+    guard let start, folder == nil else { return }
+    if start.folder.isEmpty { openDocumentationVault(start.path); return }
+    do {
+      var stale = false
+      let root = try URL(resolvingBookmarkData: start.folder, bookmarkDataIsStale: &stale)
+      open(root, path: start.path)
+    } catch { failure = "This folder could not be opened." }
+  }
+
+  private func follow(_ url: URL) {
+    let names = recent.map(\.name) + ["Documentation"]
+    switch incomingLink(url: url.absoluteString, knownVaults: names) {
+    case .openNote(let name, let path):
+      if let item = recent.first(where: { $0.name == name }) { resolve(item, path: path) }
+      else { openDocumentationVault(path) }
+    case .launch: break
+    case .unknownVault: failure = "Open this vault first."
+    case .invalid: failure = "This Datalith link could not be opened."
+    }
+  }
+
+  private func resolve(_ item: SavedFolder, path: String? = nil) {
+    do { open(try item.resolve(), replacing: item, path: path) }
+    catch { lost = item }
+  }
+
+  private func openDocumentationVault(_ path: String = "Welcome.md") {
+    load(FolderLoad(name: "Documentation"), replacing: nil, path: path) {
+      try OpenFolder.documentation()
+    }
+  }
+
+  private func open(_ url: URL, replacing item: SavedFolder? = nil, path: String? = nil) {
+    let request = FolderLoad(name: url.lastPathComponent)
+    load(request, replacing: item, path: path) {
+      let provider = try FolderProvider(root: url)
+      if provider.inICloud {
+        try await provider.download { done, total in
+          await request.progress(done, total)
         }
-      } description: {
-        if let failure {
-          Text(failure).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
-        }
-      } actions: {
-        Button("Open Folder") { picking = true }
+      }
+      return try OpenFolder(root: url, provider: provider)
+    }
+  }
+
+  private func load(_ request: FolderLoad, replacing item: SavedFolder?, path: String?,
+    operation: @escaping @Sendable () async throws -> OpenFolder) {
+    loading?.task?.cancel()
+    loading = request
+    lost = nil
+    failure = nil
+    let task = request.run(operation)
+    Task {
+      let result = await task.result
+      guard loading === request else { return }
+      loading = nil
+      do {
+        let next = try result.get()
+        if !next.readOnly { remember(next, replacing: item) }
+        if let path, next.files[path] == nil { failure = "The linked file was not found." }
+        first = path
+        folder = next
+      } catch {
+        if let item { lost = item } else { failure = "This folder could not be opened." }
       }
     }
   }
 
-  /// Opening a folder gives up on the one still loading, so a slow folder never replaces a newer one.
-  private func open(_ result: Result<URL, Error>) async {
-    loading?.task.cancel()
-    loading = nil
+  private func remember(_ folder: OpenFolder, replacing item: SavedFolder?) {
     do {
-      let url = try result.get()
-      let started = try load(url)
-      loading = started
-      let opened = await started.task.result
-      guard loading?.id == started.id else { return }
-      loading = nil
-      folder = try opened.get()
-    } catch {
-      folder = nil
-      failure = "This folder could not be opened."
-    }
+      let saved = try SavedFolder(folder.root, cloud: folder.provider.inICloud)
+      recent = [saved] + SavedFolder.recent.filter { $0.id != item?.id && $0.id != saved.id }
+      try SavedFolder.save(recent)
+    } catch { failure = "This folder couldn’t be added to Recents." }
   }
+}
 
-  private func load(_ url: URL) throws -> Loading {
-    let provider = try FolderProvider(root: url)
-    let name = url.lastPathComponent
-    let inICloud = provider.inICloud
-    let task = Task.detached {
-      try OpenFolder(root: url, provider: provider)
-    }
-    return Loading(
-      message: inICloud ? "Loading “\(name)” from iCloud…" : "Loading “\(name)”…", task: task)
+@MainActor @Observable private final class FolderLoad {
+  let name: String
+  private(set) var task: Task<OpenFolder, Error>?
+  private(set) var cloud: (done: Int, total: Int)?
+
+  init(name: String) { self.name = name }
+
+  func progress(_ done: Int, _ total: Int) { cloud = (done, total) }
+
+  func run(_ operation: @escaping @Sendable () async throws -> OpenFolder) -> Task<OpenFolder, Error> {
+    let next = Task.detached(operation: operation)
+    task = next
+    return next
   }
 }

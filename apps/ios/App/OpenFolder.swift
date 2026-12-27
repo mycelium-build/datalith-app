@@ -2,6 +2,8 @@ import Foundation
 import Observation
 
 struct OpenFolder: Sendable {
+  static let documentationRoot = URL.cachesDirectory.appending(path: "Documentation")
+  static let documentationID = documentationRoot.standardizedFileURL.path
   let root: URL
   let provider: FolderProvider
   let vault: MobileVault
@@ -16,8 +18,13 @@ struct OpenFolder: Sendable {
     self.provider = provider
     self.readOnly = readOnly
     vault = MobileVault(provider: provider, readOnly: readOnly)
-    catalog = try vault.openCatalog(identity: root.standardizedFileURL.path)
+    catalog = try provider.embedded ?? vault.openCatalog(identity: root.standardizedFileURL.path)
     try refresh()
+  }
+
+  static func documentation() throws -> Self {
+    let provider = FolderProvider(documentation: try documentationCatalog())
+    return try Self(root: documentationRoot, provider: provider, readOnly: true)
   }
 
   mutating func refresh() throws {

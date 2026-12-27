@@ -76,7 +76,9 @@ struct FileOperations: ViewModifier {
         execute(.move(entry, $0))
       }
     case .share(let url):
-      ShareFile(url: url)
+      ShareFile(url: url).onDisappear {
+        if folder.provider.embedded != nil { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+      }
     }
   }
 
@@ -102,10 +104,25 @@ struct FileOperations: ViewModifier {
     case .move(let entry): prompt = .move(entry)
     case .duplicate(let entry): execute(.duplicate(entry))
     case .newTab(let entry): newTab(entry)
-    case .share(let entry): prompt = .share(folder.root.appending(path: entry.path))
+    case .share(let entry): share(entry)
     case .delete(let entry): removing = entry
+    case .readOnly: notice = FileNotice(text: "Documentation is read-only.")
     case .copyPath, .copyLink: break
     }
+  }
+
+  private func share(_ entry: Entry) {
+    guard folder.provider.embedded != nil else {
+      prompt = .share(folder.root.appending(path: entry.path))
+      return
+    }
+    do {
+      let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let url = directory.appending(path: (entry.path as NSString).lastPathComponent)
+      try folder.provider.read(path: entry.path).write(to: url)
+      prompt = .share(url)
+    } catch { notice = FileNotice(text: "This file couldn’t be shared.") }
   }
 
   private func execute(_ operation: FileChange) {

@@ -103,7 +103,7 @@ final class ReaderNavigation {
       showingTabs = false
     }, newWindow: { [self] path in
       do {
-        let data = try folder.root.bookmarkData(options: .minimalBookmark)
+        let data = try folder.readOnly ? Data() : folder.root.bookmarkData(options: .minimalBookmark)
         openWindow(value: WindowNote(folder: data, path: path))
       } catch { failed = true }
     })

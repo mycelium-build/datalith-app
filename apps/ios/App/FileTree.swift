@@ -5,6 +5,7 @@ struct FileTree: View {
   @Binding var expanded: Set<String>
   let selected: String?
   let pick: (Entry) -> Void
+  let folderName: String
   let openFolder: () -> Void
 
   struct Row: Identifiable {
@@ -38,7 +39,16 @@ struct FileTree: View {
       VStack(alignment: .trailing, spacing: Tokens.fib8) {
         CreateMenu(includeFolder: true)
         HStack {
-          Button("Open Folder", action: openFolder).buttonStyle(.glass)
+          Button(action: openFolder) {
+            HStack(spacing: Tokens.fib8) {
+              PixelIcon(.folder)
+              Text(folderName).textStyle(.uiStrong).lineLimit(1)
+              PixelIcon(.chevronDown, size: Tokens.iconSm)
+            }
+            .frame(minHeight: Tokens.rowIos)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Switch Vault, \(folderName)")
           Spacer()
         }
       }
