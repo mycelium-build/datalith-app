@@ -5,6 +5,7 @@ struct FolderContents: View {
   let initialFile: String?
   @Environment(\.openWindow) private var openWindow
   let openFolder: () -> Void
+  @State private var draft: NoteDraft?
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
 
@@ -15,50 +16,16 @@ struct FolderContents: View {
   }
 
   var body: some View {
-    let rows = FileTree.rows(in: folder.children, expanded: expanded)
     NavigationStack {
       GeometryReader { proxy in
         let layout = PanelLayout(proxy: proxy)
-        let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
-        SidePanels(layout: layout, panel: navigation.panelSelection, hasOutline: navigation.document?.headings != nil) {
-          FileTree(
-            rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
-            pick: { navigation.navigate(.open($0), layout) },
-            openInTab: { navigation.navigate(.newTab($0), layout) },
-            openFolder: openFolder)
-        } reader: {
-          reader(layout)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-              if layout.stackedTabs(navigation.panel) {
-                TabletTabs(tabs: navigation.tabs, actions: actions)
-                  .padding(.horizontal, Tokens.fib13)
-                  .padding(.top, layout.insets.top)
-              }
-            }
-        } outline: {
-          if let headings = navigation.document?.headings {
-            NoteOutline(headings: headings, position: navigation.outlinePosition) {
-              if !layout.split { navigation.closePanels() }
-            }
+        if let draft {
+          NoteEditor(draft: draft) { path in
+            Task { await finishEditing(draft, path: path, layout: layout) }
           }
-        }
-        .ignoresSafeArea(.container)
-        .toolbar {
-          NoteToolbar(layout: layout, panel: navigation.panelSelection, tabs: navigation.tabs, actions: actions,
-            navigate: { navigation.navigate($0, layout) }, showTabs: navigation.showTabs)
-        }
-        .toolbarVisibility(layout.phone && navigation.barsHidden ? .hidden : .automatic, for: .bottomBar)
-        .sheet(isPresented: navigation.tabSheet) {
-          OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
-        }
-        .onAppear {
-          if let initialFile, let file = folder.files[initialFile], navigation.document == nil {
-            navigation.navigate(.open(file), layout)
-          }
-        }
-        .task(id: navigation.requested) {
-          if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+          workspace(layout)
         }
       }
       .navigationBarTitleDisplayMode(.inline)
@@ -68,12 +35,80 @@ struct FolderContents: View {
     .alert("This File Could Not Be Opened", isPresented: navigation.errorAlert) {}
   }
 
+  private func workspace(_ layout: PanelLayout) -> some View {
+    let rows = FileTree.rows(in: folder.children, expanded: expanded)
+    let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
+    return SidePanels(layout: layout, panel: navigation.panelSelection, hasOutline: navigation.document?.headings != nil) {
+      FileTree(
+        rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
+        pick: { navigation.navigate(.open($0), layout) },
+        openInTab: { navigation.navigate(.newTab($0), layout) },
+        openFolder: openFolder)
+    } reader: {
+      reader(layout)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+          if layout.stackedTabs(navigation.panel) {
+            TabletTabs(tabs: navigation.tabs, actions: actions)
+              .padding(.horizontal, Tokens.fib13)
+              .padding(.top, layout.insets.top)
+          }
+        }
+    } outline: {
+      if let headings = navigation.document?.headings {
+        NoteOutline(headings: headings, position: navigation.outlinePosition) {
+          if !layout.split { navigation.closePanels() }
+        }
+      }
+    }
+    .ignoresSafeArea(.container)
+    .toolbar {
+      NoteToolbar(layout: layout, panel: navigation.panelSelection, tabs: navigation.tabs, actions: actions,
+        navigate: { navigation.navigate($0, layout) }, showTabs: navigation.showTabs,
+        edit: { beginEditing(navigation.cursor) })
+    }
+    .toolbarVisibility(layout.phone && navigation.barsHidden ? .hidden : .automatic, for: .bottomBar)
+    .sheet(isPresented: navigation.tabSheet) {
+      OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
+    }
+    .onAppear {
+      if let initialFile, let file = folder.files[initialFile], navigation.document == nil {
+        navigation.navigate(.open(file), layout)
+      }
+    }
+    .task(id: navigation.requested) {
+      if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
+    }
+  }
+
+  private func beginEditing(_ cursor: Int) {
+    guard let document = navigation.document, let source = document.source else { return }
+    navigation.beforeEditing()
+    draft = NoteDraft(entry: document.entry, source: source.text, cursor: cursor, vault: folder.vault)
+  }
+
+  private func finishEditing(_ draft: NoteDraft, path: String, layout: PanelLayout) async {
+    do {
+      let (updated, documents) = try await Task.detached { [folder, original = draft.entry.path] in
+        var updated = folder
+        if original != path { try updated.refresh() }
+        let documents = try Set([original, path]).compactMap { key in
+          try updated.files[key].map { try OpenDocument(entry: $0, folder: updated) }
+        }
+        return (updated, documents)
+      }.value
+      folder = updated
+      navigation.reloaded(documents, select: path, layout: layout)
+    } catch { navigation.reloadFailed() }
+    self.draft = nil
+  }
+
   @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
     if let document = navigation.document {
       NoteScreen(
         document: document, layout: layout, initial: navigation.tabs.current.place, position: navigation.position,
         tabRow: layout.stackedTabs(navigation.panel), onScroll: navigation.scroll,
-        onPlace: navigation.remember, hideBars: { hidden in
+        onPlace: navigation.remember, edit: beginEditing, hideBars: { hidden in
           if layout.phone { navigation.hideBars(hidden) }
         })
         .environment(\.noteProvider, folder.provider)

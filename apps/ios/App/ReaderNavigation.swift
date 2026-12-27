@@ -38,6 +38,27 @@ final class ReaderNavigation {
     Binding(get: { self.failed }, set: { self.failed = $0 })
   }
 
+  var cursor: Int {
+    guard case .paragraph(let index, _) = place else { return 0 }
+    return document?.source?.position(index) ?? 0
+  }
+
+  func beforeEditing() {
+    requested = nil
+    tabs.save(place)
+    barsHidden = false
+  }
+
+  func reloaded(_ documents: [OpenDocument], select path: String, layout: PanelLayout) {
+    for item in documents { tabs.reload(item) }
+    if path != document?.entry.path, let item = documents.first(where: { $0.entry.path == path }) {
+      tabs.open(item, for: .open(item.entry))
+    }
+    restore(layout)
+  }
+
+  func reloadFailed() { failed = true }
+
   func tabActions(_ layout: PanelLayout, folder: OpenFolder, openWindow: OpenWindowAction) -> TabActions {
     TabActions(select: { [self] index in
       if index != tabs.selected {

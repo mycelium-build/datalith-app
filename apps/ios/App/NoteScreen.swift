@@ -10,6 +10,7 @@ struct OpenDocument {
   let entry: Entry
   let content: Content
   let headings: [Heading]?
+  var source: NoteSource?
 }
 
 extension OpenDocument {
@@ -23,8 +24,10 @@ extension OpenDocument {
       content = .image(image)
       headings = nil
     case "note":
+      let text = try folder.vault.readText(path: entry.path)
+      if !folder.readOnly { source = NoteSource(text, path: entry.path, catalog: folder.catalog) }
       let reading = readNoteInFolder(
-        source: try folder.vault.readText(path: entry.path), current: entry.path, files: Array(folder.files.keys))
+        source: text, current: entry.path, files: Array(folder.files.keys))
       content = .note(reading)
       headings = reading.paragraphs.enumerated().compactMap { index, paragraph in
         guard paragraph.heading > 0 else { return nil }
@@ -45,6 +48,7 @@ struct NoteScreen: View {
   let tabRow: Bool
   let onScroll: (ScrollPosition) -> Void
   let onPlace: (ReadingPlace) -> Void
+  let edit: (Int) -> Void
   let hideBars: (Bool) -> Void
   @State private var scrolling = false
 
@@ -101,7 +105,9 @@ struct NoteScreen: View {
           .padding(.bottom, Tokens.fib8)
       }
       ForEach(reading.paragraphs.indices, id: \.self) { index in
-        ReadingBlock(paragraph: reading.paragraphs[index])
+        ReadingBlock(paragraph: reading.paragraphs[index], edit: document.source.map { source in
+          { run, offset in edit(source.position(index, run: run, offset: offset)) }
+        })
           .onGeometryChange(for: CGFloat?.self) { proxy in
             let frame = proxy.frame(in: .scrollView)
             guard frame.minY <= top, frame.maxY + Tokens.fib13 > top else { return nil }
