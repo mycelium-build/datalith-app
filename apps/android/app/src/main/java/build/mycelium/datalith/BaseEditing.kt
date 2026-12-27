@@ -11,6 +11,11 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -20,8 +25,11 @@ import kotlinx.coroutines.*
 @Composable
 fun CellEditor(actions: BaseActions, input: SelectedCell) {
     val data = actions.data
-    var value by remember(input) { mutableStateOf(input.row.cells[input.column].raw) }
-    val issue = data.request.cellError(input.row.index, input.column.toUInt(), value)
+    var value by remember(input) {
+        val raw = input.row.cells[input.column].raw
+        mutableStateOf(TextFieldValue(raw, TextRange(0, raw.length)))
+    }
+    val issue = data.request.cellError(input.row.index, input.column.toUInt(), value.text)
     val focus = remember { FocusRequester() }
     var expected by remember(input) { mutableStateOf<String?>(null) }
     LaunchedEffect(input) {
@@ -35,17 +43,24 @@ fun CellEditor(actions: BaseActions, input: SelectedCell) {
             actions.selected = null
         }
     }
-    ModalBottomSheet({ actions.selected = null }, sheetState = expandedSheet()) {
+    val ready = expected != null && issue == null && !actions.commands.busy
+    fun finish() {
+        if (!ready) return
+        val before = expected ?: return
+        val replacement = value.text
+        actions.commands.applyEdit(actions, input.row.path) {
+            data.request.editCell(input.row.index, input.column.toUInt(), before, replacement)
+        }
+    }
+    ModalBottomSheet({ actions.selected = null }, sheetState = expandedSheet(), containerColor = colors.surface) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13).imePadding(), verticalAlignment = Alignment.CenterVertically) {
             TextField(value, { value = it }, Modifier.weight(1f).focusRequester(focus),
+                singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { finish() }),
                 label = { Text(input.row.path.substringAfterLast('/') + " · " + data.names[input.column]) },
                 isError = issue != null, supportingText = { issue?.let { Text(it) } })
-            FilledIconButton({
-                val before = expected ?: return@FilledIconButton
-                actions.commands.applyEdit(actions, input.row.path) {
-                    data.request.editCell(input.row.index, input.column.toUInt(), before, value)
-                }
-            }, enabled = expected != null && issue == null && !actions.commands.busy) { PixelIcon("check", "Save value") }
+            FilledIconButton(::finish, enabled = ready) { PixelIcon("check", "Save value") }
         }
     }
 }
