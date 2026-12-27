@@ -85,7 +85,12 @@ private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> 
     LaunchedEffect(request) {
         val (entry, visit) = request ?: return@LaunchedEffect
         try {
-            folder.ui.tabs.show(folder.read(entry), visit)
+            val next = folder.read(entry)
+            val anchor = folder.ui.tabs.current.anchor
+            if (anchor?.first == entry.path) {
+                next.anchorIndex(anchor.second)?.let { folder.prepareAnchor(next, it) }
+            }
+            folder.ui.tabs.show(next, visit)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

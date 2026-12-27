@@ -20,7 +20,7 @@ class LibraryState(folder: Folder) {
         if (recent.size > 30) recent.removeAt(recent.lastIndex)
     }
     val editing = Editing(folder)
-    val aspectRatios = mutableMapOf<String, Float>()
+    val aspectRatios = mutableStateMapOf<String, Float>()
 }
 
 class Folder(val provider: SafProvider) : AutoCloseable {

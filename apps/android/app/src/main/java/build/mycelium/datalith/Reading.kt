@@ -44,13 +44,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
     LaunchedEffect(page, tab.anchor) {
         val (path, title) = tab.anchor ?: return@LaunchedEffect
         if (path == page.entry.path) {
-            val target = page.headings().drop(1).firstOrNull {
-                it.title.equals(title, true) || it.title.replace(' ', '-').equals(title, true)
-            }
-            if (target != null) {
-                folder.prepareAnchor(page, target.index)
-                scroll.scrollToItem(target.index, -toolbar)
-            }
+            page.anchorIndex(title)?.let { scroll.scrollToItem(it, -toolbar) }
             tab.anchor = null
         }
     }
