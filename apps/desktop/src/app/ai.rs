@@ -242,19 +242,17 @@ pub fn start_batch_sort_in_view(
     if let Some(previous) = view.batch_sort.take() {
         notifications::remove_batch_sort_notification(previous.id, cx);
     }
-    let state = BatchSortState::new(batch_id, title, vault_root, &notes, cx.focus_handle());
+    let mut state = BatchSortState::new(batch_id, title, vault_root, &notes, cx.focus_handle());
     let initial_title = state.notification_title();
-    view.batch_sort = Some(state);
-    cx.notify();
-
-    notifications::replace_batch_sort_notification(
+    state.toast = Some(notifications::push_batch_sort_notification(
         batch_id,
         initial_title,
         "Review",
-        false,
         open_batch_popup,
         cx,
-    );
+    ));
+    view.batch_sort = Some(state);
+    cx.notify();
 
     cx.spawn(async move |_, cx| {
         for (index, note) in notes.into_iter().enumerate() {
@@ -313,25 +311,30 @@ fn record_row_outcome(
     let Some(view) = AppState::view(cx) else {
         return;
     };
-    let next_title = view.update(cx, |view, cx| {
+    let updated = view.update(cx, |view, cx| {
         let batch = view.batch_sort.as_mut()?;
         if batch.id != batch_id {
             return None;
         }
         batch.record_result(index, outcome);
         let title = batch.notification_title();
+        let toast = batch.toast.clone();
         cx.notify();
-        Some(title)
+        Some((title, toast))
     });
-    if let Some(title) = next_title {
-        notifications::replace_batch_sort_notification(
-            batch_id,
-            title,
-            "Review",
-            false,
-            open_batch_popup,
-            cx,
-        );
+    if let Some((title, toast)) = updated {
+        if let Some(toast) = toast {
+            notifications::LiveNotificationMessage::set_text(&toast, title, cx);
+        } else {
+            notifications::replace_batch_sort_notification(
+                batch_id,
+                title,
+                "Review",
+                false,
+                open_batch_popup,
+                cx,
+            );
+        }
     }
 }
 
@@ -345,6 +348,7 @@ fn finish_batch_sort(batch_id: u64, cx: &mut App) {
             return None;
         }
         batch.in_progress = false;
+        batch.toast = None;
         let title = batch.notification_title();
         cx.notify();
         Some(title)

@@ -3,9 +3,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::FocusHandle;
+use gpui_kit::{Entity, FocusHandle};
 
 use datalith_ai::{SortCandidate, SortOutcome, UndecidedReason};
+
+use crate::ui::notifications::LiveNotificationMessage;
 
 /// Per-note status inside an active batch sort session.
 #[derive(Clone, Debug)]
@@ -102,6 +104,8 @@ pub struct BatchSortState {
     pub rows: Vec<BatchSortRow>,
     /// Focus handle for the modal dialog.
     pub focus_handle: FocusHandle,
+    /// Reactive message entity for the in-progress notification toast.
+    pub toast: Option<Entity<LiveNotificationMessage>>,
 }
 
 impl BatchSortState {
@@ -131,6 +135,7 @@ impl BatchSortState {
             applying: false,
             rows,
             focus_handle,
+            toast: None,
         }
     }
 
