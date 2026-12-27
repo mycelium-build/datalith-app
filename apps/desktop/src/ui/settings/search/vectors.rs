@@ -1,4 +1,4 @@
-//! Dialogs for building, configuring (chunk size & vector dimensions), and deleting vector DBs.
+//! Dialogs for building, configuring (chunk size & overlap), and deleting vector DBs.
 
 use std::path::PathBuf;
 
@@ -32,15 +32,24 @@ use crate::ui::settings::form::{field, hint};
 pub(super) enum VectorEditTarget {
     /// Build a new vector DB for the currently selected embedding model.
     BuildActive,
-    /// Configure chunk size / dimensions for an existing vector DB (regenerates on save).
+    /// Configure chunk size / overlap for an existing vector DB (regenerates on save).
     Configure(String),
+}
+
+/// Whether the dialog is creating a new vector DB or configuring an existing one.
+#[derive(Clone, Debug)]
+enum VectorEditMode {
+    Create,
+    Existing {
+        store_id: String,
+        requested_dimensions: Option<usize>,
+    },
 }
 
 /// Active build/configure dialog state.
 pub(super) struct VectorEdit {
     vault_root: PathBuf,
-    /// `None` when building the active model's DB, `Some(store_id)` when editing an existing DB.
-    store_id: Option<String>,
+    mode: VectorEditMode,
     title_label: String,
     chunk_size: Entity<InputState>,
     chunk_overlap: Entity<InputState>,
@@ -82,7 +91,7 @@ impl SearchSettingsState {
             self.edit_target = None;
             return;
         };
-        let (store_id, title_label, init_chunk, init_overlap, init_dims) = match target {
+        let (mode, title_label, init_chunk, init_overlap, init_dims) = match target {
             VectorEditTarget::BuildActive => {
                 let search_cfg = SearchConfig::load(Some(&vault_root), &SearchOverrides::default())
                     .unwrap_or_else(|_| SearchConfig {
@@ -94,7 +103,7 @@ impl SearchSettingsState {
                     .default_dimensions
                     .map_or_else(|| "auto".to_string(), |d| d.to_string());
                 (
-                    None,
+                    VectorEditMode::Create,
                     "Build vector database".to_string(),
                     search_cfg.settings.default_chunk_size.to_string(),
                     DEFAULT_CHUNK_OVERLAP.to_string(),
@@ -106,11 +115,16 @@ impl SearchSettingsState {
                     self.edit_target = None;
                     return;
                 };
-                let dims = info
-                    .requested_dimensions
-                    .map_or_else(|| "auto".to_string(), |d| d.to_string());
+                let dims = match (info.requested_dimensions, info.dimensions) {
+                    (None, 0) => "auto".to_string(),
+                    (None, actual) => format!("{actual} (auto)"),
+                    (Some(req), _) => req.to_string(),
+                };
                 (
-                    Some(id),
+                    VectorEditMode::Existing {
+                        store_id: id,
+                        requested_dimensions: info.requested_dimensions,
+                    },
                     format!("Configure {} ({})", info.model_id, info.provider),
                     info.chunk_size.to_string(),
                     info.chunk_overlap.to_string(),
@@ -138,7 +152,7 @@ impl SearchSettingsState {
         chunk_size.read(cx).focus_handle(cx).focus(window, cx);
         self.edit = Some(VectorEdit {
             vault_root,
-            store_id,
+            mode,
             title_label,
             chunk_size,
             chunk_overlap,
@@ -214,16 +228,20 @@ impl DatalithView {
         let overlap_raw = edit.chunk_overlap.read(cx).value().trim().to_string();
         let dims_raw = edit.dimensions.read(cx).value().trim().to_string();
         let vault_root = edit.vault_root.clone();
-        let store_id = edit.store_id.clone();
+        let mode = edit.mode.clone();
 
-        let config = match parse_vector_store_config(&chunk_raw, &overlap_raw, &dims_raw) {
+        let config = match parse_vector_store_config(&chunk_raw, &overlap_raw, &dims_raw, &mode) {
             Ok(config) => config,
             Err(message) => {
                 window.push_notification(notifications::ai_settings_change_rejected(&message), cx);
                 return;
             }
         };
-        let Some(model) = resolve_edit_model(&vault_root, store_id.as_deref(), window, cx) else {
+        let store_id = match &mode {
+            VectorEditMode::Create => None,
+            VectorEditMode::Existing { store_id, .. } => Some(store_id.as_str()),
+        };
+        let Some(model) = resolve_edit_model(&vault_root, store_id, window, cx) else {
             return;
         };
 
@@ -246,6 +264,7 @@ fn parse_vector_store_config(
     chunk_raw: &str,
     overlap_raw: &str,
     dims_raw: &str,
+    mode: &VectorEditMode,
 ) -> Result<VectorStoreConfig, String> {
     let chunk_size: usize = chunk_raw
         .parse()
@@ -258,15 +277,23 @@ fn parse_vector_store_config(
     let chunk_overlap: usize = overlap_raw
         .parse()
         .map_err(|_| "Chunk overlap must be a whole number".to_string())?;
-    let requested_dimensions = if dims_raw.is_empty() || dims_raw.eq_ignore_ascii_case("auto") {
-        None
-    } else {
-        match dims_raw.parse::<usize>() {
-            Ok(n) if (MIN_VECTOR_DIMS..=MAX_VECTOR_DIMS).contains(&n) => Some(n),
-            _ => {
-                return Err(format!(
-                    "Vector dimensions must be `auto` or between {MIN_VECTOR_DIMS} and {MAX_VECTOR_DIMS}"
-                ));
+    let requested_dimensions = match mode {
+        VectorEditMode::Existing {
+            requested_dimensions,
+            ..
+        } => *requested_dimensions,
+        VectorEditMode::Create => {
+            if dims_raw.is_empty() || dims_raw.eq_ignore_ascii_case("auto") {
+                None
+            } else {
+                match dims_raw.parse::<usize>() {
+                    Ok(n) if (MIN_VECTOR_DIMS..=MAX_VECTOR_DIMS).contains(&n) => Some(n),
+                    _ => {
+                        return Err(format!(
+                            "Vector dimensions must be `auto` or between {MIN_VECTOR_DIMS} and {MAX_VECTOR_DIMS}"
+                        ));
+                    }
+                }
             }
         }
     };
@@ -322,7 +349,7 @@ fn resolve_edit_model(
 }
 
 pub(super) fn render_vector_edit(edit: &VectorEdit, cx: &Context<DatalithView>) -> AnyElement {
-    let is_existing = edit.store_id.is_some();
+    let is_existing = matches!(edit.mode, VectorEditMode::Existing { .. });
     let action_label = if is_existing { "Regenerate" } else { "Build" };
     let note = if is_existing {
         "Saving regenerates this vector database atomically; search stays usable while rebuilding."
@@ -354,6 +381,12 @@ pub(super) fn render_vector_edit(edit: &VectorEdit, cx: &Context<DatalithView>) 
                 })),
         );
 
+    let dims_hint = if is_existing {
+        "Vector dimensions are fixed when the database is created. Delete and rebuild to change them."
+    } else {
+        "Use `auto` for the model's default dimensions, or a number (e.g. 512)."
+    };
+
     Dialog::new(
         "vector-edit",
         &edit.focus_handle,
@@ -366,11 +399,8 @@ pub(super) fn render_vector_edit(edit: &VectorEdit, cx: &Context<DatalithView>) 
     .child(field("Chunk overlap (characters)"))
     .child(Input::new(&edit.chunk_overlap))
     .child(field("Vector dimensions"))
-    .child(Input::new(&edit.dimensions))
-    .child(hint(
-        "Use `auto` for the model's default dimensions, or a number (e.g. 512).",
-        cx,
-    ))
+    .child(Input::new(&edit.dimensions).disabled(is_existing))
+    .child(hint(dims_hint, cx))
     .child(hint(note, cx))
     .child(footer)
     .render(cx)
