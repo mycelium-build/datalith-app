@@ -36,6 +36,7 @@ fun Library(folder: Folder, choose: () -> Unit) {
 private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
+    val commands = LocalFiles.current
     val tabs = folder.ui.tabs
     val draft = folder.ui.editing.draft
     if (draft != null) {
@@ -64,6 +65,10 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         Box(Modifier.fillMaxSize().nestedScroll(bars)) {
             if (page != null) key(page) {
                 when (page.entry.icon) {
+                    "base" -> BasePage(page, tab.scroll) { path ->
+                        folder.files[path]?.let { navigate(it, Visit.Open) }
+                            ?: commands.notifyUser("The linked file is unavailable.")
+                    }
                     "todo" -> TaskPage(page, tab.scroll)
                     else -> NoteScreen(folder, page, tab.scroll, navigate)
                 }

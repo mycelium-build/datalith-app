@@ -32,7 +32,7 @@ fun BoxScope.NavigationBars(
     val scrolled by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
     val page = tab.page
     androidx.compose.animation.AnimatedVisibility(
-        visible = bars.visible && scrolled && page != null, modifier = Modifier.align(Alignment.TopCenter),
+        visible = bars.visible && scrolled && page != null && page.entry.icon != "base", modifier = Modifier.align(Alignment.TopCenter),
         enter = slideInVertically(), exit = slideOutVertically(),
     ) {
         if (page != null) Box(Modifier.fillMaxWidth().background(colors.surfaceSidebar)

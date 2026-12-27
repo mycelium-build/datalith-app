@@ -1,0 +1,115 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.*
+
+@Composable
+fun CellEditor(actions: BaseActions, input: SelectedCell) {
+    val data = actions.data
+    var value by remember(input) { mutableStateOf(input.row.cells[input.column].raw) }
+    val issue = data.request.cellError(input.row.index, input.column.toUInt(), value)
+    val focus = remember { FocusRequester() }
+    var expected by remember(input) { mutableStateOf<String?>(null) }
+    LaunchedEffect(input) {
+        try {
+            expected = withContext(Dispatchers.IO) { actions.commands.folder.vault.readText(input.row.path) }
+            focus.requestFocus()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            actions.commands.notifyUser("This file is unavailable.")
+            actions.selected = null
+        }
+    }
+    ModalBottomSheet({ actions.selected = null }, sheetState = expandedSheet()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13).imePadding(), verticalAlignment = Alignment.CenterVertically) {
+            TextField(value, { value = it }, Modifier.weight(1f).focusRequester(focus),
+                label = { Text(input.row.path.substringAfterLast('/') + " · " + data.names[input.column]) },
+                isError = issue != null, supportingText = { issue?.let { Text(it) } })
+            FilledIconButton({
+                val before = expected ?: return@FilledIconButton
+                actions.commands.applyEdit(actions, input.row.path) {
+                    data.request.editCell(input.row.index, input.column.toUInt(), before, value)
+                }
+            }, enabled = expected != null && issue == null && !actions.commands.busy) { PixelIcon("check", "Save value") }
+        }
+    }
+}
+
+@Composable
+fun YamlEditor(page: Page, close: () -> Unit) {
+    val commands = LocalFiles.current
+    val original = remember { page.text.orEmpty() }
+    val draft = remember { Draft(Page(page.entry, source = original), 0) }
+    val context = LocalContext.current
+    val field = remember { SourceField(context, draft, yaml = true) }
+    var discard by remember { mutableStateOf(false) }
+    val cancel: () -> Unit = { if (draft.source == original) close() else discard = true }
+    val issue by produceState<BaseIssue?>(null, draft.source) {
+        delay(150)
+        value = withContext(Dispatchers.Default) { validateBase(draft.source) }
+    }
+    Dialog(cancel, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            val palette = colors
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(cancel) { PixelIcon("close", "Cancel") }
+                    Text(page.entry.title, Modifier.weight(1f), style = Styles.uiStrong)
+                    FilledIconButton({
+                        if (validateBase(draft.source) == null)
+                            commands.saveYaml(page, original, draft.source, close)
+                    }, enabled = issue == null && !commands.busy) { PixelIcon("check", "Save YAML") }
+                }
+                AndroidView({ field.apply { post { keyboard(true) } } },
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = { it.style(palette) })
+                issue?.let { error ->
+                    Text("Line ${error.line} · ${error.message}", Modifier.clickable {
+                        val layout = field.layout ?: return@clickable
+                        field.setSelection(layout.getLineStart((error.line.toInt() - 1).coerceIn(0, layout.lineCount - 1)))
+                    }.padding(Tokens.fib13), color = colors.danger)
+                }
+                YamlBar(field)
+            }
+        }
+    }
+    if (discard) AlertDialog({ discard = false }, title = { Text("Discard YAML changes?") },
+        confirmButton = { TextButton(close) { Text("Discard") } },
+        dismissButton = { TextButton({ discard = false }) { Text("Keep editing") } })
+}
+
+@Composable
+private fun YamlBar(field: SourceField) {
+    Row(Modifier.fillMaxWidth().background(colors.surfaceBar)) {
+        Key("indent", "Indent") { field.indentYaml(true) }
+        Key("outdent", "Outdent") { field.indentYaml(false) }
+        listOf(":", "-").forEach { symbol ->
+            TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = Styles.code) }
+        }
+        Key("undo", "Undo") { field.onTextContextMenuItem(android.R.id.undo) }
+        Key("redo", "Redo") { field.onTextContextMenuItem(android.R.id.redo) }
+    }
+}
+
+private fun SourceField.indentYaml(indent: Boolean) {
+    val start = text.lastIndexOf('\n', minOf(selectionStart, selectionEnd) - 1) + 1
+    val end = text.indexOf('\n', maxOf(selectionStart, selectionEnd)).let { if (it < 0) text.length else it }
+    val replacement = text.substring(start, end).split('\n').joinToString("\n") {
+        if (indent) "  $it" else it.removePrefix("  ")
+    }
+    text.replace(start, end, replacement)
+}

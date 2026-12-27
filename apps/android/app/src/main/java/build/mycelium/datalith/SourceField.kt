@@ -15,7 +15,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** The system field owns composition, selection, suggestions and undo. */
-class SourceField(context: Context, private val draft: Draft) : EditText(context) {
+class SourceField(context: Context, private val draft: Draft, private val yaml: Boolean = false) : EditText(context) {
     private var applying = false
     private var palette: Colors? = null
 
@@ -25,6 +25,7 @@ class SourceField(context: Context, private val draft: Draft) : EditText(context
         gravity = Gravity.TOP or Gravity.START
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        if (yaml) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         typeface = resources.getFont(R.font.jetbrainsmono_regular)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, Styles.body.fontSize.value)
         setLineSpacing(0f, 1.3f)
@@ -38,7 +39,7 @@ class SourceField(context: Context, private val draft: Draft) : EditText(context
             }
             override fun afterTextChanged(s: Editable) {
                 val cursor = selectionStart
-                if (enter && cursor > 0) {
+                if (!yaml && enter && cursor > 0) {
                     enter = false
                     val before = s.toString().removeRange(cursor - 1, cursor)
                     continueList(before, (cursor - 1).toUInt())?.let { applyChange(it); return }

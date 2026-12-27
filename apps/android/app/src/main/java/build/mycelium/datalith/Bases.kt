@@ -1,0 +1,201 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.*
+import kotlinx.coroutines.*
+
+data class Section(val name: String, val rows: List<BaseRecord>, val summaries: List<BaseSummary>, val board: Int? = null)
+data class SelectedCell(val row: BaseRecord, val column: Int)
+
+class BaseData(val request: BaseRequest, val info: BaseInfo) {
+    val views = request.views()
+    val view = views[info.selected.toInt()]
+    val layout = request.cardLayout()
+    val rows = if (view.kind == BaseKind.GRAPH) emptyList() else batches(info.count, request::rows)
+    val groups = batches(info.groupCount, request::groups)
+    val first = info.columns.indexOfFirst { it.source == "file.name" }.coerceAtLeast(0)
+    val names = info.columns.map { it.label }
+
+    private fun <T> batches(count: UInt, read: (UInt, UInt) -> List<T>) = buildList {
+        for (start in 0 until count.toInt() step 128) addAll(read(start.toUInt(), 128u))
+    }
+
+    fun sections(options: BaseOptions, query: String): List<Section> {
+        val group = options.group
+        fun visible(items: List<BaseRecord>) = options.apply(items, query)
+        if (group >= 0) return visible(rows).groupBy { it.cells[group].text }.map {
+            Section(it.key.ifBlank { "None" }, it.value, emptyList())
+        }
+        if (groups.isEmpty() || group == -2) return listOf(Section("", visible(rows), emptyList()))
+        return groups.mapIndexed { index, g ->
+            val start = g.offset.toInt()
+            val found = visible(rows.subList(start, start + g.count.toInt()))
+            Section(g.label.ifBlank { "None" }, found, g.summaries.takeIf { found.size == g.count.toInt() }.orEmpty(), index)
+        }
+    }
+}
+
+class BaseOptions {
+    var filter by mutableIntStateOf(-1)
+    var value by mutableStateOf("")
+    var group by mutableIntStateOf(-1)
+    var sort by mutableIntStateOf(-1)
+    var descending by mutableStateOf(false)
+    val hidden = mutableStateSetOf<Int>()
+    val collapsed = mutableStateSetOf<String>()
+    val active get() = filter >= 0 || sort >= 0 || group != -1 || hidden.isNotEmpty()
+
+    fun apply(rows: List<BaseRecord>, query: String): List<BaseRecord> {
+        val shown = rows.filter { row ->
+            (filter < 0 || row.cells[filter].text.contains(value, true)) &&
+                (query.isBlank() || row.cells.any { it.text.contains(query, true) } || row.path.contains(query, true))
+        }
+        if (sort < 0) return shown
+        val order = Comparator<BaseRecord> { a, b ->
+            val left = a.cells[sort].text
+            val right = b.cells[sort].text
+            val x = left.toDoubleOrNull()
+            val y = right.toDoubleOrNull()
+            if (x != null && y != null) x.compareTo(y) else left.compareTo(right, true)
+        }
+        return shown.sortedWith(if (descending) order.reversed() else order)
+    }
+}
+
+class BaseActions(val data: BaseData, val commands: FileCommands, val open: (String) -> Unit) {
+    var selected by mutableStateOf<SelectedCell?>(null)
+    var generation by mutableIntStateOf(0)
+    val writable get() = commands.folder.writable
+    fun cell(row: BaseRecord, column: Int) {
+        if (writable && row.cells[column].editable) selected = SelectedCell(row, column)
+        else open(row.path)
+    }
+}
+
+@Composable
+fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
+    val commands = LocalFiles.current
+    var name by remember { mutableStateOf<String?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
+    var yaml by remember { mutableStateOf(false) }
+    val source = page.text.orEmpty()
+    val request = remember(name, source, revision) { commands.folder.catalog.graphView(source, name) }
+    DisposableEffect(request) { onDispose { request.cancel() } }
+    var data by remember(request) { mutableStateOf<BaseData?>(null) }
+    var issue by remember(request) { mutableStateOf<String?>(null) }
+    LaunchedEffect(request) {
+        while (request.state() == BaseState.LOADING) delay(40)
+        data = withContext(Dispatchers.Default) { request.info()?.let { BaseData(request, it) } }
+        if (data == null) issue = request.issue()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top = Tokens.fib8)) {
+        val loaded = data
+        if (loaded == null) {
+            Box(Modifier.padding(horizontal = Tokens.marginAndroid)) { FileTitle(page.entry) }
+            if (issue == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else {
+                Text(issue.orEmpty(), Modifier.padding(Tokens.marginAndroid), color = colors.danger)
+                if (commands.folder.writable) TextButton({ yaml = true }) { Text("Edit the YAML file") }
+                if (name != null) TextButton({ name = null }) { Text("First view") }
+            }
+        } else {
+            val actions = remember(loaded) { BaseActions(loaded, commands, open) }
+            LaunchedEffect(actions.generation) { if (actions.generation > 0) revision++ }
+            BaseContent(page, scroll, actions, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
+        }
+    }
+    if (yaml) YamlEditor(page) { yaml = false; name = null }
+}
+
+@Composable
+private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions, choose: (String) -> Unit, yaml: () -> Unit) {
+    val data = actions.data
+    var menu by remember { mutableStateOf(false) }
+    val options = remember(data.view.name) { BaseOptions() }
+    val graph = remember(data) { GraphControls() }
+    val sections by remember(data, options) { derivedStateOf { data.sections(options, "") } }
+    Column(Modifier.padding(horizontal = Tokens.fib13)) {
+        ViewTitle(page) {
+            if (data.view.kind == BaseKind.GRAPH) IconButton({ graph.fitting++ }) { PixelIcon("fit", "Fit") }
+            FilterButton(options.active) { menu = true }
+        }
+        ViewPicker(data, choose)
+    }
+    when (data.view.kind) {
+        BaseKind.KANBAN -> Board(actions, sections, options)
+        BaseKind.CARDS -> CardGrid(actions, sections, options, scroll)
+        BaseKind.GRAPH -> Graph(actions, graph)
+        else -> Records(actions, sections, options, scroll)
+    }
+    if (menu && data.view.kind == BaseKind.GRAPH) ModalBottomSheet({ menu = false }) {
+        TextButton({ menu = false; graph.finding = true }) { Text("Find a note") }
+        if (actions.writable) TextButton({ menu = false; yaml() }) { Text("Edit the YAML file") }
+    } else if (menu) ViewOptions(data, options, actions.writable, { menu = false }, yaml)
+    actions.selected?.let { CellEditor(actions, it) }
+}
+
+@Composable
+private fun ViewPicker(data: BaseData, choose: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.clickable { menu = true }.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.fib8),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PixelIcon(data.view.icon, small = true)
+            Text(data.view.name, style = Styles.uiStrong)
+            PixelIcon("chevron-down", "Choose view", small = true)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            data.views.forEach { view ->
+                DropdownMenuItem({ Text(view.name) }, { menu = false; choose(view.name) },
+                    leadingIcon = { PixelIcon(view.icon) })
+            }
+        }
+    }
+}
+
+private val BaseViewName.icon get() = when (kind) {
+    BaseKind.TABLE -> "table"
+    BaseKind.LIST -> "list"
+    BaseKind.CARDS -> "layout-grid"
+    BaseKind.KANBAN -> "kanban"
+    BaseKind.GRAPH -> "graph"
+}
+
+@Composable
+private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean, close: () -> Unit, yaml: () -> Unit) {
+    val fields = mapOf(-1 to "Default") + data.names.indices.associateWith { data.names[it] }
+    ModalBottomSheet(close, sheetState = expandedSheet()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
+            ChoiceMenu("Filter · " + fields[options.filter], fields) { options.filter = it }
+            if (options.filter >= 0) TextField(options.value, { options.value = it }, singleLine = true,
+                label = { Text("Contains") })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChoiceMenu("Sort by · " + fields[options.sort], fields) { options.sort = it }
+                if (options.sort >= 0) IconButton({ options.descending = !options.descending }) {
+                    PixelIcon(if (options.descending) "arrow-down" else "arrow-up", "Reverse")
+                }
+            }
+            if (data.view.kind != BaseKind.KANBAN) {
+                val groups = fields + (-2 to "None")
+                ChoiceMenu("Group by · " + groups[options.group], groups) { options.group = it }
+            }
+            Text("Columns", style = Styles.uiStrong)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                data.names.forEachIndexed { index, label ->
+                    FilterChip(index !in options.hidden, {
+                        if (!options.hidden.remove(index)) options.hidden.add(index)
+                    }, { Text(label) }, enabled = index != data.first)
+                }
+            }
+            if (writable) TextButton({ close(); yaml() }) { Text("Edit the YAML file") }
+            Button(close, Modifier.align(Alignment.End)) { Text("Done") }
+        }
+    }
+}
