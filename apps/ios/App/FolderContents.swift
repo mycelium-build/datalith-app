@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct FolderContents: View {
-  @State private var folder: OpenFolder
+  @State private var directory: FolderIndex
+  @Environment(\.scenePhase) private var phase
+  private var folder: OpenFolder { directory.current }
   let initialFile: String?
   @Environment(\.openWindow) private var openWindow
   let openFolder: () -> Void
@@ -11,7 +13,7 @@ struct FolderContents: View {
   @State private var navigation = ReaderNavigation()
 
   init(folder: OpenFolder, initialFile: String?, openFolder: @escaping () -> Void) {
-    _folder = State(initialValue: folder)
+    _directory = State(initialValue: FolderIndex(folder))
     self.initialFile = initialFile
     self.openFolder = openFolder
   }
@@ -39,13 +41,16 @@ struct FolderContents: View {
       .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
       .tint(Colors.text)
     }
+    .onChange(of: phase) { _, value in
+      if value == .active { directory.refresh() }
+    }
     .alert("This File Could Not Be Opened", isPresented: navigation.errorAlert) {}
   }
 
   private func workspace(_ layout: PanelLayout) -> some View {
     let rows = FileTree.rows(in: folder.children, expanded: expanded)
     let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
-    return SidePanels(layout: layout, panel: navigation.panelSelection, hasOutline: navigation.document?.headings != nil) {
+    return SidePanels(layout: layout, panel: navigation.panelSelection(layout), hasOutline: navigation.document?.headings != nil) {
       FileTree(
         rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
         pick: { navigation.navigate(.open($0), layout) },
@@ -54,7 +59,7 @@ struct FolderContents: View {
       reader(layout)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .top) {
-          if layout.stackedTabs(navigation.panel) {
+          if layout.stackedTabs(navigation.panel(layout)) {
             TabletTabs(tabs: navigation.tabs, actions: actions)
               .padding(.horizontal, Tokens.fib13)
               .padding(.top, layout.insets.top)
@@ -63,17 +68,18 @@ struct FolderContents: View {
     } outline: {
       if let headings = navigation.document?.headings {
         NoteOutline(headings: headings, position: navigation.outlinePosition) {
-          if !layout.split { navigation.closePanels() }
+          if !layout.split { navigation.closeDrawer() }
         }
       }
     }
     .ignoresSafeArea(.container)
     .toolbar {
-      NoteToolbar(layout: layout, panel: navigation.panelSelection, tabs: navigation.tabs, actions: actions,
+      NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions,
         navigate: { navigation.navigate($0, layout) }, showTabs: navigation.showTabs,
         edit: { beginEditing(navigation.cursor) })
     }
-    .toolbarVisibility(layout.phone && navigation.barsHidden ? .hidden : .automatic, for: .bottomBar, .navigationBar)
+    .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
+    .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
     .sheet(isPresented: navigation.tabSheet) {
       OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
     }
@@ -87,8 +93,13 @@ struct FolderContents: View {
     }
   }
 
+  private func barVisibility(_ layout: PanelLayout) -> Visibility {
+    if !layout.split && !layout.tablet && navigation.panel(layout) != nil { return .hidden }
+    return layout.phone && navigation.barsHidden ? .hidden : .automatic
+  }
+
   private func changed(_ result: FileChange.Result, _ layout: PanelLayout) {
-    folder = result.folder
+    directory.replace(result.folder)
     navigation.apply(result, layout)
     expanded = Set(expanded.compactMap(result.destination))
     if let target = result.expand {
@@ -127,7 +138,7 @@ struct FolderContents: View {
         }
         return (updated, documents)
       }.value
-      folder = updated
+      directory.replace(updated)
       navigation.reloaded(documents, select: path, layout: layout)
     } catch { navigation.reloadFailed() }
     self.draft = nil
@@ -137,7 +148,7 @@ struct FolderContents: View {
     if let document = navigation.document {
       NoteScreen(
         document: document, layout: layout, initial: navigation.tabs.current.place, position: navigation.position,
-        tabRow: layout.stackedTabs(navigation.panel), onScroll: navigation.scroll,
+        tabRow: layout.stackedTabs(navigation.panel(layout)), onScroll: navigation.scroll,
         onPlace: navigation.remember, edit: beginEditing, hideBars: { hidden in
           if layout.phone { navigation.hideBars(hidden) }
         })

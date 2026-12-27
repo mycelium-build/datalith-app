@@ -29,7 +29,7 @@ struct OpenNotes: View {
       .accessibilityLabel("New Tab")
       .padding(Tokens.fib13)
     }
-    .presentationBackground(Colors.surfaceSidebar)
+    .presentationBackground(Colors.surface)
     .presentationDragIndicator(.visible)
   }
 
@@ -37,7 +37,7 @@ struct OpenNotes: View {
     let active = index == tabs.selected
     let title = document?.entry.title ?? "Empty Tab"
     return Rectangle()
-      .fill(Colors.surface)
+      .fill(Colors.surfaceSidebar)
       .aspectRatio(1, contentMode: .fit)
       .overlay {
         Button { select(index) } label: {

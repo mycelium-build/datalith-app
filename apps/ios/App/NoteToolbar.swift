@@ -83,7 +83,7 @@ struct NoteToolbar: ToolbarContent {
     }
     if files {
       ToolbarItem(placement: .topBarLeading) {
-        Color.clear.frame(width: layout.width - 80, height: 1).accessibilityHidden(true)
+        Color.clear.frame(width: layout.width - 64, height: 1).accessibilityHidden(true)
       }.sharedBackgroundVisibility(.hidden)
     } else {
       ToolbarSpacer(.fixed, placement: .topBarLeading)

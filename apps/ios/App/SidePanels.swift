@@ -141,9 +141,6 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
         move(pan, from: Reveal(left, right))
       })
     }
-    .onChange(of: layout.independent) { _, dual in
-      if !dual && panel == .both { panel = .files }
-    }
     .transaction(value: panel) { transaction in
       if transaction.animation == nil { transaction.animation = .interpolatingSpring(settle) }
     }
@@ -154,11 +151,15 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
     Colors.border.frame(width: Tokens.borderWidth).opacity(reveal > 0 ? 1 : 0)
   }
 
+  private func besideToggle(_ side: Panel) -> Bool {
+    layout.split && side == .files && !layout.column
+  }
+
   private func title(_ side: Panel) -> some View {
     Text(side == .files ? "Files" : "Outline")
       .textStyle(.noteTitle)
       .foregroundStyle(Colors.text)
-      .padding(.leading, layout.tablet && side == .files && layout.split ? 70 : Tokens.marginIos)
+      .padding(.leading, besideToggle(side) ? 70 : Tokens.marginIos)
       .padding(.trailing, Tokens.marginIos)
       .padding(.vertical, Tokens.fib13)
       .accessibilityAddTraits(.isHeader)
@@ -171,7 +172,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       title(side)
       content
     }
-    .padding(.top, layout.tablet && layout.split ? max(0, layout.insets.top - 58) : layout.insets.top)
+    .padding(.top, besideToggle(side) || (layout.tablet && layout.split) ? max(0, layout.insets.top - 58) : layout.insets.top)
     .padding(.bottom, side == .files ? layout.insets.bottom : 0)
     .contentMargins(.bottom, side == .outline ? layout.insets.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
