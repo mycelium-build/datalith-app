@@ -104,8 +104,20 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
         }
     }
     var saving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) close() }
-    ModalBottomSheet(dismiss, sheetState = expandedSheet(), containerColor = colors.surface) {
+    var edited by rememberSaveable { mutableStateOf(false) }
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    val dismiss = {
+        if (!saving) {
+            if (edited) confirm = true else close()
+        }
+    }
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { next ->
+            if (next == SheetValue.Hidden && edited && !saving) confirm = true
+            next != SheetValue.Hidden || (!edited && !saving)
+        })
+    ModalBottomSheet(dismiss, sheetState = sheet, containerColor = colors.surface) {
         Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.marginAndroid)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(dismiss, enabled = !saving) { PixelIcon("close", "Cancel") }
@@ -113,13 +125,18 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
             }
             if (error) Text("Could not read the shared item. Files can be up to 20 MB.", color = colors.danger)
             else if (content == null) LinearProgressIndicator()
-            content?.let { item -> ShareForm(item, saving, { saving = it }, close) }
+            content?.let { item -> ShareForm(item, saving, { saving = it }, { edited = it }, close) }
         }
     }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, title = { Text("Discard this note?") },
+        confirmButton = { TextButton(close) { Text("Discard", color = colors.danger) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep editing") } },
+    )
 }
 
 @Composable
-private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (Boolean) -> Unit, close: () -> Unit) {
+private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (Boolean) -> Unit, changed: (Boolean) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val recent = remember { RecentFolders(context) }
     val scope = rememberCoroutineScope()
@@ -152,7 +169,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Title", style = styles.ui)
-        TextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true,
+        TextField(title, { title = it; changed(it != item.title) }, Modifier.fillMaxWidth(), singleLine = true,
             shape = MaterialTheme.shapes.medium, colors = findColors())
         SharedPreview(item)
         HorizontalDivider()
