@@ -120,7 +120,7 @@ impl DatalithView {
                 editor.read(cx).family_name(cx).into(),
                 Icon::new(DatalithIcon::Palette),
             ),
-            super::Tab::Shortcuts(_) => ("Shortcuts".into(), Icon::new(DatalithIcon::Shortcuts)),
+            super::Tab::Shortcuts(_) => ("Shortcuts".into(), Icon::new(DatalithIcon::Keyboard)),
         };
         let close_label = format!("Close {name}");
         let close_button = Button::new(match tab {
