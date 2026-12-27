@@ -203,6 +203,16 @@ pub fn path_from_vault_relative(path: &str, vault_root: &Path) -> Result<Option<
     Ok(Some(vault_root.join(relative)))
 }
 
+/// Display `path` relative to `vault_root` using `/` separators,
+/// falling back to `path`'s full display string when outside the vault or equal to `vault_root`.
+#[must_use]
+pub fn relative_display(path: &Path, vault_root: &Path) -> String {
+    path_to_vault_relative(path, vault_root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 /// An unused path in `base_dir` for `name`,
 /// adding a numbered suffix when `name` is already taken (`Note.md`, `Note 1.md`, ...).
 #[must_use]
