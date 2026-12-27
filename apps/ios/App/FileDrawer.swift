@@ -89,12 +89,5 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
       let velocity = pan.velocity(in: nil)
       return abs(velocity.x) > abs(velocity.y)
     }
-
-    func gestureRecognizer(
-      _ gestureRecognizer: UIGestureRecognizer,
-      shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-      otherGestureRecognizer is UIPanGestureRecognizer
-    }
   }
 }
