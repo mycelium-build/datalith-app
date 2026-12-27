@@ -1,8 +1,12 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
+use gpui_kit::base::Disableable as _;
 use gpui_kit::base::actions::{Cancel, SelectDown, SelectUp};
 use gpui_kit::component::{
-    ActiveTheme, Icon, VirtualListScrollHandle, h_flex,
+    ActiveTheme, Icon, Sizable as _, VirtualListScrollHandle,
+    button::{Button, ButtonVariants as _},
+    h_flex,
     input::{Input, InputEvent, InputState},
     v_flex, v_virtual_list,
 };
@@ -10,19 +14,22 @@ use gpui_kit::{
     AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
     ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText,
-    Subscription, Window, div, px, size,
+    Subscription, Task, Window, div, px, size,
 };
 
+use datalith_ai::{DEFAULT_SEARCH_LIMIT, SearchConfig, SearchOverrides, search_vault};
 use datalith_ui::modal::Dialog;
 use datalith_vault::VaultCatalog;
 use datalith_vault::path::display_name;
-use datalith_vault::search::{SearchHit, picker};
+use datalith_vault::search::{SearchHit, SearchMode, picker};
 
+use crate::app::vectors;
 use crate::ui::DatalithView;
 
 const PALETTE_CONTEXT: &str = "Palette";
 const BORDER_WIDTH: f32 = 2.0;
 const MIN_SEARCH_QUERY_LENGTH: usize = 3;
+const ASYNC_SEARCH_DEBOUNCE_MS: u64 = 300;
 const PALETTE_WIDTH: f32 = 600.0;
 const SEARCH_ITEM_HEIGHT: f32 = 56.0;
 const QUICK_SWITCHER_ITEM_HEIGHT: f32 = 28.0;
@@ -37,7 +44,7 @@ pub enum PaletteKind {
     QuickSwitcher,
 }
 
-#[derive(Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Palette {
     pub(crate) kind: PaletteKind,
     switching_from: Option<PaletteKind>,
@@ -46,6 +53,12 @@ pub struct Palette {
     pub(crate) needs_focus: bool,
     pub(crate) input: Entity<InputState>,
     pub(crate) selected: Option<usize>,
+    pub(crate) search_mode: SearchMode,
+    pub(crate) vector_db_available: bool,
+    pub(crate) search_loading: bool,
+    pub(crate) search_error: Option<String>,
+    search_generation: u64,
+    search_task: Task<()>,
     pub(crate) search_query: SharedString,
     pub(crate) search_results: Vec<SearchHit>,
     pub(crate) qs_query: SharedString,
@@ -191,6 +204,12 @@ impl Palette {
             needs_focus: false,
             switching_from: None,
             opener: None,
+            search_mode: SearchMode::Text,
+            vector_db_available: false,
+            search_loading: false,
+            search_error: None,
+            search_generation: 0,
+            search_task: Task::ready(()),
             search_query: SharedString::default(),
             qs_query: SharedString::default(),
             input: cx.new(|cx| InputState::new(window, cx).placeholder("Search files...")),
@@ -219,17 +238,128 @@ impl Palette {
         self.open = false;
         self.needs_focus = false;
         self.opener = None;
+        self.search_loading = false;
+        self.search_generation = self.search_generation.wrapping_add(1);
+        self.search_task = Task::ready(());
     }
 
-    pub(crate) fn search(&mut self, catalog: Option<&VaultCatalog>, query: &SharedString) {
-        let query = query.trim().to_string();
-        self.search_results = if query.len() < MIN_SEARCH_QUERY_LENGTH {
-            Vec::new()
-        } else {
-            catalog.map_or_default(|catalog| catalog.search(&query))
+    pub(crate) fn refresh_vector_availability(&mut self, catalog: Option<&VaultCatalog>) {
+        self.vector_db_available =
+            catalog.is_some_and(|catalog| vectors::has_active_vector_db(&catalog.root()));
+        if !self.vector_db_available && self.search_mode != SearchMode::Text {
+            self.search_mode = SearchMode::Text;
+        }
+    }
+
+    pub(crate) fn set_search_mode(
+        &mut self,
+        mode: SearchMode,
+        catalog: Option<&VaultCatalog>,
+        cx: &mut Context<DatalithView>,
+    ) {
+        if mode != SearchMode::Text && !self.vector_db_available {
+            return;
+        }
+        if self.search_mode == mode {
+            return;
+        }
+        self.search_mode = mode;
+        let query = self.search_query.clone();
+        self.search_with_debounce(catalog, &query, Duration::ZERO, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn search(
+        &mut self,
+        catalog: Option<&VaultCatalog>,
+        query: &SharedString,
+        cx: &Context<DatalithView>,
+    ) {
+        self.search_with_debounce(
+            catalog,
+            query,
+            Duration::from_millis(ASYNC_SEARCH_DEBOUNCE_MS),
+            cx,
+        );
+    }
+
+    fn search_with_debounce(
+        &mut self,
+        catalog: Option<&VaultCatalog>,
+        query: &SharedString,
+        debounce: Duration,
+        cx: &Context<DatalithView>,
+    ) {
+        self.search_generation = self.search_generation.wrapping_add(1);
+        let generation = self.search_generation;
+        self.search_task = Task::ready(());
+        self.search_error = None;
+
+        let trimmed = query.trim().to_string();
+        if trimmed.len() < MIN_SEARCH_QUERY_LENGTH {
+            self.search_loading = false;
+            self.search_results.clear();
+            self.item_sizes.clear();
+            return;
+        }
+
+        let Some(catalog) = catalog.cloned() else {
+            self.search_loading = false;
+            self.search_results.clear();
+            self.item_sizes.clear();
+            return;
         };
-        self.item_sizes =
-            vec![size(px(PALETTE_WIDTH), px(SEARCH_ITEM_HEIGHT)); self.search_results.len()];
+
+        let mode = if self.vector_db_available {
+            self.search_mode
+        } else {
+            SearchMode::Text
+        };
+
+        if mode == SearchMode::Text {
+            self.search_loading = false;
+            let limit = configured_search_limit(&catalog);
+            self.search_results = catalog.search_text(&trimmed, limit);
+            self.item_sizes =
+                vec![size(px(PALETTE_WIDTH), px(SEARCH_ITEM_HEIGHT)); self.search_results.len()];
+            return;
+        }
+
+        self.search_loading = true;
+        self.search_task = cx.spawn(async move |this, cx| {
+            if !debounce.is_zero() {
+                cx.background_executor().timer(debounce).await;
+            }
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let root = catalog.root();
+                    let config = SearchConfig::load(Some(&root), &SearchOverrides::default())?;
+                    search_vault(&catalog, &config, mode, &trimmed, None, None)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.palette.search_generation != generation {
+                    return;
+                }
+                view.palette.search_loading = false;
+                match outcome {
+                    Ok(hits) => {
+                        view.palette.search_error = None;
+                        view.palette.item_sizes =
+                            vec![size(px(PALETTE_WIDTH), px(SEARCH_ITEM_HEIGHT)); hits.len()];
+                        view.palette.search_results = hits;
+                        view.palette.selected = None;
+                    }
+                    Err(error) => {
+                        view.palette.search_results.clear();
+                        view.palette.item_sizes.clear();
+                        view.palette.search_error = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        });
     }
 
     pub(crate) fn refresh_quick_switcher(
@@ -247,11 +377,17 @@ impl Palette {
         ];
     }
 
-    pub(crate) fn refresh(&mut self, catalog: Option<&VaultCatalog>, open_files: &[PathBuf]) {
+    pub(crate) fn refresh(
+        &mut self,
+        catalog: Option<&VaultCatalog>,
+        open_files: &[PathBuf],
+        cx: &Context<DatalithView>,
+    ) {
+        self.refresh_vector_availability(catalog);
         match self.kind {
             PaletteKind::Search => {
                 let query = self.search_query.clone();
-                self.search(catalog, &query);
+                self.search(catalog, &query, cx);
             }
             PaletteKind::QuickSwitcher => {
                 let query = self.qs_query.clone();
@@ -369,14 +505,46 @@ impl Palette {
                     cx.notify();
                 }))
                 .child(
-                    div()
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .pr_2()
                         .border_b(px(BORDER_WIDTH))
                         .border_color(cx.theme().border)
-                        .child(Input::new(&input).appearance(false)),
+                        .child(div().flex_1().min_w_0().child(Input::new(&input).appearance(false)))
+                        .children(
+                            (self.kind == PaletteKind::Search)
+                                .then(|| self.render_mode_toggle(cx)),
+                        ),
                 )
                 .child(self.render_palette_body(cx)),
         )
         .render(cx)
+    }
+
+    fn render_mode_toggle(&self, cx: &Context<DatalithView>) -> impl IntoElement {
+        let available = self.vector_db_available;
+        let current = self.search_mode;
+        h_flex()
+            .gap_1()
+            .flex_shrink_0()
+            .child(mode_button("palette-mode-text", "Text", SearchMode::Text, current, true, cx))
+            .child(mode_button(
+                "palette-mode-hybrid",
+                "Hybrid",
+                SearchMode::Hybrid,
+                current,
+                available,
+                cx,
+            ))
+            .child(mode_button(
+                "palette-mode-semantic",
+                "Semantic",
+                SearchMode::Semantic,
+                current,
+                available,
+                cx,
+            ))
     }
 
     fn render_palette_body(&self, cx: &Context<DatalithView>) -> AnyElement {
@@ -403,6 +571,25 @@ impl Palette {
         }
         if self.kind == PaletteKind::Search && query.len() < MIN_SEARCH_QUERY_LENGTH {
             return Self::render_body_hint(cx, "Keep typing to search").into_any_element();
+        }
+        if self.kind == PaletteKind::Search && self.search_loading {
+            return Self::render_body_hint(cx, "Searching…").into_any_element();
+        }
+        if self.kind == PaletteKind::Search
+            && let Some(error) = &self.search_error
+        {
+            return v_flex()
+                .h(px(PALETTE_MAX_HEIGHT))
+                .px_4()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().danger_foreground)
+                        .child(error.clone()),
+                )
+                .into_any_element();
         }
         if !has_results {
             return Self::render_body_hint(cx, "No files match your query").into_any_element();
@@ -443,7 +630,8 @@ impl Palette {
                         match view.palette.kind {
                             PaletteKind::Search => {
                                 view.palette.search_query = value.clone();
-                                view.palette.search(view.vault_catalog.as_ref(), &value);
+                                let catalog = view.vault_catalog.clone();
+                                view.palette.search(catalog.as_ref(), &value, cx);
                             }
                             PaletteKind::QuickSwitcher => {
                                 view.palette.qs_query = value.clone();
@@ -522,8 +710,9 @@ impl Palette {
         });
         match self.kind {
             PaletteKind::Search => {
+                self.refresh_vector_availability(vault_catalog);
                 let query = self.search_query.clone();
-                self.search(vault_catalog, &query);
+                self.search(vault_catalog, &query, cx);
                 if self.search_query.trim().is_empty() {
                     self.selected = Some(0);
                 } else {
@@ -561,5 +750,40 @@ impl DatalithView {
             self.focus_active_tab(window, cx);
         }
         cx.notify();
+    }
+}
+
+fn configured_search_limit(catalog: &VaultCatalog) -> usize {
+    let root = catalog.root();
+    SearchConfig::load(Some(&root), &SearchOverrides::default())
+        .map_or(DEFAULT_SEARCH_LIMIT, |cfg| cfg.settings.limit)
+}
+
+fn mode_button(
+    id: &'static str,
+    label: &'static str,
+    mode: SearchMode,
+    current: SearchMode,
+    enabled: bool,
+    cx: &Context<DatalithView>,
+) -> Button {
+    let active = current == mode;
+    let button = Button::new(id)
+        .xsmall()
+        .label(label)
+        .disabled(!enabled)
+        .on_click(cx.listener(move |view, _, _, cx| {
+            let catalog = view.vault_catalog.clone();
+            view.palette.set_search_mode(mode, catalog.as_ref(), cx);
+        }));
+    let button = if active {
+        button.primary()
+    } else {
+        button.ghost()
+    };
+    if enabled {
+        button
+    } else {
+        button.tooltip("Configure an embedding model and build a vector DB in Settings → Search")
     }
 }
