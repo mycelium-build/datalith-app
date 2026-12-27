@@ -1,0 +1,75 @@
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.Entry
+
+fun Folder.rows(expanded: Set<String>): List<Entry> = buildList {
+    fun append(parent: String) {
+        for (entry in children[parent].orEmpty()) {
+            add(entry)
+            if (entry.path in expanded) append(entry.path)
+        }
+    }
+    append("")
+}
+
+@Composable
+fun FileTree(folder: Folder, active: String?, choose: () -> Unit, open: (Entry) -> Unit) {
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    val rows = remember(expanded) { folder.rows(expanded) }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
+        PanelTitle("Files")
+        LazyColumn(Modifier.weight(1f)) {
+            items(rows, key = { it.path }) { entry ->
+                val isOpen = entry.path in expanded
+                FileRow(entry, isOpen, active == entry.path) {
+                    when {
+                        !entry.folder -> open(entry)
+                        isOpen -> expanded -= entry.path
+                        else -> expanded += entry.path
+                    }
+                }
+            }
+        }
+        if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
+        Button(onClick = choose, Modifier.padding(Tokens.fib8).heightIn(min = Tokens.barAndroid),
+            colors = ButtonDefaults.buttonColors(colors.surfaceControl, colors.text)) {
+            PixelIcon("folder")
+            Spacer(Modifier.width(Tokens.fib13))
+            Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Styles.ui)
+        }
+    }
+}
+
+@Composable
+fun PanelTitle(title: String) {
+    Text(title, Modifier.padding(horizontal = Tokens.fib8, vertical = Tokens.fib13).semantics { heading() },
+        style = Styles.noteTitle)
+}
+
+@Composable
+private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, click: () -> Unit) {
+    val indent = entry.path.count { it == '/' }.coerceAtMost(6)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
+            .background(if (active) colors.selection else Color.Transparent)
+            .semantics { selected = active }.clickable(onClick = click)
+            .padding(start = Tokens.fib8 + Tokens.fib21 * indent, end = Tokens.fib8),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib13),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val tint = if (active) colors.textSelected else colors.text
+        PixelIcon(if (expanded) "folder-open" else entry.icon, tint = tint)
+        Text(entry.title, style = Styles.ui, color = tint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+    }
+}
