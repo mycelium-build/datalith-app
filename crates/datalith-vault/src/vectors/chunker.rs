@@ -7,7 +7,7 @@
 //! 4. Sentences
 //! 5. Word / UTF-8 character boundary fallback
 
-use super::hash::sha256_hex;
+use datalith_core::markdown::{extract_frontmatter, extract_signal_metadata};
 
 /// Default maximum chunk size in characters.
 pub const DEFAULT_CHUNK_SIZE: usize = 2000;
@@ -66,46 +66,35 @@ pub struct NoteChunk {
     pub char_end: usize,
 }
 
-/// Compute a stable SHA-256 hex digest over the note's display name and content.
-#[must_use]
-pub fn content_hash(display_name: &str, content: &str) -> String {
-    sha256_hex(&[display_name.as_bytes(), b"\0", content.as_bytes()])
-}
-
-/// Strip leading YAML frontmatter (`---\n...\n---`) if present.
-#[must_use]
-pub fn strip_frontmatter(content: &str) -> &str {
-    let Some(rest) = content
-        .strip_prefix("---\n")
-        .or_else(|| content.strip_prefix("---\r\n"))
-    else {
-        return content;
-    };
-    if let Some(end) = rest.find("\n---") {
-        let after = rest.get(end.saturating_add(4)..).unwrap_or_default();
-        return after
-            .strip_prefix("\r\n")
-            .or_else(|| after.strip_prefix('\n'))
-            .unwrap_or(after);
-    }
-    content
-}
-
 /// Split a note into contextualized chunks according to `config`.
+///
+/// Topic-relevant frontmatter properties (`tags`, `aliases`, `category`, `hub`, etc.)
+/// extracted via [`extract_signal_metadata`] are prepended to each chunk's `embed_text`,
+/// while housekeeping properties (e.g. `status`, dates) are omitted.
 #[must_use]
 pub fn chunk_note(display_name: &str, content: &str, config: &ChunkConfig) -> Vec<NoteChunk> {
     let config = ChunkConfig::normalized(config.chunk_size, config.chunk_overlap);
-    let body = strip_frontmatter(content).trim();
+    let (frontmatter, raw_body) = extract_frontmatter(content);
+    let metadata = frontmatter
+        .as_deref()
+        .map_or_default(extract_signal_metadata);
+    let body = raw_body.trim();
     if body.is_empty() {
         let title = display_name.trim();
-        if title.is_empty() {
+        if title.is_empty() && metadata.is_empty() {
             return Vec::new();
         }
+        let embed_text = build_embed_text(display_name, &metadata, "", "");
+        let content_preview = if title.is_empty() {
+            embed_text.clone()
+        } else {
+            title.to_string()
+        };
         return vec![NoteChunk {
             chunk_index: 0,
             heading: String::new(),
-            content: title.to_string(),
-            embed_text: title.to_string(),
+            content: content_preview,
+            embed_text,
             char_start: 0,
             char_end: 0,
         }];
@@ -130,7 +119,7 @@ pub fn chunk_note(display_name: &str, content: &str, config: &ChunkConfig) -> Ve
             let char_start = cursor;
             let char_end = cursor.saturating_add(char_len);
             cursor = char_end;
-            let embed_text = build_embed_text(display_name, &section.heading, trimmed);
+            let embed_text = build_embed_text(display_name, &metadata, &section.heading, trimmed);
             chunks.push(NoteChunk {
                 chunk_index: chunks.len(),
                 heading: section.heading.clone(),
@@ -144,11 +133,24 @@ pub fn chunk_note(display_name: &str, content: &str, config: &ChunkConfig) -> Ve
     chunks
 }
 
-fn build_embed_text(display_name: &str, heading: &str, content: &str) -> String {
+fn build_embed_text(
+    display_name: &str,
+    metadata: &[(String, String)],
+    heading: &str,
+    content: &str,
+) -> String {
     let mut out = String::new();
     let title = display_name.trim();
     if !title.is_empty() {
         out.push_str(title);
+    }
+    for (key, value) in metadata {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(key);
+        out.push_str(": ");
+        out.push_str(value);
     }
     if !heading.is_empty() {
         if !out.is_empty() {
@@ -156,10 +158,12 @@ fn build_embed_text(display_name: &str, heading: &str, content: &str) -> String 
         }
         out.push_str(heading);
     }
-    if !out.is_empty() {
-        out.push_str("\n\n");
+    if !content.is_empty() {
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(content);
     }
-    out.push_str(content);
     out
 }
 
@@ -447,10 +451,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strips_yaml_frontmatter_and_preserves_body() {
-        let md = "---\ntitle: Hello\ntags: [rust]\n---\n\n# Intro\n\nBody text.";
-        assert_eq!(strip_frontmatter(md).trim(), "# Intro\n\nBody text.");
-        assert_eq!(strip_frontmatter("No frontmatter"), "No frontmatter");
+    fn includes_signal_frontmatter_and_excludes_housekeeping() {
+        let md = "---\ntags: [rust, ai]\nstatus: to sort\ncategory: guide\n---\n\n# Intro\n\nBody text.";
+        let chunks = chunk_note("Note", md, &ChunkConfig::default());
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].content, "Body text.");
+        assert!(chunks[0].embed_text.contains("tags: rust, ai"));
+        assert!(chunks[0].embed_text.contains("category: guide"));
+        assert!(!chunks[0].embed_text.contains("to sort"));
     }
 
     #[test]
