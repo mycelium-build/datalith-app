@@ -172,20 +172,33 @@ struct FolderContents: View {
       editor(draft, layout)
         .padding(.top, layout.insets.top + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0))
         .padding(.bottom, layout.insets.bottom)
-    } else if let document = navigation.document, case .text(let source) = document.content, document.entry.icon == "todo" {
-      let top = layout.insets.top + Tokens.fib13 + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
-      TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout,
-        top: top, hideBars: navigation.hideBars, updated: navigation.update)
-        .id(document.entry.path)
-        .id(navigation.tabs.current.id)
     } else if let document = navigation.document {
-      note(document, layout)
+      content(document, layout)
         .id(document.entry.path)
         .id(navigation.tabs.current.id)
     } else if navigation.requested != nil {
       if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
     } else {
       EmptyTab()
+    }
+  }
+
+  @ViewBuilder private func content(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
+    if case .text(let source) = document.content {
+      let top = layout.insets.top + Tokens.fib13 + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
+      if document.entry.icon == "todo" {
+        TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout,
+          top: top, hideBars: navigation.hideBars, updated: navigation.update)
+      } else {
+        BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout,
+          top: top, opened: navigation.tabs.opened, hideBars: navigation.hideBars,
+          open: { path in
+            if let entry = folder.files[path] { navigation.navigate(.open(entry), layout) }
+          }, changed: { changed($0, layout) })
+          .environment(\.noteProvider, folder.provider)
+      }
+    } else {
+      note(document, layout)
     }
   }
 
