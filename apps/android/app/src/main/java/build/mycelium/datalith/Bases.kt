@@ -184,7 +184,7 @@ private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean,
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
             ChoiceMenu("Filter · " + fields[options.filter], fields) { options.filter = it }
             if (options.filter >= 0) TextField(options.value, { options.value = it }, singleLine = true,
-                label = { Text("Contains") })
+                label = { Text("Contains") }, shape = MaterialTheme.shapes.medium, colors = findColors())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChoiceMenu("Sort by · " + fields[options.sort], fields) { options.sort = it }
                 if (options.sort >= 0) IconButton({ options.descending = !options.descending }) {

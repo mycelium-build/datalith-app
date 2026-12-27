@@ -178,7 +178,7 @@ private fun FindNode(scene: Scene, close: () -> Unit) {
                 }
             }
             TextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                label = { Text("Find a note") }, singleLine = true)
+                label = { Text("Find a note") }, singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors())
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }

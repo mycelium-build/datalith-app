@@ -58,11 +58,16 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                     }
                 }
             }
-            TextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                singleLine = true, placeholder = { Text("Search vault") },
-                leadingIcon = { PixelIcon("search") }, trailingIcon = {
-                    IconButton(close) { PixelIcon("close", "Close search") }
-                })
+            Row(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+                TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
+                    singleLine = true, placeholder = { Text("Search vault") }, colors = findColors(),
+                    shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
+                    trailingIcon = if (query.isBlank()) null else {
+                        { IconButton({ query = "" }) { PixelIcon("close", "Clear search", small = true) } }
+                    })
+                FilledIconButton(close, Modifier.size(Tokens.barAndroid), colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.surfaceControl, contentColor = colors.text)) { PixelIcon("close", "Close search") }
+            }
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }

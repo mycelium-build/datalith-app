@@ -83,10 +83,12 @@ fun FindField(find: ViewFind) {
     if (!find.visible) return
     val focus = remember { FocusRequester() }
     BackHandler { find.close() }
-    Row(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = Tokens.fib8),
+    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8)
+        .background(colors.surfaceControl, androidx.compose.foundation.shape.CircleShape),
         verticalAlignment = Alignment.CenterVertically) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
-            singleLine = true, colors = findColors(), placeholder = { Text("Find") })
+            singleLine = true, colors = findColors(), shape = androidx.compose.foundation.shape.CircleShape,
+            leadingIcon = { PixelIcon("search", small = true) }, placeholder = { Text("Find") })
         if (find.page?.note != null) {
             Text(if (find.current == null) "0/0" else "${find.index + 1}/${find.matches.size}", style = styles.caption)
             IconButton({ find.step(-1) }, enabled = find.matches.isNotEmpty()) { PixelIcon("chevron-up", "Previous") }
