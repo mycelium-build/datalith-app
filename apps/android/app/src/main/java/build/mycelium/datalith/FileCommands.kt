@@ -54,7 +54,9 @@ class FileCommands(
     }
 
     fun openNew(entry: Entry) = perform {
-        folder.ui.tabs.show(folder.read(entry), Visit.NewTab)
+        val next = folder.read(entry)
+        folder.ui.tabs.show(next, Visit.NewTab)
+        folder.openPreferred(next, openingPreference().mode)
         closePanel()
     }
 

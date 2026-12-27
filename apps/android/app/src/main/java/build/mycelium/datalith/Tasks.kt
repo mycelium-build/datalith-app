@@ -69,7 +69,8 @@ fun TaskPage(page: Page, scroll: LazyListState) {
     val commands = LocalFiles.current
     val writable = commands.folder.writable && !commands.busy
     val find = LocalFind.current
-    val parsed by remember(source) { derivedStateOf { options.rows(source, find.query, false) } }
+    val doneLast = LocalPreferences.current.doneLast
+    val parsed by remember(source, doneLast) { derivedStateOf { options.rows(source, find.query, doneLast) } }
     LaunchedEffect(find.flash) {
         val term = find.flash?.query ?: return@LaunchedEffect
         val index = parsed.rows.indexOfFirst { it.description.contains(term, true) || it.tags.contains(term, true) }
@@ -89,7 +90,7 @@ fun TaskPage(page: Page, scroll: LazyListState) {
                     PixelIcon("todo-plus", "Add a task")
                 }
             }
-            Text(parsed.progress.replace("complete", "done"), Modifier.padding(Tokens.fib8), colors.textMuted, style = Styles.caption)
+            Text(parsed.progress.replace("complete", "done"), Modifier.padding(Tokens.fib8), colors.textMuted, style = styles.caption)
             FilterChips(options.filters)
             if (parsed.parseErrors.isNotEmpty()) Text("Unreadable lines: " +
                 parsed.parseErrors.joinToString { (it + 1u).toString() }, color = colors.danger)
@@ -152,16 +153,16 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
         .padding(start = Tokens.fib21 * row.depth.toInt(), top = Tokens.fib3, bottom = Tokens.fib3)) {
         Checkbox(row.done, { toggle() }, enabled = writable)
         if (row.priority.isNotEmpty()) Text(row.priority, Modifier.padding(top = 12.dp, end = 7.dp),
-            color = priorityColor(row.priority), style = Styles.uiStrong)
+            color = priorityColor(row.priority), style = styles.uiStrong)
         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
             Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.titleText)), color = if (row.done) colors.textMuted else colors.text,
                 textDecoration = if (row.done) TextDecoration.LineThrough else null)
-            if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = Styles.uiSecondary)
+            if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = styles.uiSecondary)
         }
         Column(Modifier.padding(top = 12.dp, start = 6.dp, end = 6.dp), horizontalAlignment = Alignment.End) {
-            if (row.due.isNotEmpty()) Text(shortDate(row.due), style = Styles.uiSecondary,
+            if (row.due.isNotEmpty()) Text(shortDate(row.due), style = styles.uiSecondary,
                 color = if (!row.done && row.due < LocalDate.now().toString()) colors.danger else colors.text)
-            if (row.date.isNotEmpty()) Text("created " + shortDate(row.date), color = colors.textMuted, style = Styles.caption)
+            if (row.date.isNotEmpty()) Text("created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
             if (row.hasChildren) {
                 val folded = row.line in options.collapsed
                 IconButton({ if (folded) options.collapsed.remove(row.line) else options.collapsed.add(row.line) }) {

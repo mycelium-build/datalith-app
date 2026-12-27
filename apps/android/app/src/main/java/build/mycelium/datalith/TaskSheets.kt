@@ -34,7 +34,7 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
         TextKey.PROJECT to "Project", TextKey.CONTEXT to "Context", TextKey.DESCRIPTION to "Description")
     ModalBottomSheet(close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
-            Text("Filter", style = Styles.uiSection)
+            Text("Filter", style = styles.uiSection)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 mapOf(TextKey.ALL to "All", TextKey.INCOMPLETE to "To do", TextKey.COMPLETED to "Done").forEach { (key, title) ->
                     FilterChip(options.status == key, { options.status = key }, { Text(title) })
@@ -47,7 +47,7 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
                 TaskFilter("Due date", rows.map { it.due }.filter(String::isNotBlank).distinct().sorted()) { options.due = it }
             }
             FilterChips(options.filters)
-            Text("Sort by", style = Styles.uiSection)
+            Text("Sort by", style = styles.uiSection)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChoiceMenu(sort.getValue(options.sort), sort) { options.sort = it }
                 IconButton({ options.reverse = !options.reverse }) {
@@ -152,7 +152,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { PixelIcon("close", "Cancel") }
-                Text("Task", Modifier.weight(1f), style = Styles.uiSection)
+                Text("Task", Modifier.weight(1f), style = styles.uiSection)
                 FilledIconButton(::finish) { PixelIcon("check", "Save task") }
             }
             TextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, isError = error)
@@ -162,7 +162,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             TextButton({
                 deleteTask(source, row.line)?.let { commands.updateList(page, source, it.source, it); close() }
             }) { Text(if (row.hasChildren) "Delete with subtasks" else "Delete", color = colors.danger) }
-            if (row.date.isNotEmpty()) Text("Created " + shortDate(row.date), color = colors.textMuted, style = Styles.caption)
+            if (row.date.isNotEmpty()) Text("Created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
         }
     }
 }

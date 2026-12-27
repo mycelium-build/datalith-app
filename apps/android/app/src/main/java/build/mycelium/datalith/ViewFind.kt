@@ -88,7 +88,7 @@ fun FindField(find: ViewFind) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
             singleLine = true, colors = findColors(), placeholder = { Text("Find") })
         if (find.page?.note != null) {
-            Text(if (find.current == null) "0/0" else "${find.index + 1}/${find.matches.size}", style = Styles.caption)
+            Text(if (find.current == null) "0/0" else "${find.index + 1}/${find.matches.size}", style = styles.caption)
             IconButton({ find.step(-1) }, enabled = find.matches.isNotEmpty()) { PixelIcon("chevron-up", "Previous") }
             IconButton({ find.step(1) }, enabled = find.matches.isNotEmpty()) { PixelIcon("chevron-down", "Next") }
         }

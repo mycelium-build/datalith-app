@@ -15,6 +15,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.round
+import androidx.activity.compose.LocalActivity
+import androidx.core.view.WindowCompat
+import build.mycelium.datalith.core.ThemePreference
 
 fun rgba(value: UInt): Color {
     fun channel(shift: Int) = (value shr shift and 0xFFu).toInt()
@@ -26,8 +29,26 @@ val colors: Colors @Composable get() = LocalColors.current
 
 @Composable
 fun DatalithTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val c = remember(dark) { Colors(dark) }
+    val preferences = remember { Preferences() }
+    val dark = when (preferences.appearance.mode) {
+        ThemePreference.SYSTEM -> isSystemInDarkTheme()
+        ThemePreference.DARK -> true
+        ThemePreference.LIGHT -> false
+    }
+    val window = LocalActivity.current?.window
+    if (window != null) SideEffect {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
+    }
+    val variant = preferences.variant(dark).variant
+    val styles = preferences.typography
+    val c = remember(variant) {
+        val custom = variant.colors.takeUnless { variant.family == "Datalith" }?.copy(
+            textLink = variant.readableLink, textOnAccent = variant.readableOnAccent,
+            selection = (variant.colors.selection and 0xffffff00u) or minOf(variant.colors.selection and 255u, 64u))
+        Colors(dark, custom)
+    }
     val scheme = if (dark) darkColorScheme() else lightColorScheme()
     val palette = scheme.copy(
         primary = c.accent, onPrimary = c.textOnAccent,
@@ -40,10 +61,11 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         error = c.danger, onError = c.textOnAccent, scrim = c.scrim,
     )
     val type = Typography(
-        headlineSmall = Styles.uiSection, labelLarge = Styles.uiStrong, titleLarge = Styles.uiSection, titleMedium = Styles.uiStrong,
-        bodyLarge = Styles.ui, bodyMedium = Styles.uiSecondary, labelMedium = Styles.caption,
+        headlineSmall = styles.uiSection, labelLarge = styles.uiStrong, titleLarge = styles.uiSection, titleMedium = styles.uiStrong,
+        bodyLarge = styles.ui, bodyMedium = styles.uiSecondary, labelMedium = styles.caption,
     )
-    CompositionLocalProvider(LocalColors provides c) {
+    CompositionLocalProvider(LocalColors provides c, LocalPreferences provides preferences,
+        LocalStyles provides styles) {
         MaterialTheme(colorScheme = palette, typography = type, content = content)
     }
 }

@@ -56,7 +56,7 @@ fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
         if (!entry.folder) {
             MenuRow("Open in a new tab", "plus") { dismiss(); files.openNew(entry) }
         } else if (writable) {
-            Text("Create here", Modifier.padding(Tokens.fib13), style = Styles.caption, color = colors.textMuted)
+            Text("Create here", Modifier.padding(Tokens.fib13), style = styles.caption, color = colors.textMuted)
             CreateOptions(entry.path, true, dismiss)
             HorizontalDivider()
         }
@@ -77,14 +77,14 @@ private fun MenuAction(label: String, icon: String, click: () -> Unit) {
     TextButton(onClick = click) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             PixelIcon(icon, tint = colors.text)
-            Text(label, style = Styles.uiSecondary, color = colors.text)
+            Text(label, style = styles.uiSecondary, color = colors.text)
         }
     }
 }
 
 @Composable
 fun MenuRow(label: String, icon: String, click: () -> Unit) {
-    DropdownMenuItem(text = { Text(label, style = Styles.ui) }, onClick = click,
+    DropdownMenuItem(text = { Text(label, style = styles.ui) }, onClick = click,
         leadingIcon = { PixelIcon(icon, tint = if (icon == "trash") colors.danger else colors.text) })
 }
 
@@ -117,7 +117,7 @@ private fun NameDialog(title: String, before: String, close: () -> Unit, submit:
         Column {
             OutlinedTextField(input, { input = it }, Modifier.focusRequester(focus), singleLine = true,
                 label = { Text("Name") })
-            if (name.isNotEmpty() && error != null) Text(error, style = Styles.caption, color = colors.danger)
+            if (name.isNotEmpty() && error != null) Text(error, style = styles.caption, color = colors.danger)
         }
     }, confirmButton = {
         IconButton(onClick = { submit(name) }, enabled = error == null && name != before) {

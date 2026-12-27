@@ -44,7 +44,7 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
                 singleLine = true, placeholder = { Text("Find") }, shape = CircleShape, colors = findColors())
-            Text(if (current == null) "0/0" else "${results.position(matches) + 1}/${matches.size}", style = Styles.caption)
+            Text(if (current == null) "0/0" else "${results.position(matches) + 1}/${matches.size}", style = styles.caption)
             IconButton({ results.step(matches, -1) }, enabled = current != null) { PixelIcon("chevron-up", "Previous") }
             IconButton({ results.step(matches, 1) }, enabled = current != null) { PixelIcon("chevron-down", "Next") }
             IconButton(close) { PixelIcon("close", "Close find") }

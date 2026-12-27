@@ -81,6 +81,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
 
 @Composable
 private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> Unit) {
+    val preference = LocalPreferences.current.opening.mode
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(request) {
         val (entry, visit) = request ?: return@LaunchedEffect
@@ -91,6 +92,9 @@ private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> 
                 next.anchorIndex(anchor.second)?.let { folder.prepareAnchor(next, it) }
             }
             folder.ui.tabs.show(next, visit)
+            if (visit == Visit.Open && anchor == null && folder.ui.tabs.current.passage == null) {
+                folder.openPreferred(next, preference)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

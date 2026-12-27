@@ -82,12 +82,12 @@ fun Home(picker: FolderPicker, choose: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(Tokens.fib21))
         Brand()
-        Text("Datalith", Modifier.padding(vertical = Tokens.fib13), style = Styles.brandHero)
+        Text("Datalith", Modifier.padding(vertical = Tokens.fib13), style = styles.brandHero)
         RecentList(picker, Modifier.weight(1f))
         OpenFolderButton(choose)
         TextButton({ picker.open(null) }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
             PixelIcon("book", tint = colors.text)
-            Text("  Open documentation", color = colors.text, style = Styles.uiStrong)
+            Text("  Open documentation", color = colors.text, style = styles.uiStrong)
         }
     }
 }
@@ -112,7 +112,7 @@ fun Brand() {
 private fun OpenFolderButton(choose: () -> Unit) {
     Button(choose, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
         PixelIcon("folder")
-        Text("  Open a folder", style = Styles.uiStrong)
+        Text("  Open a folder", style = styles.uiStrong)
     }
 }
 
@@ -123,13 +123,13 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(horizontal = Tokens.marginAndroid)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { PixelIcon("close", "Close") }
-                Text("Vaults", Modifier.weight(1f), style = Styles.uiSection)
+                Text("Vaults", Modifier.weight(1f), style = styles.uiSection)
                 TextButton(picker::home) { Text("Home") }
             }
             Row(Modifier.fillMaxWidth().clickable { picker.open(null) }.heightIn(min = Tokens.rowRecent),
                 verticalAlignment = Alignment.CenterVertically) {
                 PixelIcon("book")
-                Text("  Documentation", Modifier.weight(1f), style = Styles.uiStrong)
+                Text("  Documentation", Modifier.weight(1f), style = styles.uiStrong)
                 if (picker.folder?.documentation == true) PixelIcon("check", "Current", colors.accent)
             }
             RecentList(picker, Modifier.weight(1f))
@@ -143,14 +143,14 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
 private fun RecentList(picker: FolderPicker, modifier: Modifier) {
     val all = picker.recents.all
     LazyColumn(modifier.fillMaxWidth()) {
-        if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(vertical = Tokens.fib8), style = Styles.uiSection) }
+        if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(vertical = Tokens.fib8), style = styles.uiSection) }
         items(all, key = { it.uri.toString() }) { item ->
             Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowRecent).clickable { picker.open(item.uri) },
                 verticalAlignment = Alignment.CenterVertically) {
                 PixelIcon("folder")
                 Column(Modifier.weight(1f).padding(horizontal = Tokens.fib13)) {
-                    Text(item.name, style = Styles.uiStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.location, color = colors.textMuted, maxLines = 1, style = Styles.uiSecondary)
+                    Text(item.name, style = styles.uiStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.location, color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
                 }
                 if (item.uri == picker.selected) PixelIcon("check", "Current", colors.accent, small = true)
                 IconButton({ picker.remove(item.uri) }) { PixelIcon("close", "Remove " + item.name, small = true) }
@@ -167,7 +167,7 @@ fun OpeningFolder(picker: FolderPicker, choose: () -> Unit) {
     val name = picker.recents.all.firstOrNull { it.uri == uri }?.name
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(Tokens.marginAndroid),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(name ?: "Datalith", style = Styles.noteTitle)
+        Text(name ?: "Datalith", style = styles.noteTitle)
         if (picker.loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Tokens.fib21))
             TextButton(picker::home) { Text("Cancel") }

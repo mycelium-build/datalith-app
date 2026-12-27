@@ -227,10 +227,10 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
             model.legend.forEach { item ->
                 Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(10.dp)) { drawCircle(item.color?.let(::rgba) ?: palette.accent) }
-                    Text(item.name, Modifier.padding(start = 8.dp), style = Styles.uiSecondary)
+                    Text(item.name, Modifier.padding(start = 8.dp), style = styles.uiSecondary)
                 }
             }
-            model.summaries.forEach { Text(it, color = colors.textMuted, style = Styles.caption) }
+            model.summaries.forEach { Text(it, color = colors.textMuted, style = styles.caption) }
         }
     }
 }

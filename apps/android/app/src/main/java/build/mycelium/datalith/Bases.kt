@@ -150,7 +150,7 @@ private fun ViewPicker(data: BaseData, choose: (String) -> Unit) {
         Row(Modifier.clickable { menu = true }.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.fib8),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(data.view.icon, small = true)
-            Text(data.view.name, style = Styles.uiStrong)
+            Text(data.view.name, style = styles.uiStrong)
             PixelIcon("chevron-down", "Choose view", small = true)
         }
         DropdownMenu(menu, { menu = false }) {
@@ -188,7 +188,7 @@ private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean,
                 val groups = fields + (-2 to "None")
                 ChoiceMenu("Group by · " + groups[options.group], groups) { options.group = it }
             }
-            Text("Columns", style = Styles.uiStrong)
+            Text("Columns", style = styles.uiStrong)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 data.names.forEachIndexed { index, label ->
                     FilterChip(index !in options.hidden, {

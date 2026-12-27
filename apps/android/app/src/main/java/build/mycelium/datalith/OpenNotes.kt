@@ -48,7 +48,7 @@ private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: ()
         .border(line).semantics { selected = active }.clickable(onClick = select).padding(start = Tokens.fib13)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(page?.entry?.icon ?: "plus")
-            Text(title, Modifier.padding(start = Tokens.fib8).weight(1f), style = Styles.uiStrong,
+            Text(title, Modifier.padding(start = Tokens.fib8).weight(1f), style = styles.uiStrong,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton(onClick = close) { PixelIcon("close", "Close $title", colors.textMuted, small = true) }
         }
@@ -60,7 +60,7 @@ private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: ()
                     .take(8).joinToString("\n") { p -> p.runs.joinToString("") { it.value } }
             }
             Text(excerpt, Modifier.padding(end = Tokens.fib13, bottom = Tokens.fib13),
-                style = Styles.caption, color = colors.textMuted, maxLines = 7, overflow = TextOverflow.Ellipsis)
+                style = styles.caption, color = colors.textMuted, maxLines = 7, overflow = TextOverflow.Ellipsis)
         }
     }
 }

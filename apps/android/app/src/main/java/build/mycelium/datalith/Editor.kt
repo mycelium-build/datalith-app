@@ -17,7 +17,8 @@ import kotlinx.coroutines.*
 @Composable
 fun Editor(folder: Folder, draft: Draft) {
     val context = LocalContext.current
-    val field = remember(draft) { SourceField(context, draft) }
+    val mono = styles.codeResource
+    val field = remember(draft) { SourceField(context, draft).apply { typeface = resources.getFont(mono) } }
     val scope = rememberCoroutineScope()
     val done: () -> Unit = {
         field.keyboard(false)

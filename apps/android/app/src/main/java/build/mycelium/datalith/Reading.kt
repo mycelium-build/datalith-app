@@ -67,7 +67,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
                 item { ZoomImage(bitmap, page.entry.title, Modifier.fillMaxWidth().height(maxHeight - 100.dp)) }
             }
             page.text?.let { source ->
-                item { Text(source, Modifier.padding(horizontal = Tokens.marginAndroid), style = Styles.body) }
+                item { Text(source, Modifier.padding(horizontal = Tokens.marginAndroid), style = styles.body) }
             }
             itemsIndexed(note?.paragraphs.orEmpty()) { index, paragraph ->
                 CompositionLocalProvider(LocalItem provides index + 1) { ParagraphView(reader, paragraph) }
@@ -94,7 +94,7 @@ private fun Properties(reader: Reader, properties: List<Field>) {
                         val tag = if (tags) Modifier.background(colors.hairline)
                             .padding(horizontal = Tokens.fib8, vertical = Tokens.fib3) else Modifier
                         val comma = if (!tags && i != property.items.lastIndex) "," else ""
-                        RichText(reader, listOf(part.copy(value = part.value + comma)), Styles.ui, colors.text, tag)
+                        RichText(reader, listOf(part.copy(value = part.value + comma)), styles.ui, colors.text, tag)
                     }
                 }
             }
@@ -117,7 +117,7 @@ private fun ParagraphView(reader: Reader, p: Line) {
         val checked = p.task
         when {
             checked != null -> TaskMark(checked)
-            p.prefix.isNotEmpty() -> Text(p.prefix, Modifier.widthIn(min = Tokens.iconMd), style = Styles.body)
+            p.prefix.isNotEmpty() -> Text(p.prefix, Modifier.widthIn(min = Tokens.iconMd), style = styles.body)
         }
         val muted = checked == true || p.heading > 4u
         val ink = if (muted) colors.textMuted else colors.text
@@ -126,7 +126,7 @@ private fun ParagraphView(reader: Reader, p: Line) {
             p.table.isNotEmpty() -> ReadingTable(reader, p.table)
             p.code -> Text(highlighted(androidx.compose.ui.text.AnnotatedString(p.runs.joinToString("") { it.value }.trimEnd('\n'))),
                 Modifier.fillMaxWidth().background(colors.codeSurface).horizontalScroll(rememberScrollState())
-                    .padding(Tokens.fib13), style = Styles.code.copy(fontFeatureSettings = "liga off"))
+                    .padding(Tokens.fib13), style = styles.code.copy(fontFeatureSettings = "liga off"))
             else -> FormattedParagraph(reader, p, ink)
         }
     }
@@ -135,10 +135,10 @@ private fun ParagraphView(reader: Reader, p: Line) {
 @Composable
 private fun FormattedParagraph(reader: Reader, p: Line, ink: Color) {
     val style = when (p.heading.toInt()) {
-        0 -> Styles.body
-        1 -> Styles.h1
-        2 -> Styles.h2
-        else -> Styles.h3
+        0 -> styles.body
+        1 -> styles.h1
+        2 -> styles.h2
+        else -> styles.h3
     }
     val format = if (p.task == true) style.copy(textDecoration = TextDecoration.LineThrough) else style
     val marker = if (p.heading > 0u) Modifier.semantics { heading() } else Modifier

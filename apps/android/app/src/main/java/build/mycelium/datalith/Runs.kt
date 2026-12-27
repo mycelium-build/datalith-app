@@ -40,15 +40,16 @@ fun Runs(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modif
 @Composable
 fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier) {
     val palette = colors
-    val link = if (isSystemInDarkTheme()) palette.textLink else Color(0xff1666b8)
-    val text = remember(reader, runs, palette) {
+    val code = styles.code
+    val link = if (!palette.dark && palette.textLink == Color(0xff1871cc)) Color(0xff1666b8) else palette.textLink
+    val text = remember(reader, runs, palette, code) {
         val links = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
         buildAnnotatedString {
             runs.forEach { run ->
                 withStyle(SpanStyle(
                     fontWeight = if (run.strong) FontWeight.Bold else null,
                     fontStyle = if (run.emphasis) FontStyle.Italic else null,
-                    fontFamily = if (run.code) Styles.code.fontFamily else null,
+                    fontFamily = if (run.code) code.fontFamily else null,
                     fontFeatureSettings = if (run.code) "liga off" else null,
                     background = if (run.code) palette.surfaceSunken else Color.Unspecified,
                 )) { appendRun(reader, run, links, palette.textMuted) }
@@ -102,11 +103,12 @@ private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Inline, links
 fun ReadingTable(reader: Reader, rows: List<List<List<Inline>>>) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val widths = remember(rows, density) {
+    val body = styles.body
+    val widths = remember(rows, density, body) {
         List(rows.maxOf { it.size }) { column ->
             val px = rows.maxOf { row ->
                 val text = row.getOrNull(column).orEmpty().joinToString("") { it.value }
-                measurer.measure(text, Styles.body, softWrap = false).size.width
+                measurer.measure(text, body, softWrap = false).size.width
             }
             with(density) { px.toDp().coerceIn(72.dp, 240.dp) + Tokens.fib21 }
         }
@@ -124,8 +126,8 @@ fun ReadingTable(reader: Reader, rows: List<List<List<Inline>>>) {
             if (index > 0) HorizontalDivider()
             Row(Modifier.padding(vertical = Tokens.fib8)) {
                 row.forEachIndexed { column, cell ->
-                    val style = if (right[column]) Styles.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                        else Styles.body
+                    val style = if (right[column]) styles.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                        else styles.body
                     Runs(reader, cell, style, if (index == 0) colors.textMuted else colors.text,
                         Modifier.width(widths[column]).padding(end = Tokens.fib13))
                 }
