@@ -13,7 +13,13 @@ import build.mycelium.datalith.core.*
 @Composable
 fun CreateButton(includeFolder: Boolean, modifier: Modifier = Modifier) {
     val commands = LocalFiles.current
-    if (!commands.folder.writable) return
+    if (!commands.folder.writable) {
+        FloatingActionButton(onClick = { commands.readOnly() }, modifier = modifier,
+            containerColor = colors.surfaceControl, contentColor = colors.textFaint) {
+            PixelIcon("plus", "Create · read-only")
+        }
+        return
+    }
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         FloatingActionButton(onClick = { open = true }, containerColor = colors.accent,

@@ -14,12 +14,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 
-class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, Visit) -> Unit) {
+class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, Visit) -> Unit, private val readOnly: () -> Unit) {
     fun edit(runs: List<Inline>, offset: Int) {
         var local = offset
         for (run in runs) {
             if (local < run.value.length) {
-                if (run.link == null && run.start != null) folder.ui.editing.begin(page, run.start + local)
+                if (run.link != null) return
+                if (!folder.writable) readOnly()
+                else if (run.start != null) folder.ui.editing.begin(page, run.start + local)
                 return
             }
             local -= run.value.length
@@ -37,7 +39,8 @@ class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, V
 
 @Composable
 fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Entry, Visit) -> Unit) {
-    val reader = remember(page) { Reader(folder, page, navigate) }
+    val files = LocalFiles.current
+    val reader = remember(page) { Reader(folder, page, navigate, files::readOnly) }
     val note = page.note
     val tab = folder.ui.tabs.current
     val toolbar = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.barAndroid.roundToPx() }

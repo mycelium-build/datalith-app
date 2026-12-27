@@ -57,7 +57,7 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
         }
     }
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    val tap = if (!reader.folder.writable) Modifier else Modifier.pointerInput(runs) {
+    val tap = Modifier.pointerInput(reader, runs) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val up = waitForUpOrCancellation() ?: return@awaitEachGesture
