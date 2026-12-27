@@ -29,10 +29,11 @@ pub enum DatalithIcon {
     Link,
     Copy,
     Download,
-    Shortcuts,
+    Keyboard,
     Palette,
     Contrast,
     InboxSort,
+    LayoutGrid,
 }
 
 impl DatalithIcon {
@@ -53,10 +54,11 @@ impl DatalithIcon {
             Self::Link => icon_asset!("icons/link.svg"),
             Self::Copy => icon_asset!("icons/copy.svg"),
             Self::Download => icon_asset!("icons/download.svg"),
-            Self::Shortcuts => icon_asset!("icons/shortcuts.svg"),
+            Self::Keyboard => icon_asset!("icons/keyboard.svg"),
             Self::Palette => icon_asset!("icons/palette.svg"),
             Self::Contrast => icon_asset!("icons/contrast.svg"),
             Self::InboxSort => icon_asset!("icons/inbox-sort.svg"),
+            Self::LayoutGrid => icon_asset!("icons/layout-grid.svg"),
         }
     }
 }
@@ -84,14 +86,14 @@ pub const ICON_ASSETS: &[(&str, &str)] = &[
     DatalithIcon::Link.asset(),
     DatalithIcon::Copy.asset(),
     DatalithIcon::Download.asset(),
-    DatalithIcon::Shortcuts.asset(),
+    DatalithIcon::Keyboard.asset(),
     DatalithIcon::Palette.asset(),
     DatalithIcon::Contrast.asset(),
     DatalithIcon::InboxSort.asset(),
+    DatalithIcon::LayoutGrid.asset(),
     // Overrides of gpui-component's lucide icons.
     icon_asset!("icons/menu.svg"),
     icon_asset!("icons/search.svg"),
-    icon_asset!("icons/layout-dashboard.svg"),
     icon_asset!("icons/folder.svg"),
     icon_asset!("icons/folder-open.svg"),
     icon_asset!("icons/arrow-up.svg"),

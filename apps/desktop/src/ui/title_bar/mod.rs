@@ -129,7 +129,7 @@ fn search_controls() -> impl IntoElement {
         ))
         .child(command_button(
             "switcher-trigger",
-            IconName::LayoutDashboard,
+            Icon::new(DatalithIcon::LayoutGrid),
             "Quick switcher",
             ToggleQuickSwitcher,
         ))

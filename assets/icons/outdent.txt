@@ -1,0 +1,7 @@
+      x
+  x   x
+ xs   x
+xxxxxxx
+ xs   x
+  x   x
+      x
