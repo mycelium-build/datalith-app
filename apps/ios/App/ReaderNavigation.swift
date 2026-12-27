@@ -49,8 +49,10 @@ final class ReaderNavigation {
   }
 
   var cursor: Int {
-    guard case .paragraph(let index, _) = place else { return 0 }
-    return document?.source?.position(index) ?? 0
+    guard let note = document?.source else { return 0 }
+    if case .paragraph(let index, _) = place { return note.position(index) }
+    if let first = note.paragraphs.first { return Int(first.block.sourceStart) }
+    return note.text.utf16.count
   }
 
   func apply(_ result: FileChange.Result, _ layout: PanelLayout) {

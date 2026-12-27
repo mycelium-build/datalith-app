@@ -93,6 +93,7 @@ struct SourceEditor: UIViewRepresentable {
     view.text = draft.original
     view.selectedRange = NSRange(location: draft.cursor, length: 0)
     controls.connect(view)
+    draft.connect(controls)
     view.delegate = context.coordinator
     return view
   }

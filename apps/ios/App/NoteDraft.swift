@@ -34,6 +34,7 @@ final class NoteDraft {
   let cursor: Int
   let original: String
   private let writer: DraftWriter
+  @ObservationIgnored private weak var controls: EditorControls?
   @ObservationIgnored private var pending: Task<Void, Never>?
   @ObservationIgnored private var revision = 0
   private(set) var source: String
@@ -47,6 +48,9 @@ final class NoteDraft {
     self.cursor = min(cursor, source.utf16.count)
     writer = DraftWriter(vault: vault, path: entry.path, original: source)
   }
+
+  func connect(_ controls: EditorControls) { self.controls = controls }
+  func jump(_ offset: Int) { controls?.jump(offset) }
 
   func edited(_ text: String) {
     source = text
@@ -75,6 +79,7 @@ final class NoteDraft {
 
   func finish(copy: Bool, done: @escaping (String) -> Void) {
     guard !finishing else { return }
+    controls?.resign()
     pending?.cancel()
     finishing = true
     error = nil

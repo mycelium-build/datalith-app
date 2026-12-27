@@ -23,11 +23,8 @@ struct FolderContents: View {
       GeometryReader { proxy in
         let layout = PanelLayout(proxy: proxy)
         Group {
-          if let draft {
-            NoteEditor(draft: draft, catalog: folder.catalog, wide: layout.size.width >= 500) { path in
-              Task { await finishEditing(draft, path: path, layout: layout) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          if let draft, !layout.tablet {
+            editor(draft, layout)
           } else {
             workspace(layout)
           }
@@ -49,12 +46,12 @@ struct FolderContents: View {
 
   private func workspace(_ layout: PanelLayout) -> some View {
     let rows = FileTree.rows(in: folder.children, expanded: expanded)
-    let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
+    let actions = actions(layout)
     return SidePanels(layout: layout, panel: navigation.panelSelection(layout), hasOutline: navigation.document?.headings != nil) {
       FileTree(
         rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
-        pick: { navigation.navigate(.open($0), layout) },
-        openFolder: openFolder)
+        pick: { file in afterEditing(layout) { navigation.navigate(.open(file), layout) } },
+        openFolder: { afterEditing(layout, then: openFolder) })
     } reader: {
       reader(layout)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -66,7 +63,11 @@ struct FolderContents: View {
           }
         }
     } outline: {
-      if let headings = navigation.document?.headings {
+      if let draft, navigation.panel(layout)?.shows(.outline) == true {
+        DraftOutline(draft: draft, catalog: folder.catalog) {
+          if !layout.split { navigation.closeDrawer() }
+        }
+      } else if let headings = navigation.document?.headings {
         NoteOutline(headings: headings, position: navigation.outlinePosition) {
           if !layout.split { navigation.closeDrawer() }
         }
@@ -76,7 +77,7 @@ struct FolderContents: View {
     .toolbar {
       NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions,
         navigate: { navigation.navigate($0, layout) }, showTabs: navigation.showTabs,
-        edit: { beginEditing(navigation.cursor) })
+        edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
     }
     .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
@@ -91,6 +92,28 @@ struct FolderContents: View {
     .task(id: navigation.requested) {
       if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
     }
+  }
+
+  private func actions(_ layout: PanelLayout) -> TabActions {
+    let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
+    guard draft != nil else { return actions }
+    return TabActions(select: { index in
+      if index != navigation.tabs.selected { afterEditing(layout) { actions.select(index) } }
+    }, close: { index in
+      afterEditing(layout) { actions.close(index) }
+    }, add: {
+      afterEditing(layout, then: actions.add)
+    }, newWindow: { path in
+      afterEditing(layout) { actions.newWindow(path) }
+    })
+  }
+
+  private func editor(_ draft: NoteDraft, _ layout: PanelLayout) -> some View {
+    let width = layout.tablet ? layout.documentWidth(navigation.panel(layout)) : layout.size.width
+    return NoteEditor(draft: draft, catalog: folder.catalog, wide: width >= 500) { path in
+      Task { await finishEditing(draft, path: path, layout: layout) }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private func barVisibility(_ layout: PanelLayout) -> Visibility {
@@ -145,7 +168,11 @@ struct FolderContents: View {
   }
 
   @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
-    if let document = navigation.document {
+    if let draft {
+      editor(draft, layout)
+        .padding(.top, layout.insets.top + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0))
+        .padding(.bottom, layout.insets.bottom)
+    } else if let document = navigation.document {
       NoteScreen(
         document: document, layout: layout, initial: navigation.tabs.current.place, position: navigation.position,
         tabRow: layout.stackedTabs(navigation.panel(layout)), onScroll: navigation.scroll,
