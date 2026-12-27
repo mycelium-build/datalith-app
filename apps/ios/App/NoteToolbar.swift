@@ -93,7 +93,7 @@ struct NoteToolbar: ToolbarContent {
     if !layout.stackedTabs(panel) {
       ToolbarItem(placement: .topBarLeading) {
         TabletTabs(tabs: tabs, actions: actions)
-          .frame(width: layout.documentWidth(panel) - (files ? 312 : 372))
+          .frame(width: layout.documentWidth(panel) - (files ? 384 : 444))
       }.sharedBackgroundVisibility(.hidden)
     }
     if !editing && tabs.current.document?.source != nil {
