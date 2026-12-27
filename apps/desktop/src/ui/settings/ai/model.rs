@@ -14,19 +14,16 @@ use gpui_kit::{
 use datalith_ai::{ApiKind, Capability, GlobalConfig, Model};
 use datalith_ui::modal::Dialog;
 
-use super::dialog::field;
-use super::{
-    ModelEdit, ModelTarget, cached_config, capability_label, invalidate_config_cache, kind_label,
-    load_config,
-};
+use super::{AiSettingsState, ModelEdit, ModelTarget, capability_label, kind_label};
 use crate::app::ai;
 use crate::ui::DatalithView;
 use crate::ui::notifications;
-use crate::ui::settings::SettingsView;
+use crate::ui::settings::ai_config::{cached_config, invalidate_config_cache, load_config};
+use crate::ui::settings::form::field;
 
-impl SettingsView {
+impl AiSettingsState {
     /// Build the pending model dialog.
-    pub(crate) fn ensure_model_edit(
+    pub(super) fn ensure_model_edit(
         &mut self,
         window: &mut Window,
         cx: &mut Context<DatalithView>,
@@ -168,7 +165,7 @@ pub(super) fn render_model_edit(edit: &ModelEdit, cx: &Context<DatalithView>) ->
     Dialog::new(
         "model",
         &edit.focus_handle,
-        |view: &mut DatalithView, window, cx| view.settings.close_model_edit(window, cx),
+        |view: &mut DatalithView, window, cx| view.settings.ai.close_model_edit(window, cx),
     )
     .title(title)
     .w(rems(40.))
@@ -181,7 +178,7 @@ pub(super) fn render_model_edit(edit: &ModelEdit, cx: &Context<DatalithView>) ->
     .child(field("Model id"))
     .child(Input::new(&edit.model_id))
     .save(|view: &mut DatalithView, window, cx| {
-        view.settings.save_model_edit(window, cx);
+        view.settings.ai.save_model_edit(window, cx);
     })
     .render(cx)
 }
@@ -278,7 +275,7 @@ fn set_model_provider(
     cx: &mut gpui_kit::App,
 ) {
     view.update(cx, |view, cx| {
-        if let Some(edit) = view.settings.model_edit.as_mut() {
+        if let Some(edit) = view.settings.ai.model_edit.as_mut() {
             edit.provider = provider.to_string();
             if !edit.capability.served_by(kind) {
                 edit.capability = Capability::Decision;
@@ -295,7 +292,7 @@ fn set_model_capability(
     cx: &mut gpui_kit::App,
 ) {
     view.update(cx, |view, cx| {
-        if let Some(edit) = view.settings.model_edit.as_mut() {
+        if let Some(edit) = view.settings.ai.model_edit.as_mut() {
             edit.capability = capability;
         }
         cx.notify();
