@@ -11,6 +11,10 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
 import java.time.LocalDate
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.window.PopupProperties
 
 private val priorities = listOf("", "A", "B", "C", "D", "E")
 private fun List<TaskRow>.tags(prefix: String) = flatMap { it.tags.split(" ") }.filter { it.startsWith(prefix) }.distinct().sorted()
@@ -32,36 +36,64 @@ fun <T> ChoiceMenu(label: String, choices: Map<T, String>, pick: (T) -> Unit) {
 fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
     val sort = mapOf(TextKey.FILE_ORDER to "File order", TextKey.PRIORITY to "Priority", TextKey.DATE to "Created",
         TextKey.PROJECT to "Project", TextKey.CONTEXT to "Context", TextKey.DESCRIPTION to "Description")
-    ModalBottomSheet(close) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
-            Text("Filter", style = styles.uiSection)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    DropdownMenu(true, close, Modifier.width(296.dp), shape = MaterialTheme.shapes.large,
+        containerColor = colors.surfaceControl) {
+        Column(Modifier.padding(horizontal = Tokens.fib13)) {
+            Text("Show", style = styles.uiSecondary, color = colors.textMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 mapOf(TextKey.ALL to "All", TextKey.INCOMPLETE to "To do", TextKey.COMPLETED to "Done").forEach { (key, title) ->
                     FilterChip(options.status == key, { options.status = key }, { Text(title) })
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceMenu("Priority", priorities.associateWith { it.ifEmpty { "All" } }) { options.priority = it }
-                TaskFilter("Project", rows.tags("+")) { options.project = it }
-                TaskFilter("Context", rows.tags("@")) { options.context = it }
-                TaskFilter("Due date", rows.map { it.due }.filter(String::isNotBlank).distinct().sorted()) { options.due = it }
+            Text("Priority", style = styles.uiSecondary, color = colors.textMuted)
+            Row {
+                priorities.forEach { p ->
+                    val active = p == options.priority
+                    TextButton({ options.priority = p }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            containerColor = if (active) colors.accent else colors.surfaceSunken,
+                            contentColor = if (active) colors.textOnAccent else priorityColor(p))) {
+                        Text(p.ifEmpty { "All" })
+                    }
+                }
             }
-            FilterChips(options.filters)
-            Text("Sort by", style = styles.uiSection)
+            TaskFilter("Project", options.project, rows.tags("+")) { options.project = it }
+            TaskFilter("Context", options.context, rows.tags("@")) { options.context = it }
+            MenuChoice("Due date", options.due.label, Deadline.entries.associateWith { it.label }) { options.due = it }
+            HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ChoiceMenu(sort.getValue(options.sort), sort) { options.sort = it }
+                Box(Modifier.weight(1f)) {
+                    MenuChoice("Sort by", sort.getValue(options.sort), sort) { options.sort = it }
+                }
                 IconButton({ options.reverse = !options.reverse }) {
                     PixelIcon(if (options.reverse) "arrow-down" else "arrow-up", "Reverse")
                 }
             }
-            Button(close, Modifier.align(Alignment.End)) { Text("Done") }
         }
     }
 }
 
 @Composable
-private fun TaskFilter(title: String, values: List<String>, pick: (String) -> Unit) {
-    if (values.isNotEmpty()) ChoiceMenu(title, mapOf("" to "All") + values.associateWith { it }, pick)
+private fun TaskFilter(title: String, selected: String, values: List<String>, pick: (String) -> Unit) {
+    if (values.isNotEmpty()) MenuChoice(title, selected.ifEmpty { "All" }, mapOf("" to "All") + values.associateWith { it }, pick)
+}
+
+@Composable
+fun <T> MenuChoice(title: String, value: String, choices: Map<T, String>, pick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.fillMaxWidth().clickable { open = true }.heightIn(min = Tokens.rowAndroid),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+            Text(title, Modifier.weight(1f))
+            Text(value, Modifier.widthIn(max = 125.dp), color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
+            PixelIcon("chevron-right", small = true)
+        }
+        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
+            choices.forEach { (key, name) ->
+                DropdownMenuItem({ Text(name) }, { open = false; pick(key) })
+            }
+        }
+    }
 }
 
 @Composable
@@ -78,21 +110,27 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
         commands.folder.ui.tasks.change(page) { addTask(it, input.joinToString(" ")) }
         close()
     }
-    ModalBottomSheet(close, sheetState = expandedSheet()) {
-        Column(Modifier.imePadding().padding(horizontal = Tokens.fib13)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceMenu(priority.ifEmpty { "Priority" }, priorities.associateWith { it.ifEmpty { "None" } }) { priority = it }
-                AssistChip({ calendar = true }, { Text(due.ifEmpty { "Due date" }) })
+    androidx.activity.compose.BackHandler(onBack = close)
+    Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close))
+        Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
+                horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+                Bubble(priority.ifEmpty { "Priority" }, priorities.associateWith { it.ifEmpty { "None" } }) { priority = it }
+                BubbleButton(due.ifEmpty { "Due date" }) { calendar = true }
                 TagMenu("Project", rows.tags("+"), "+") { description = description.trimEnd() + " " + it }
                 TagMenu("Context", rows.tags("@"), "@") { description = description.trimEnd() + " " + it }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextField(description, { description = it }, Modifier.weight(1f).focusRequester(focus),
-                    placeholder = { Text("New task") }, singleLine = true,
+            Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
+                verticalAlignment = Alignment.CenterVertically) {
+                TextField(description, { description = it }, Modifier.weight(1f).focusRequester(focus).shadow(Tokens.fib3, CircleShape),
+                    placeholder = { Text("New task") }, singleLine = true, shape = CircleShape, colors = findColors(),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
                         if (description.isNotBlank()) add()
                     }))
-                FilledIconButton(::add, enabled = description.isNotBlank()) { PixelIcon("check", "Add") }
+                FilledIconButton(::add, Modifier.size(Tokens.barAndroid), enabled = description.isNotBlank()) {
+                    PixelIcon("check", "Add")
+                }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
@@ -101,8 +139,32 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
 }
 
 @Composable
+private fun BubbleButton(label: String, click: () -> Unit) {
+    Surface(click, shape = CircleShape, color = if (colors.dark) colors.surfaceControl else colors.surfaceBar,
+        contentColor = colors.text, shadowElevation = Tokens.fib3) {
+        Box(Modifier.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.fib13), contentAlignment = Alignment.Center) {
+            Text(label, style = styles.ui)
+        }
+    }
+}
+
+@Composable
+private fun Bubble(label: String, options: Map<String, String>, pick: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        BubbleButton(label) { menu = true }
+        DropdownMenu(menu, { menu = false }, properties = PopupProperties(focusable = false),
+            shape = MaterialTheme.shapes.large) {
+            options.forEach { (key, name) ->
+                DropdownMenuItem({ Text(name) }, { menu = false; pick(key) })
+            }
+        }
+    }
+}
+
+@Composable
 private fun TagMenu(name: String, values: List<String>, prefix: String, insert: (String) -> Unit) {
-    ChoiceMenu(name, values.associateWith { it } + (prefix to "New " + name.lowercase()), insert)
+    Bubble(name, values.associateWith { it } + (prefix to "New " + name.lowercase()), insert)
 }
 
 @Composable
@@ -141,7 +203,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             close()
         }
     }
-    ModalBottomSheet(close, sheetState = expandedSheet()) {
+    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surface) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -149,10 +211,11 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
                 Text("Task", Modifier.weight(1f), style = styles.uiSection)
                 FilledIconButton(::finish) { PixelIcon("check", "Save task") }
             }
-            TextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, isError = error)
+            TextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, isError = error,
+                shape = MaterialTheme.shapes.medium, colors = findColors())
             TaskDetails(priority, { priority = it }, due) { due = it }
             if (child == null) TextButton({ child = "" }) { Text("+  Add a subtask") }
-            else TextField(child.orEmpty(), { child = it }, singleLine = true, label = { Text("Subtask") })
+            else TextField(child.orEmpty(), { child = it }, singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(), label = { Text("Subtask") })
             TextButton({
                 commands.folder.ui.tasks.delete(page, source, row.line)
                 close()
