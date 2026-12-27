@@ -47,13 +47,20 @@ class Draft(val page: Page, cursor: Int) {
     }
 }
 
+private val frontMatter = Regex("""\A\uFEFF?---[ \t]*\r?\n(?s:.*?)(?m:^(?:---|\.\.\.)[ \t]*(?:\r?\n|\z))""")
+
+fun bodyStart(source: String): Int = frontMatter.find(source)?.range?.last?.plus(1) ?: 0
+
+fun listEnter(text: CharSequence?, start: Int, end: Int, yaml: Boolean): Boolean =
+    !yaml && start >= 0 && start == end && text?.toString() == "\n"
+
 class Editing(private val folder: Folder) {
     var draft by mutableStateOf<Draft?>(null)
         private set
 
     fun begin(page: Page, at: Int) {
         if (folder.writable && page.note != null && draft == null) {
-            draft = Draft(page, at.coerceIn(0, page.source.length))
+            draft = Draft(page, at.coerceIn(bodyStart(page.source), page.source.length))
         }
     }
 

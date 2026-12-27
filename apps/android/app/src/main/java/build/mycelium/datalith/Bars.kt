@@ -46,7 +46,7 @@ fun BoxScope.NavigationBars(
             visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
             enter = slideInVertically(), exit = slideOutVertically(),
         ) {
-            IconButton(onClick = { folder.ui.editing.begin(page, 0) },
+            IconButton(onClick = { folder.ui.editing.begin(page, bodyStart(page.source)) },
                 Modifier.statusBarsPadding().padding(top = Tokens.fib5, end = Tokens.fib8)) {
                 PixelIcon("pen", "Edit note")
             }
