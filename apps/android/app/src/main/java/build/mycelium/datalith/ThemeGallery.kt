@@ -28,7 +28,7 @@ fun ThemeGallery(prefs: Preferences) {
             try {
                 val theme = withContext(Dispatchers.IO) {
                     val bytes = requireNotNull(resolver.openInputStream(uri)).use {
-                        it.readNBytes(themeImportLimit().toInt() + 1)
+                        it.bounded(themeImportLimit().toInt())
                     }
                     importTheme(bytes)
                 }

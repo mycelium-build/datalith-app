@@ -1,0 +1,221 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.*
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.IntentCompat
+import kotlinx.coroutines.*
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+class ShareActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        build.mycelium.datalith.core.start(filesDir.path)
+        enableEdgeToEdge()
+        setContent { DatalithTheme { ShareSheet(intent) { finish() } } }
+    }
+}
+
+fun InputStream.bounded(limit: Int): ByteArray {
+    val result = ByteArrayOutputStream()
+    val buffer = ByteArray(16384)
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) break
+        require(result.size() + n <= limit)
+        result.write(buffer, 0, n)
+    }
+    return result.toByteArray()
+}
+
+private data class SharedContent(
+    val title: String, val body: String, val filename: String? = null,
+    val data: ByteArray? = null, val text: Boolean = false,
+) {
+    fun save(vault: MobileVault, parent: String, name: String) {
+        if (data == null || filename == null) {
+            vault.saveSharedNote(parent, name, body)
+            return
+        }
+        val path = vault.saveSharedFile(parent, name, filename, data, text)
+        if (body.isNotEmpty()) {
+            val note = vault.readText(path)
+            vault.save(path, note, note.trimEnd() + "\n\n" + body + "\n")
+        }
+    }
+}
+
+private fun receive(context: Context, intent: Intent): SharedContent {
+    require(intent.action == Intent.ACTION_SEND)
+    val clip = intent.clipData
+    require(clip == null || clip.itemCount == 1)
+    val suggested = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+    val body = (intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clip?.getItemAt(0)?.text)?.toString().orEmpty()
+    require('\u0000' !in body)
+    val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: clip?.getItemAt(0)?.uri
+    if (uri == null) {
+        require(body.isNotBlank())
+        return SharedContent(sharedNoteTitle(suggested, body), body)
+    }
+    require(uri.scheme == "content")
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri) ?: intent.type.orEmpty()
+    val display = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+    val suffix = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { ".$it" }.orEmpty()
+    val name = safeSharedFilename(display ?: "Shared$suffix")
+    val bytes = requireNotNull(resolver.openInputStream(uri)).use { it.bounded(sharedFileLimitBytes().toInt()) }
+    val plain = mime.startsWith("text/") || name.endsWith(".txt", true)
+    val caption = body.takeUnless { it == name || it == suggested || plain && bytes.contentEquals(it.toByteArray()) }.orEmpty()
+    return SharedContent(sharedNoteTitle(suggested, name.substringBeforeLast('.')), caption, name, bytes,
+        plain && caption.isEmpty())
+}
+
+@Composable
+private fun ShareSheet(intent: Intent, close: () -> Unit) {
+    val context = LocalContext.current
+    var content by remember { mutableStateOf<SharedContent?>(null) }
+    var error by remember { mutableStateOf(false) }
+    LaunchedEffect(intent) {
+        try {
+            content = withContext(Dispatchers.IO) { receive(context, intent) }
+        } catch (_: Exception) {
+            error = true
+        }
+    }
+    var saving by remember { mutableStateOf(false) }
+    val dismiss = { if (!saving) close() }
+    ModalBottomSheet(dismiss, sheetState = expandedSheet(), containerColor = colors.surfaceSidebar) {
+        Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.marginAndroid)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(dismiss, enabled = !saving) { PixelIcon("close", "Cancel") }
+                Text("New note", style = styles.uiSection)
+            }
+            if (error) Text("Could not read the shared item. Files can be up to 20 MB.", color = colors.danger)
+            else if (content == null) LinearProgressIndicator()
+            content?.let { item -> ShareForm(item, saving, { saving = it }, close) }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (Boolean) -> Unit, close: () -> Unit) {
+    val context = LocalContext.current
+    val recent = remember { RecentFolders(context) }
+    val scope = rememberCoroutineScope()
+    var title by rememberSaveable { mutableStateOf(item.title) }
+    var tree by rememberSaveable { mutableStateOf(recent.last ?: recent.all.firstOrNull()?.uri) }
+    var parent by rememberSaveable { mutableStateOf("") }
+    var children by remember(tree) { mutableStateOf(emptyList<String>()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val choose = rememberLauncherForActivityResult(OpenDocumentTree()) { result ->
+        if (result != null) {
+            runCatching { recent.grant(result); tree = result; parent = "" }
+                .onFailure { problem = "This folder is unavailable." }
+        }
+    }
+    LaunchedEffect(tree) {
+        problem = null
+        val selected = tree ?: return@LaunchedEffect
+        try {
+            val (name, folders) = withContext(Dispatchers.IO) {
+                val provider = SafProvider(context, selected)
+                check(provider.writable)
+                provider.name to MobileVault(provider, true).use { it.entries().filter(Entry::folder).map(Entry::path) }
+            }
+            recent.remember(selected, name)
+            children = listOf("") + folders
+        } catch (_: Exception) {
+            problem = "Choose a writable folder."
+        }
+    }
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title") })
+        SharedPreview(item)
+        HorizontalDivider()
+        ShareDestination(recent.all, tree, { tree = it; parent = "" }, { choose.launch(null) })
+        if (children.isNotEmpty()) ChoiceMenu("Folder · " + parent.ifEmpty { "Root" },
+            children.associateWith { it.ifEmpty { "Root" } }) { parent = it }
+        problem?.let { Text(it, color = colors.danger) }
+    }
+    Button({
+        val selected = tree ?: return@Button
+        val destination = parent
+        val name = title.trim()
+        busy(true)
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO + NonCancellable) {
+                    val provider = SafProvider(context, selected)
+                    check(provider.writable)
+                    MobileVault(provider, false).use { item.save(it, destination, name) }
+                }
+                close()
+            } catch (_: Exception) {
+                problem = "Could not save this item. Check the folder and title."
+            } finally {
+                busy(false)
+            }
+        }
+    }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
+        enabled = !saving && children.isNotEmpty() && title.isNotBlank() && invalidNameText(title) == null) {
+        PixelIcon("check")
+        Text(if (saving) "  Saving…" else "  Save")
+    }
+}
+
+@Composable
+private fun SharedPreview(item: SharedContent) {
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item) {
+        val bytes = item.data ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            options.inSampleSize = (maxOf(options.outWidth, options.outHeight) / 800).coerceAtLeast(1)
+            options.inJustDecodeBounds = false
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+        }
+    }
+    image?.let { Image(it, item.filename, Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
+    item.filename?.let { Text(it, color = colors.textMuted) }
+    if (item.body.isNotBlank()) Text(item.body, maxLines = 12, color = colors.textMuted)
+}
+
+@Composable
+private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Unit, choose: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ menu = true }) {
+            Text("Vault · " + (all.find { it.uri == tree }?.name ?: "Choose a vault"))
+            PixelIcon("chevron-down", small = true)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            all.forEach { recent ->
+                MenuRow(recent.name + " · " + recent.location, "folder") { menu = false; select(recent.uri) }
+            }
+            MenuRow("Open a folder", "folder-plus") { menu = false; choose() }
+        }
+    }
+}
