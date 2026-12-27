@@ -44,6 +44,18 @@ struct ReadingMatches {
     }
   }
 
+  init(_ passage: Passage, document: OpenDocument) {
+    var found = ReadingMatches(passage.query, document: document)
+    if found.results.isEmpty { found = ReadingMatches(passage.excerpt, document: document) }
+    if case .note(let note) = document.content, !passage.snippet.isEmpty,
+      let range = note.text.range(of: passage.snippet, options: [.caseInsensitive, .diacriticInsensitive]) {
+      let start = NSRange(range, in: note.text).location
+      let row = note.paragraphs.lastIndex { Int($0.block.sourceStart) <= start } ?? 0
+      if let index = found.results.firstIndex(where: { $0.paragraph >= row }) { found.current = index }
+    }
+    if let match = found.selected { results = [match] }
+  }
+
   var count: String { results.isEmpty ? "0/0" : "\(current + 1)/\(results.count)" }
   var selected: Match? { results.indices.contains(current) ? results[current] : nil }
 

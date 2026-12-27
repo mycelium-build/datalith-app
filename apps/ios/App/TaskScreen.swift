@@ -9,6 +9,9 @@ struct TaskScreen: View {
   let hideBars: (Bool) -> Void
   let updated: (OpenDocument) -> Void
   @AppStorage("tasksDoneLast") private var doneLast = false
+  @Environment(\.passage) private var passage
+  @State private var lit: UInt64?
+  @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var filters = TaskFilters()
   @State private var collapsed: Set<UInt64> = []
   @State private var editing: TaskRow?
@@ -41,11 +44,18 @@ struct TaskScreen: View {
             edit: { editing = row },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
             .disabled(folder.readOnly || adding)
+            .background(lit == row.line ? Colors.highlight : .clear)
+            .id(row.line)
         }
       }
+      .scrollTargetLayout()
       .padding(.horizontal, Tokens.marginIos)
       .padding(.bottom, layout.insets.bottom + Tokens.fib13)
       .frame(maxWidth: Tokens.measure)
+    }
+    .scrollPosition($position)
+    .task(id: passage) {
+      if let passage { await reveal(passage) }
     }
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars) { finding = true })
@@ -64,6 +74,23 @@ struct TaskScreen: View {
     .alert("Task Could Not Be Saved", isPresented: editing == nil ? errorAlert : .constant(false)) {} message: {
       Text(failure ?? "")
     }
+  }
+
+  private func reveal(_ hit: Passage) async {
+    filters = TaskFilters()
+    collapsed.removeAll()
+    query = ""
+    finding = false
+    let list = filters.list(current, collapsed: [], query: "", doneLast: doneLast)
+    let target = list.rows.first { row in
+      (row.description + " " + row.tags).localizedStandardContains(hit.excerpt)
+    }
+    await Task.yield()
+    guard !Task.isCancelled, let target else { return }
+    lit = target.line
+    position.scrollTo(id: target.line, anchor: .center)
+    try? await Task.sleep(for: .seconds(1.6))
+    if !Task.isCancelled { lit = nil }
   }
 
   private var errorAlert: Binding<Bool> {

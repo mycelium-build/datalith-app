@@ -7,6 +7,7 @@ struct NoteToolbar: ToolbarContent {
   let actions: TabActions
   let navigate: (NoteTabs.Action) -> Void
   let showTabs: () -> Void
+  let search: () -> Void
   let edit: () -> Void
   let editing: Bool
 
@@ -99,6 +100,7 @@ struct NoteToolbar: ToolbarContent {
     if !editing && tabs.current.document?.source != nil {
       ToolbarItem(placement: .topBarTrailing) { pen }
     }
+    if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }
     ToolbarItem(placement: .topBarTrailing) {
       toggle(.outline, "Outline", .panelRight, .panelRightFilled)
         .disabled(tabs.current.document?.headings == nil)
@@ -111,8 +113,13 @@ struct NoteToolbar: ToolbarContent {
     }
   }
 
+  private var magnifier: some View {
+    Button(action: search) { PixelIcon(.search) }.accessibilityLabel("Search the Vault")
+  }
+
   private var tabCount: some ToolbarContent {
-    ToolbarItem(placement: .bottomBar) {
+    ToolbarItemGroup(placement: .bottomBar) {
+      magnifier
       Button(action: showTabs) {
         Text(tabs.tabs.count.formatted())
           .textStyle(.caption)

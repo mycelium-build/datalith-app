@@ -49,6 +49,7 @@ struct NoteScreen: View {
   let edit: (Int) -> Void
   let hideBars: (Bool) -> Void
   @State private var onTop = true
+  @Environment(\.passage) private var passage
   @State private var finding = false
   @State private var query = ""
   @State private var matches = ReadingMatches()
@@ -96,7 +97,9 @@ struct NoteScreen: View {
         .padding(.top, top)
       }
     }
+    .task(id: passage) { await reveal() }
     .onChange(of: query) { _, value in
+      guard finding else { return }
       matches = ReadingMatches(value, document: document)
       move(0)
     }
@@ -116,6 +119,18 @@ struct NoteScreen: View {
     .contentMargins(.top, margin, for: .scrollContent)
     .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
     .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
+  }
+
+  private func reveal() async {
+    guard let passage else { return }
+    finding = false
+    query = ""
+    await Task.yield()
+    guard !Task.isCancelled else { return }
+    matches = ReadingMatches(passage, document: document)
+    move(0)
+    try? await Task.sleep(for: .seconds(1.6))
+    if !Task.isCancelled && !finding { matches = ReadingMatches() }
   }
 
   private func move(_ step: Int) {

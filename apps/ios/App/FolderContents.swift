@@ -8,6 +8,7 @@ struct FolderContents: View {
   @Environment(\.openWindow) private var openWindow
   let openFolder: () -> Void
   @State private var imageSizes = ImageSizes()
+  @State private var searching = false
   @State private var draft: NoteDraft?
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
@@ -76,11 +77,16 @@ struct FolderContents: View {
     .ignoresSafeArea(.container)
     .toolbar {
       NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions,
-        navigate: { navigate($0, layout) }, showTabs: navigation.showTabs,
+        navigate: { navigate($0, layout) }, showTabs: navigation.showTabs, search: { searching = true },
         edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
     }
     .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
+    .sheet(isPresented: $searching) {
+      VaultSearch(folder: folder, recents: navigation.recent.compactMap { folder.files[$0] }) {
+        navigate($0, layout)
+      }
+    }
     .sheet(isPresented: navigation.tabSheet) {
       OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
     }
@@ -182,6 +188,7 @@ struct FolderContents: View {
         .padding(.bottom, layout.insets.bottom)
     } else if let document = navigation.document {
       content(document, layout)
+        .environment(\.passage, navigation.passage)
         .id(document.entry.path)
         .id(navigation.tabs.current.id)
     } else if navigation.requested != nil {

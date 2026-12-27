@@ -21,24 +21,26 @@ extension EnvironmentValues {
   @Entry var fileCommands: FileCommands?
 }
 
+extension Entry {
+  var displayTitle: String {
+    switch icon {
+    case "base", "todo": (title as NSString).deletingPathExtension
+    default: title
+    }
+  }
+}
+
 struct FileTitle: View {
   let entry: Entry
 
   @Environment(\.readingMarks) private var marks
-
-  private var title: String {
-    switch entry.icon {
-    case "base", "todo": (entry.title as NSString).deletingPathExtension
-    default: entry.title
-    }
-  }
 
   var body: some View {
     Menu {
       FileMenu(entry: entry)
     } label: {
       HStack(spacing: Tokens.fib8) {
-        Text(marks.text(title)).textStyle(.noteTitle).multilineTextAlignment(.leading)
+        Text(marks.text(entry.displayTitle)).textStyle(.noteTitle).multilineTextAlignment(.leading)
         PixelIcon(.chevronDown, size: Tokens.iconSm).foregroundStyle(Colors.textMuted)
       }
       .foregroundStyle(Colors.text)

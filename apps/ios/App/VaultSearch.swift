@@ -1,0 +1,191 @@
+import SwiftUI
+
+struct Passage: Equatable {
+  let id = UUID()
+  let query: String
+  let snippet: String
+  let excerpt: String
+
+  init(_ query: String, _ hit: RankedHit?) {
+    self.query = query
+    snippet = hit?.snippet.trimmingCharacters(in: CharacterSet(charactersIn: "… \n")) ?? ""
+    if let hit, let range = hit.highlights.first {
+      excerpt = (hit.snippet as NSString).substring(with: range.bounds)
+    } else {
+      excerpt = query
+    }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var passage: Passage?
+}
+
+private extension MatchRange {
+  var bounds: NSRange { NSRange(location: Int(start), length: Int(end - start)) }
+}
+
+private struct SearchRow: Identifiable {
+  let entry: Entry
+  var hit: RankedHit?
+  var id: String { entry.path }
+
+  static func ranked(_ names: [Entry], _ hits: [RankedHit], folder: OpenFolder) -> [SearchRow] {
+    var byName = Dictionary(hits.map { ($0.item.path, $0) }, uniquingKeysWith: { first, _ in first })
+    let matches = names.map { SearchRow(entry: $0, hit: byName.removeValue(forKey: $0.path)) }
+    return matches + hits.compactMap { hit in
+      guard byName[hit.item.path] != nil, let file = folder.files[hit.item.path] else { return nil }
+      return SearchRow(entry: file, hit: hit)
+    }
+  }
+}
+
+struct VaultSearch: View {
+  let folder: OpenFolder
+  let recents: [Entry]
+  let pick: (NoteTabs.Action) -> Void
+  @Environment(\.dismiss) private var dismiss
+  @FocusState private var focused: Bool
+  @State private var query = ""
+  @State private var detent = PresentationDetent.medium
+  @State private var rows: [SearchRow] = []
+  @State private var loading = false
+  @State private var failure: String?
+  private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  var body: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        if term.isEmpty {
+          Text("Recents").textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+          ForEach(recents, id: \.path) { entry in row(SearchRow(entry: entry)) }
+        } else {
+          ForEach(rows) { item in row(item) }
+          if loading { ProgressView().frame(maxWidth: .infinity) }
+          else if let failure { Text(failure).foregroundStyle(Colors.danger) }
+          else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
+        }
+      }
+      .id(term)
+      .padding(.horizontal, Tokens.marginIos)
+      .padding(.top, Tokens.fib34)
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .safeAreaInset(edge: .bottom) { field }
+    .task(id: term) { await search(term) }
+    .presentationBackground(Colors.surfaceSidebar)
+    .presentationDetents([.medium, .large], selection: $detent)
+    .presentationDragIndicator(.visible)
+    .onAppear { focused = true }
+  }
+
+  private var field: some View {
+    HStack(spacing: Tokens.fib8) {
+      HStack(spacing: Tokens.fib8) {
+        PixelIcon(.search)
+        TextField("Search the Vault", text: $query)
+          .focused($focused)
+          .autocorrectionDisabled()
+          .textInputAutocapitalization(.never)
+          .submitLabel(.search)
+          .onSubmit { if let first = rows.first { open(first) } }
+        if !query.isEmpty {
+          Button { query = ""; focused = true } label: {
+            PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+          }
+          .accessibilityLabel("Clear")
+        }
+      }
+      .padding(.leading, Tokens.fib13)
+      .frame(height: Tokens.barIos)
+      .glassEffect()
+      Button { dismiss() } label: {
+        PixelIcon(.close).frame(width: Tokens.barIos, height: Tokens.barIos)
+      }
+      .glassEffect(.regular.interactive(), in: .circle)
+      .accessibilityLabel("Close")
+    }
+    .foregroundStyle(Colors.text)
+    .padding(Tokens.fib13)
+  }
+
+  private func search(_ text: String) async {
+    rows = []
+    failure = nil
+    guard !text.isEmpty else { loading = false; return }
+    detent = .large
+    loading = true
+    let names = await Task.detached { [folder] in
+      searchNames(entries: Array(folder.files.values), query: text)
+    }.value
+    guard !Task.isCancelled else { return }
+    rows = names.map { SearchRow(entry: $0) }
+    do {
+      while folder.catalog.state() == .loading {
+        try await Task.sleep(for: .milliseconds(150))
+      }
+      let ranked = try await Task.detached { [folder] in
+        let hits = try folder.catalog.search(query: text)
+        return SearchRow.ranked(names, hits, folder: folder)
+      }.value
+      guard !Task.isCancelled else { return }
+      rows = ranked
+    } catch {
+      guard !Task.isCancelled else { return }
+      failure = (error as? VaultError)?.message ?? error.localizedDescription
+    }
+    loading = false
+  }
+
+  private func open(_ item: SearchRow) {
+    dismiss()
+    pick(term.isEmpty ? .open(item.entry) : .result(item.entry, Passage(term, item.hit)))
+  }
+
+  private func row(_ item: SearchRow) -> some View {
+    Button { open(item) } label: {
+      HStack(alignment: .top, spacing: Tokens.fib13) {
+        PixelIcon(Icon(rawValue: item.entry.icon) ?? .file)
+        VStack(alignment: .leading, spacing: Tokens.fib5) {
+          HStack {
+            Text(name(item.entry.displayTitle)).textStyle(.ui).lineLimit(1)
+            Spacer()
+            if let hit = item.hit {
+              let color = hit.displayScore == 100 ? Colors.prioCInk : Colors.prioDInk
+              Text(hit.score.formatted(.number.precision(.fractionLength(2))))
+                .textStyle(.caption).foregroundStyle(color)
+                .padding(.horizontal, Tokens.fib8).padding(.vertical, Tokens.fib2)
+                .background(color.opacity(0.13))
+            }
+          }
+          if let hit = item.hit, !hit.snippet.isEmpty {
+            Text(snippet(hit)).lineLimit(3).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+          } else if !item.entry.parent.isEmpty {
+            Text(item.entry.parent).lineLimit(1).textStyle(.caption).foregroundStyle(Colors.textMuted)
+          }
+        }
+      }
+      .foregroundStyle(Colors.text)
+      .multilineTextAlignment(.leading)
+      .padding(.vertical, Tokens.fib13)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .overlay(alignment: .bottom) { Colors.hairline.frame(height: Tokens.borderWidth) }
+  }
+
+  private func name(_ title: String) -> AttributedString {
+    var result = AttributedString(title)
+    for range in TextMatches(term, in: title, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
+      result.highlight(range)
+    }
+    return result
+  }
+
+  private func snippet(_ hit: RankedHit) -> AttributedString {
+    var result = AttributedString(hit.snippet)
+    for match in hit.highlights { result.highlight(match.bounds) }
+    return result
+  }
+}
