@@ -19,30 +19,44 @@ import kotlinx.coroutines.*
 
 @Composable
 fun Library(folder: Folder, choose: () -> Unit) {
-    val tabs = folder.tabs
     var panel by rememberSaveable { mutableStateOf(Panel.Files) }
+    val scope = rememberCoroutineScope()
+    val files = remember { FileCommands(folder, scope) { panel = Panel.Closed } }
+    CompositionLocalProvider(LocalFiles provides files) {
+        Box(Modifier.fillMaxSize()) {
+            LibraryBody(folder, choose, panel) { panel = it }
+            FileDialog(files)
+            SnackbarHost(files.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
+                .padding(bottom = Tokens.barAndroid + Tokens.fib34))
+        }
+    }
+}
+
+@Composable
+private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
+    val tabs = folder.tabs
     val draft = folder.editing.draft
     if (draft != null) {
         Editor(folder, draft)
         return
     }
     val navigate = { entry: Entry, action: Visit ->
-        panel = Panel.Closed
+        setPanel(Panel.Closed)
         if (action != Visit.Open || entry != tabs.current.page?.entry) requested = entry to action
     }
     LoadPage(folder, requested) { requested = null }
-    LibraryBack(panel, tabs.current, navigate, { panel = Panel.Closed })
+    LibraryBack(panel, tabs.current, navigate, { setPanel(Panel.Closed) })
     val tab = tabs.current
     val page = tab.page
     val toolbar = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
-    Panels(panel, page?.note != null, { panel = it },
+    Panels(panel, page?.note != null, setPanel,
         files = { FileTree(folder, page?.entry?.path, choose, navigate) },
         outline = {
             if (page?.note != null) Outline(page, tab.scroll, toolbar) {
                 tab.scroll.requestScrollToItem(it, if (it == 0) 0 else -toolbar)
-                panel = Panel.Closed
+                setPanel(Panel.Closed)
             }
         },
     ) {

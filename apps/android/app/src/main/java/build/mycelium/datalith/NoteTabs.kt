@@ -17,6 +17,14 @@ class Tab {
     var scroll by mutableStateOf(LazyListState())
         private set
 
+    fun updateHistory(resolve: (Entry) -> Entry?) {
+        for (stack in listOf(past, future)) {
+            val changed = stack.mapNotNull { place -> resolve(place.entry)?.let { place.copy(entry = it) } }
+            stack.clear()
+            stack.addAll(changed)
+        }
+    }
+
     fun reload(next: Page?) { page = next }
 
     fun show(next: Page, action: Visit) {

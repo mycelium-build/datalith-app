@@ -39,7 +39,7 @@ fun BoxScope.NavigationBars(
         if (page != null) Box(Modifier.fillMaxWidth().background(colors.surfaceSidebar)
             .statusBarsPadding().heightIn(min = Tokens.barAndroid).padding(horizontal = Tokens.marginAndroid),
             contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.padding(end = Tokens.barAndroid)) { FileTitle(page.entry, navigate, compact = true) }
+            Box(Modifier.padding(end = Tokens.barAndroid)) { FileTitle(page.entry, compact = true) }
         }
     }
     if (page?.note != null && folder.writable) {
@@ -73,7 +73,8 @@ fun BoxScope.NavigationBars(
                     }
                 }
             }
-            Spacer(Modifier.width(Tokens.barAndroid + Tokens.fib8))
+            Spacer(Modifier.width(Tokens.fib8))
+            Box(Modifier.size(Tokens.barAndroid)) { CreateButton(false) }
         }
     }
 }
@@ -94,7 +95,7 @@ private fun Arrow(icon: String, label: String, entry: Entry?, pick: (Entry) -> U
 }
 
 @Composable
-fun FileTitle(entry: Entry, navigate: (Entry, Visit) -> Unit, compact: Boolean = false) {
+fun FileTitle(entry: Entry, compact: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.heightIn(min = Tokens.rowAndroid).clickable { menu = true },
@@ -104,16 +105,6 @@ fun FileTitle(entry: Entry, navigate: (Entry, Visit) -> Unit, compact: Boolean =
             Spacer(Modifier.width(Tokens.fib8))
             PixelIcon("chevron-down", "File menu", colors.textMuted, small = true)
         }
-        FileMenu(menu, { menu = false }) { navigate(entry, Visit.NewTab) }
-    }
-}
-
-@Composable
-fun FileMenu(open: Boolean, dismiss: () -> Unit, newTab: () -> Unit) {
-    DropdownMenu(expanded = open, onDismissRequest = dismiss, containerColor = colors.surfaceControl) {
-        DropdownMenuItem(
-            text = { Text("Open in a new tab") }, leadingIcon = { PixelIcon("plus") },
-            onClick = { dismiss(); newTab() },
-        )
+        FileMenu(entry, menu) { menu = false }
     }
 }

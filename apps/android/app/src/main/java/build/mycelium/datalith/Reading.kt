@@ -62,7 +62,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
         ) {
             item {
                 Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
-                    Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry, navigate) }
+                    Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry) }
                     if (!note?.properties.isNullOrEmpty()) Properties(reader, note.properties)
                 }
             }

@@ -35,8 +35,9 @@ fun Editor(folder: Folder, draft: Draft) {
     }
     val ink = colors
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        Text(draft.page.entry.title, Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib13),
-            style = Styles.noteTitle)
+        Box(Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
+            FileTitle(draft.page.entry)
+        }
         AndroidView(
             factory = { field.apply { post { keyboard(true) } } },
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.marginAndroid),

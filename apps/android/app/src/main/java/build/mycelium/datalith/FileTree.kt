@@ -40,11 +40,12 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
                             else -> folder.expanded += entry.path
                         }
                     }
-                    FileMenu(menu, { menu = false }) { navigate(entry, Visit.NewTab) }
+                    FileMenu(entry, menu) { menu = false }
                 }
             }
         }
         if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
+        CreateButton(true, Modifier.align(Alignment.End).padding(end = Tokens.fib8))
         Button(onClick = choose, Modifier.padding(Tokens.fib8).heightIn(min = Tokens.barAndroid),
             colors = ButtonDefaults.buttonColors(colors.surfaceControl, colors.text)) {
             PixelIcon("folder")
@@ -67,7 +68,7 @@ private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, hold: () -
         Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
             .background(if (active) colors.selection else Color.Transparent)
             .semantics { selected = active }.combinedClickable(onClick = click,
-                onLongClick = if (entry.folder) null else hold, onLongClickLabel = "File menu")
+                onLongClick = hold, onLongClickLabel = "File menu")
             .padding(start = Tokens.fib8 + Tokens.fib21 * indent, end = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib13),
         verticalAlignment = Alignment.CenterVertically,

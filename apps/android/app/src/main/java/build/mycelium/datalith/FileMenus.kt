@@ -1,0 +1,141 @@
+package build.mycelium.datalith
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.*
+
+@Composable
+fun CreateButton(includeFolder: Boolean, modifier: Modifier = Modifier) {
+    val commands = LocalFiles.current
+    if (!commands.folder.writable) return
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        FloatingActionButton(onClick = { open = true }, containerColor = colors.accent,
+            contentColor = colors.textOnAccent) { PixelIcon("plus", "Create") }
+        DropdownMenu(open, { open = false }, containerColor = colors.surfaceControl) {
+            CreateOptions("", includeFolder) { open = false }
+        }
+    }
+}
+
+@Composable
+private fun CreateOptions(parent: String, includeFolder: Boolean, dismiss: () -> Unit) {
+    val files = LocalFiles.current
+    @Composable fun item(title: String, icon: String, kind: TextKey) {
+        MenuRow(title, icon) { dismiss(); files.dialog = FileCommand.Create(parent, kind) }
+    }
+    item("Note", "note", TextKey.NEW_NOTE)
+    item("Base", "base", TextKey.NEW_BASE)
+    item("Todo", "todo", TextKey.NEW_TASKS)
+    if (includeFolder) {
+        HorizontalDivider()
+        item("New folder", "folder-plus", TextKey.NEW_FOLDER)
+    }
+}
+
+@Composable
+fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
+    val files = LocalFiles.current
+    val context = LocalContext.current
+    val writable = files.folder.writable
+    DropdownMenu(expanded = open, onDismissRequest = dismiss, containerColor = colors.surfaceControl) {
+        if (writable) {
+            Row(Modifier.padding(horizontal = Tokens.fib8)) {
+                MenuAction("Rename", "pen") { dismiss(); files.dialog = FileCommand.Rename(entry) }
+                MenuAction("Move", "move") { dismiss(); files.dialog = FileCommand.Move(entry) }
+                MenuAction("Duplicate", "copy") { dismiss(); files.duplicate(entry) }
+            }
+            HorizontalDivider()
+        }
+        if (!entry.folder) {
+            MenuRow("Open in a new tab", "plus") { dismiss(); files.openNew(entry) }
+        } else if (writable) {
+            Text("Create here", Modifier.padding(Tokens.fib13), style = Styles.caption, color = colors.textMuted)
+            CreateOptions(entry.path, true, dismiss)
+            HorizontalDivider()
+        }
+        MenuRow("Copy path", "folder") { dismiss(); files.copy(context, entry.path) }
+        datalithLink(files.folder.name, entry.path)?.let { link ->
+            MenuRow("Copy Datalith link", "link") { dismiss(); files.copy(context, link) }
+        }
+        if (!entry.folder) MenuRow("Share", "share") { dismiss(); files.share(context, entry) }
+        if (writable) {
+            HorizontalDivider()
+            MenuRow("Delete", "trash") { dismiss(); files.dialog = FileCommand.Delete(entry) }
+        }
+    }
+}
+
+@Composable
+private fun MenuAction(label: String, icon: String, click: () -> Unit) {
+    TextButton(onClick = click) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PixelIcon(icon, tint = colors.text)
+            Text(label, style = Styles.uiSecondary, color = colors.text)
+        }
+    }
+}
+
+@Composable
+fun MenuRow(label: String, icon: String, click: () -> Unit) {
+    DropdownMenuItem(text = { Text(label) }, onClick = click,
+        leadingIcon = { PixelIcon(icon, tint = if (icon == "trash") colors.danger else colors.text) })
+}
+
+@Composable
+fun FileDialog(files: FileCommands) {
+    val close = { files.dialog = null }
+    when (val dialog = files.dialog) {
+        is FileCommand.Create -> NameDialog(text(dialog.kind), "", close) { files.create(dialog, it) }
+        is FileCommand.Rename -> NameDialog("Rename", dialog.entry.title, close) {
+            files.relocate(dialog.entry, name = it)
+        }
+        is FileCommand.Move -> MoveDialog(files, dialog.entry, close)
+        is FileCommand.Delete -> AlertDialog(onDismissRequest = close,
+            title = { Text("Delete “${dialog.entry.title}”?") },
+            confirmButton = { TextButton({ files.delete(dialog.entry) }) { Text("Delete", color = colors.danger) } },
+            dismissButton = { TextButton(close) { Text("Cancel") } })
+        null -> Unit
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, before: String, close: () -> Unit, submit: (String) -> Unit) {
+    var name by remember { mutableStateOf(before) }
+    val focus = remember { FocusRequester() }
+    val error = invalidNameText(name)
+    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        Column {
+            OutlinedTextField(name, { name = it }, Modifier.focusRequester(focus), singleLine = true,
+                label = { Text("Name") })
+            if (name.isNotEmpty() && error != null) Text(error, style = Styles.caption, color = colors.danger)
+        }
+    }, confirmButton = {
+        IconButton(onClick = { submit(name) }, enabled = error == null && name != before) {
+            PixelIcon("check", "Confirm")
+        }
+    }, dismissButton = { TextButton(close) { Text("Cancel") } })
+}
+
+@Composable
+private fun MoveDialog(files: FileCommands, entry: Entry, close: () -> Unit) {
+    val folders = files.folder.entries.filter { it.folder && it != entry && !it.path.startsWith(entry.path + "/") }
+    val choices = (listOf("") + folders.map { it.path }).filter { it != entry.parent }
+    AlertDialog(onDismissRequest = close, title = { Text("Move to") }, text = {
+        LazyColumn(Modifier.heightIn(max = 400.dp)) {
+            if (choices.isEmpty()) item { Text("No other folder") }
+            items(choices) { path ->
+                TextButton(onClick = { files.relocate(entry, parent = path) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(path.ifEmpty { files.folder.name })
+                }
+            }
+        }
+    }, confirmButton = { TextButton(close) { Text("Cancel") } })
+}

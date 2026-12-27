@@ -1,0 +1,140 @@
+package build.mycelium.datalith
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import build.mycelium.datalith.core.*
+import kotlinx.coroutines.*
+
+sealed interface FileCommand {
+    data class Create(val parent: String, val kind: TextKey) : FileCommand
+    data class Rename(val entry: Entry) : FileCommand
+    data class Move(val entry: Entry) : FileCommand
+    data class Delete(val entry: Entry) : FileCommand
+}
+
+val LocalFiles = staticCompositionLocalOf<FileCommands> { error("Folder not open") }
+
+class FileCommands(
+    val folder: Folder,
+    private val scope: CoroutineScope,
+    private val closePanel: () -> Unit,
+) {
+    var dialog by mutableStateOf<FileCommand?>(null)
+    val messages = SnackbarHostState()
+    var busy by mutableStateOf(false)
+        private set
+
+    private fun perform(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                if (folder.editing.draft != null) folder.editing.finish()
+                if (folder.editing.draft == null) action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notifyUser(when (e) {
+                    is VaultException.Conflict -> "The file changed or that name is already in use."
+                    is VaultException.Indexing -> "The folder is still loading."
+                    else -> "Could not complete the file operation."
+                })
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun notifyUser(message: String) {
+        scope.launch { messages.showSnackbar(message, withDismissAction = true) }
+    }
+
+    fun openNew(entry: Entry) = perform {
+        folder.tabs.show(folder.read(entry), Visit.NewTab)
+        closePanel()
+    }
+
+    fun create(request: FileCommand.Create, name: String) = perform {
+        val path = withContext(Dispatchers.IO) { folder.vault.createItem(request.parent, request.kind, name) }
+        folder.refresh()
+        dialog = null
+        if (request.parent.isNotEmpty()) folder.expanded.add(request.parent)
+        val file = folder.files[path] ?: return@perform
+        val page = folder.read(file)
+        folder.tabs.show(page, Visit.Open)
+        closePanel()
+        if (page.note != null) folder.editing.begin(page, 0)
+    }
+
+    fun duplicate(entry: Entry) = perform {
+        val path = withContext(Dispatchers.IO) { folder.catalog.duplicate(entry.path) }
+        folder.refresh()
+        notifyUser("Created " + path.substringAfterLast('/'))
+    }
+
+    fun relocate(entry: Entry, name: String? = null, parent: String = "") = perform {
+        val result = withContext(Dispatchers.IO) {
+            if (name == null) folder.catalog.moveItem(entry.path, parent)
+            else folder.catalog.renameItem(entry.path, name)
+        }
+        dialog = null
+        folder.reconcile(entry.path, result.path)
+        if (result.failed.isNotEmpty()) notifyUser("Some links could not be updated.")
+    }
+
+    fun delete(entry: Entry) = perform {
+        val id = withContext(Dispatchers.IO) {
+            folder.catalog.deleteItem(entry.path)
+            folder.catalog.undoOptions().firstOrNull { it.path == entry.path }?.id
+        }
+        dialog = null
+        folder.reconcile(entry.path, null)
+        scope.launch {
+            val result = messages.showSnackbar("Deleted " + entry.title, if (id == null) null else "Undo",
+                withDismissAction = true, duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed && id != null) restore(id)
+        }
+    }
+
+    private fun restore(id: String) = perform {
+        withContext(Dispatchers.IO) { folder.catalog.undoDeleteById(id) }
+        folder.refresh()
+    }
+
+    fun copy(context: Context, value: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("Datalith", value))
+    }
+
+    fun share(context: Context, entry: Entry) = perform {
+        val uri = folder.provider.uri(entry.path)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(entry.title, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(send, entry.title))
+    }
+}
+
+private suspend fun Folder.reconcile(old: String, next: String?) {
+    refresh()
+    fun moved(path: String): String? {
+        if (path != old && !path.startsWith("$old/")) return path
+        return next?.plus(path.removePrefix(old))
+    }
+    val directories = expanded.mapNotNull(::moved)
+    expanded.clear()
+    expanded.addAll(directories)
+    tabs.all.forEach { tab ->
+        tab.updateHistory { entry -> moved(entry.path)?.let(files::get) }
+        val path = tab.page?.entry?.path ?: return@forEach
+        val entry = moved(path)?.let(files::get)
+        tab.reload(entry?.let { read(it) })
+    }
+}
