@@ -158,7 +158,7 @@ class FileCommands(
     }
 
     fun share(context: Context, entry: Entry) = perform {
-        val uri = folder.provider.uri(entry.path)
+        val uri = requireNotNull(folder.provider).uri(entry.path)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = context.contentResolver.getType(uri) ?: "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)

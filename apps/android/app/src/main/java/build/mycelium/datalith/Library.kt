@@ -19,7 +19,7 @@ import kotlinx.coroutines.*
 
 @Composable
 fun Library(folder: Folder, choose: () -> Unit) {
-    var panel by rememberSaveable { mutableStateOf(Panel.Files) }
+    var panel by rememberSaveable { mutableStateOf(if (folder.documentation) Panel.Closed else Panel.Files) }
     val scope = rememberCoroutineScope()
     val files = remember { FileCommands(folder, scope) { panel = Panel.Closed } }
     CompositionLocalProvider(LocalFiles provides files) {

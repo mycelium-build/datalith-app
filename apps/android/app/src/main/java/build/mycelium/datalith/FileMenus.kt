@@ -64,7 +64,7 @@ fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
         datalithLink(files.folder.name, entry.path)?.let { link ->
             MenuRow("Copy Datalith link", "link") { dismiss(); files.copy(context, link) }
         }
-        if (!entry.folder) MenuRow("Share", "share") { dismiss(); files.share(context, entry) }
+        if (!entry.folder && !files.folder.documentation) MenuRow("Share", "share") { dismiss(); files.share(context, entry) }
         if (writable) {
             HorizontalDivider()
             MenuRow("Delete", "trash") { dismiss(); files.dialog = FileCommand.Delete(entry) }
