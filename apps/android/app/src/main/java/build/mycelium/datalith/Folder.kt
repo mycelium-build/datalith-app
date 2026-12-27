@@ -26,7 +26,7 @@ class Folder(private val provider: SafProvider) : AutoCloseable {
     suspend fun read(entry: Entry): Page = withContext(Dispatchers.IO) {
         when (entry.icon) {
             "image" -> Page(entry, image = image(entry.path))
-            "note" -> Page(entry, note = readNote(vault.readText(entry.path)))
+            "note" -> Page(entry, note = readNoteInFolder(vault.readText(entry.path), entry.path, files.keys.toList()))
             else -> Page(entry, text = vault.readText(entry.path))
         }
     }

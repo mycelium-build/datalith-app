@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import build.mycelium.datalith.core.Entry
 import kotlinx.coroutines.*
 
@@ -30,18 +31,19 @@ fun Library(folder: Folder, choose: () -> Unit) {
     LibraryBack(panel, tabs.current, navigate, { panel = Panel.Closed })
     val tab = tabs.current
     val page = tab.page
+    val toolbar = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
     Panels(panel, page?.note != null, { panel = it },
         files = { FileTree(folder, page?.entry?.path, choose, navigate) },
         outline = {
-            if (page?.note != null) Outline(page, tab.scroll) {
-                tab.scroll.requestScrollToItem(it)
+            if (page?.note != null) Outline(page, tab.scroll, toolbar) {
+                tab.scroll.requestScrollToItem(it, if (it == 0) 0 else -toolbar)
                 panel = Panel.Closed
             }
         },
     ) {
         val bars = remember(tab, page) { Bars() }
         Box(Modifier.fillMaxSize().nestedScroll(bars)) {
-            if (page != null) key(page) { NoteScreen(page, tab.scroll, navigate) }
+            if (page != null) key(page) { NoteScreen(folder, page, tab.scroll, navigate) }
             else EmptyTab()
             NavigationBars(tabs, bars, navigate) { cards = true }
             if (requested != null) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -84,25 +86,6 @@ private fun LibraryBack(panel: Panel, tab: Tab, navigate: (Entry, Visit) -> Unit
             else -> {
                 last = SystemClock.elapsedRealtime()
                 Toast.makeText(activity, "Press Back again to exit.", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoteScreen(page: Page, scroll: LazyListState, navigate: (Entry, Visit) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val bottom = if (page.note != null) maxHeight - Tokens.barAndroid else Tokens.barAndroid + Tokens.fib34
-        LazyColumn(Modifier.fillMaxSize(), state = scroll,
-            contentPadding = PaddingValues(start = Tokens.marginAndroid, end = Tokens.marginAndroid,
-                top = Tokens.fib13, bottom = bottom),
-            verticalArrangement = Arrangement.spacedBy(Tokens.fib13),
-        ) {
-            item { FileTitle(page.entry, navigate) }
-            page.image?.let { item { Image(it, page.entry.title, Modifier.fillMaxWidth()) } }
-            page.text?.let { item { Text(it, style = Styles.body) } }
-            items(page.note?.paragraphs.orEmpty()) { p ->
-                Text(p.prefix + p.runs.joinToString("") { it.value }, style = if (p.heading > 0u) Styles.h1 else Styles.body)
             }
         }
     }

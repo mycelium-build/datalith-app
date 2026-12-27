@@ -24,10 +24,13 @@ fun Reading.headings(title: String): List<Heading> = buildList {
 }
 
 @Composable
-fun Outline(page: Page, scroll: LazyListState, jump: (Int) -> Unit) {
+fun Outline(page: Page, scroll: LazyListState, toolbar: Int, jump: (Int) -> Unit) {
     val headings = remember(page) { page.note!!.headings(page.entry.title) }
-    val active by remember(page) {
-        derivedStateOf { headings.indexOfLast { it.index <= scroll.firstVisibleItemIndex } }
+    val active by remember(page, toolbar) {
+        derivedStateOf {
+            val first = scroll.layoutInfo.visibleItemsInfo.lastOrNull { it.offset <= toolbar }?.index
+            headings.indexOfLast { it.index <= (first ?: scroll.firstVisibleItemIndex) }
+        }
     }
     val list = rememberLazyListState()
     LaunchedEffect(active) {
