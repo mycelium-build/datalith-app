@@ -73,10 +73,9 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
     var calendar by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     fun add() {
-        val source = page.text.orEmpty()
         val input = listOfNotNull(priority.takeIf { it.isNotEmpty() }?.let { "($it)" },
             LocalDate.now().toString(), description.trim(), due.takeIf { it.isNotEmpty() }?.let { "due:$it" })
-        commands.updateList(page, source, addTask(source, input.joinToString(" ")))
+        commands.folder.ui.tasks.change(page) { addTask(it, input.joinToString(" ")) }
         close()
     }
     ModalBottomSheet(close, sheetState = expandedSheet()) {
@@ -91,9 +90,9 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
                 TextField(description, { description = it }, Modifier.weight(1f).focusRequester(focus),
                     placeholder = { Text("New task") }, singleLine = true,
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
-                        if (description.isNotBlank() && !commands.busy) add()
+                        if (description.isNotBlank()) add()
                     }))
-                FilledIconButton(::add, enabled = description.isNotBlank() && !commands.busy) { PixelIcon("check", "Add") }
+                FilledIconButton(::add, enabled = description.isNotBlank()) { PixelIcon("check", "Add") }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
@@ -143,7 +142,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
         val change = if (sub.isEmpty() || next == null) next else addSubtask(next, row.line, LocalDate.now().toString(), sub)
         if (change == null || text.isBlank()) error = true
         else {
-            if (source != change) commands.updateList(page, source, change)
+            if (source != change) commands.folder.ui.tasks.change(page) { change.takeIf { _ -> it == source } }
             close()
         }
     }
@@ -160,7 +159,8 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             if (child == null) TextButton({ child = "" }) { Text("+  Add a subtask") }
             else TextField(child.orEmpty(), { child = it }, singleLine = true, label = { Text("Subtask") })
             TextButton({
-                deleteTask(source, row.line)?.let { commands.updateList(page, source, it.source, it); close() }
+                commands.folder.ui.tasks.delete(page, source, row.line)
+                close()
             }) { Text(if (row.hasChildren) "Delete with subtasks" else "Delete", color = colors.danger) }
             if (row.date.isNotEmpty()) Text("Created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
         }

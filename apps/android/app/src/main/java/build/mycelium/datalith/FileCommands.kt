@@ -23,7 +23,7 @@ class FileCommands(
     private val closePanel: () -> Unit,
 ) {
     var dialog by mutableStateOf<FileCommand?>(null)
-    val messages = mutableStateListOf<Notice>()
+    val messages = folder.ui.notices
     var busy by mutableStateOf(false)
         private set
 
@@ -32,6 +32,7 @@ class FileCommands(
         busy = true
         scope.launch {
             try {
+                folder.ui.tasks.flush()
                 if (folder.ui.editing.draft != null) folder.ui.editing.finish()
                 if (folder.ui.editing.draft == null) action()
             } catch (e: CancellationException) {
@@ -69,17 +70,6 @@ class FileCommands(
         folder.ui.tabs.show(page, Visit.Open)
         closePanel()
         if (page.note != null) folder.ui.editing.begin(page, 0)
-    }
-
-    fun updateList(page: Page, before: String, after: String, deletion: TaskDeletion? = null): Unit = perform {
-        val path = page.entry.path
-        withContext(Dispatchers.IO) { folder.vault.save(path, before, after) }
-        folder.ui.tabs.all.mapNotNull { it.page }.filter { it.entry.path == path }.forEach { it.text = after }
-        if (deletion != null) messages.add(Notice("Task deleted", false) {
-            val restored = undoTaskDeletion(page.text.orEmpty(), deletion)
-            if (restored != null) updateList(page, after, restored)
-            else notifyUser("The list changed after this deletion.")
-        })
     }
 
     fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit) = perform {

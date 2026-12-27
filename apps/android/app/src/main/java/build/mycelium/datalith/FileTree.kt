@@ -28,10 +28,7 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
     val rows = remember(expanded, folder.entries) { folder.rows(expanded) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
         var settings by remember { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { PanelTitle("Files") }
-            IconButton({ settings = true }) { PixelIcon("gear", "Settings") }
-        }
+        PanelTitle("Files")
         if (settings) Settings { settings = false }
         LazyColumn(Modifier.weight(1f), state = folder.ui.treeScroll) {
             items(rows, key = { it.path }) { entry ->
@@ -51,13 +48,21 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
         }
         if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
         CreateButton(true, Modifier.align(Alignment.End).padding(end = Tokens.fib8))
-        Button(onClick = choose, Modifier.padding(Tokens.fib8).heightIn(min = Tokens.barAndroid),
-            colors = ButtonDefaults.buttonColors(colors.surfaceBar, colors.text)) {
-            PixelIcon("folder")
-            Spacer(Modifier.width(Tokens.fib13))
-            Text(folder.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = styles.ui)
-            Spacer(Modifier.width(Tokens.fib13))
-            PixelIcon("chevron-down", small = true)
+        Row(Modifier.fillMaxWidth().padding(Tokens.fib8), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+            val background = if (colors.dark) colors.surfaceControl else colors.surfaceBar
+            Button(onClick = choose, Modifier.weight(1f).heightIn(min = Tokens.barAndroid),
+                contentPadding = PaddingValues(horizontal = Tokens.fib13),
+                colors = ButtonDefaults.buttonColors(background, colors.text)) {
+                PixelIcon("folder")
+                Spacer(Modifier.width(Tokens.fib13))
+                Text(folder.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = styles.ui)
+                Spacer(Modifier.width(Tokens.fib8))
+                PixelIcon("chevron-down", small = true)
+            }
+            FilledIconButton({ settings = true }, Modifier.size(Tokens.barAndroid),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = colors.text)) {
+                PixelIcon("gear", "Settings")
+            }
         }
     }
 }

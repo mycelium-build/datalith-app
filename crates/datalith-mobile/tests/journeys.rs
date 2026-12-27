@@ -459,3 +459,15 @@ fn task_description_keeps_phone_numbers_and_unrecognized_keys_editable() {
         source.replace(body, &revised)
     );
 }
+
+#[test]
+fn undo_keeps_new_checks_and_restores_the_right_occurrence() {
+    use datalith_mobile::{delete_task, undo_task_deletion};
+    let source = "First\r\nRepeat\r\n Child\r\nRepeat\r\n";
+    let deletion = delete_task(source, 1).unwrap();
+    let checked = toggle_task(&deletion.source, 1, "2026-03-08");
+    assert_eq!(
+        undo_task_deletion(&checked, deletion).unwrap(),
+        "First\r\nRepeat\r\n Child\r\nx 2026-03-08 Repeat\r\n"
+    );
+}

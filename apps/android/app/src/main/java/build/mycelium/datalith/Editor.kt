@@ -91,7 +91,8 @@ private fun Suggestions(folder: Folder, draft: Draft, field: SourceField) {
 private fun EditorBar(field: SourceField, draft: Draft, pad: Boolean, toggle: () -> Unit, find: () -> Unit, done: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
-        Surface(Modifier.weight(1f), shape = CircleShape, color = colors.surfaceControl, contentColor = colors.text) {
+        Surface(Modifier.weight(1f), shape = CircleShape, shadowElevation = Tokens.fib3,
+            color = colors.surfaceControl, contentColor = colors.text) {
             Row {
                 Attachments(field, draft)
                 Key("bold", "Bold") { field.action(NoteAction.BOLD) }

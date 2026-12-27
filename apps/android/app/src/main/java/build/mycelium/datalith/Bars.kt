@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -82,7 +84,8 @@ fun BoxScope.NavigationBars(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Island(content: @Composable RowScope.() -> Unit) {
-    HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.shadow(Tokens.fib3, CircleShape),
+        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
         toolbarContainerColor = colors.surfaceControl, toolbarContentColor = colors.text), content = content)
 }
 

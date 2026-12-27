@@ -22,8 +22,8 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     private val folders by viewModels<FolderPicker>()
 
-    override fun onRestart() {
-        super.onRestart()
+    override fun onResume() {
+        super.onResume()
         folders.refresh()
     }
 
