@@ -13,8 +13,40 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
+import build.mycelium.datalith.core.Run
 
 class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, Visit) -> Unit) {
+    private val offsets = java.util.IdentityHashMap<Run, Int>()
+
+    init {
+        var cursor = 0
+        fun locate(runs: List<Run>) {
+            for (run in runs) {
+                val index = page.source.indexOf(run.value, cursor)
+                if (index >= 0) {
+                    offsets[run] = index
+                    cursor = index + run.value.length
+                }
+            }
+        }
+        page.note?.properties?.forEach { locate(it.items) }
+        page.note?.paragraphs?.forEach { block ->
+            locate(block.runs)
+            block.table.forEach { row -> row.forEach { locate(it) } }
+        }
+    }
+
+    fun edit(runs: List<Run>, offset: Int) {
+        var local = offset
+        for (run in runs) {
+            if (local < run.value.length) {
+                if (run.link == null) folder.editing.begin(page, (offsets[run] ?: page.source.indexOf(run.value).coerceAtLeast(0)) + local)
+                return
+            }
+            local -= run.value.length
+        }
+    }
+
     fun follow(path: String) { folder.files[path]?.let { navigate(it, Visit.Open) } }
 }
 
@@ -30,7 +62,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
         ) {
             item {
                 Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
-                    Box(Modifier.padding(horizontal = Tokens.marginAndroid)) { FileTitle(page.entry, navigate) }
+                    Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry, navigate) }
                     if (!note?.properties.isNullOrEmpty()) Properties(reader, note.properties)
                 }
             }

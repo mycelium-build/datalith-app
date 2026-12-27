@@ -17,6 +17,8 @@ class Tab {
     var scroll by mutableStateOf(LazyListState())
         private set
 
+    fun reload(next: Page?) { page = next }
+
     fun show(next: Page, action: Visit) {
         val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }
         val restore = when (action) {

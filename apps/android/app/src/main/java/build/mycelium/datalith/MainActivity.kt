@@ -22,6 +22,11 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     private val folders by viewModels<FolderPicker>()
 
+    override fun onStop() {
+        folders.savePending()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         build.mycelium.datalith.core.start(filesDir.path)
@@ -73,6 +78,12 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                 loading = false
             }
         }
+    }
+
+    fun savePending() {
+        val current = folder ?: return
+        val draft = current.editing.draft ?: return
+        if (!draft.finishing && draft.error == null) viewModelScope.launch { draft.flush(current) }
     }
 
     override fun onCleared() { folder?.close() }

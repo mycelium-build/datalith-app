@@ -23,6 +23,11 @@ fun Library(folder: Folder, choose: () -> Unit) {
     var panel by rememberSaveable { mutableStateOf(Panel.Files) }
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
+    val draft = folder.editing.draft
+    if (draft != null) {
+        Editor(folder, draft)
+        return
+    }
     val navigate = { entry: Entry, action: Visit ->
         panel = Panel.Closed
         if (action != Visit.Open || entry != tabs.current.page?.entry) requested = entry to action
@@ -45,7 +50,7 @@ fun Library(folder: Folder, choose: () -> Unit) {
         Box(Modifier.fillMaxSize().nestedScroll(bars)) {
             if (page != null) key(page) { NoteScreen(folder, page, tab.scroll, navigate) }
             else EmptyTab()
-            NavigationBars(tabs, bars, navigate) { cards = true }
+            NavigationBars(folder, bars, navigate) { cards = true }
             if (requested != null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }

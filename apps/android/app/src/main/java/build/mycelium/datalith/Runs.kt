@@ -1,6 +1,10 @@
 package build.mycelium.datalith
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,7 +57,18 @@ fun RichText(reader: Reader, runs: List<Run>, style: TextStyle, ink: Color, modi
         }
     }
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    Text(text, modifier.drawBehind {
+    val tap = if (!reader.folder.writable) Modifier else Modifier.pointerInput(runs) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+            val result = layout ?: return@awaitEachGesture
+            if ((up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
+                val offset = result.getOffsetForPosition(up.position)
+                reader.edit(runs, offset.coerceAtMost(text.length - 1).coerceAtLeast(0))
+            }
+        }
+    }
+    Text(text, modifier.then(tap).drawBehind {
         layout?.let { result ->
             text.getStringAnnotations("missing", 0, text.length).forEach { range ->
                 val first = result.getLineForOffset(range.start)

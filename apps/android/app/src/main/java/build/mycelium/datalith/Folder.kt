@@ -16,6 +16,7 @@ class Folder(val provider: SafProvider) : AutoCloseable {
     val expanded = androidx.compose.runtime.mutableStateSetOf<String>()
     val treeScroll = androidx.compose.foundation.lazy.LazyListState()
     val tabs = NoteTabs()
+    val editing = Editing(this)
     private fun listing() = vault.entries().filter { it.folder || it.readable || it.supportedImage() }
     var entries by mutableStateOf(try {
         listing()

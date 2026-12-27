@@ -25,8 +25,9 @@ class Bars : NestedScrollConnection {
 
 @Composable
 fun BoxScope.NavigationBars(
-    tabs: NoteTabs, bars: Bars, navigate: (Entry, Visit) -> Unit, openTabs: () -> Unit,
+    folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, openTabs: () -> Unit,
 ) {
+    val tabs = folder.tabs
     val tab = tabs.current
     val scroll = tab.scroll
     val scrolled by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
@@ -38,7 +39,18 @@ fun BoxScope.NavigationBars(
         if (page != null) Box(Modifier.fillMaxWidth().background(colors.surfaceSidebar)
             .statusBarsPadding().heightIn(min = Tokens.barAndroid).padding(horizontal = Tokens.marginAndroid),
             contentAlignment = Alignment.CenterStart) {
-            FileTitle(page.entry, navigate, compact = true)
+            Box(Modifier.padding(end = Tokens.barAndroid)) { FileTitle(page.entry, navigate, compact = true) }
+        }
+    }
+    if (page?.note != null && folder.writable) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
+            enter = slideInVertically(), exit = slideOutVertically(),
+        ) {
+            IconButton(onClick = { folder.editing.begin(page, 0) },
+                Modifier.statusBarsPadding().padding(top = Tokens.fib5, end = Tokens.fib8)) {
+                PixelIcon("pen", "Edit note")
+            }
         }
     }
     androidx.compose.animation.AnimatedVisibility(

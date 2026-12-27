@@ -1,0 +1,138 @@
+package build.mycelium.datalith
+
+import android.content.Context
+import android.graphics.Typeface
+import android.text.*
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import androidx.compose.ui.graphics.toArgb
+import build.mycelium.datalith.core.*
+import kotlin.math.max
+import kotlin.math.min
+
+/** The system field owns composition, selection, suggestions and undo. */
+class SourceField(context: Context, private val draft: Draft) : EditText(context) {
+    private var applying = false
+    private var palette: Colors? = null
+
+    init {
+        background = null
+        setPadding(0, 0, 0, 0)
+        gravity = Gravity.TOP or Gravity.START
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        typeface = resources.getFont(R.font.jetbrainsmono_regular)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, Styles.body.fontSize.value)
+        setLineSpacing(0f, 1.3f)
+        setText(draft.source)
+        setSelection(draft.start, draft.end)
+        addTextChangedListener(object : TextWatcher {
+            private var enter = false
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+                enter = !applying && count == 1 && before == 0 && s[start] == '\n'
+            }
+            override fun afterTextChanged(s: Editable) {
+                val cursor = selectionStart
+                if (enter && cursor > 0) {
+                    enter = false
+                    val before = s.toString().removeRange(cursor - 1, cursor)
+                    continueList(before, (cursor - 1).toUInt())?.let { applyChange(it); return }
+                }
+                draft.change(s.toString())
+                palette?.let { highlight(s, it) }
+            }
+        })
+    }
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        if (isAttachedToWindow && selStart >= 0 && selEnd >= 0) {
+            draft.start = selStart
+            draft.end = selEnd
+        }
+    }
+
+    fun style(c: Colors) {
+        if (palette === c) return
+        palette = c
+        setTextColor(c.text.toArgb())
+        setHighlightColor(c.textSelection.toArgb())
+        highlight(text, c)
+    }
+
+    fun keyboard(show: Boolean) {
+        val ime = context.getSystemService(InputMethodManager::class.java)
+        showSoftInputOnFocus = show
+        if (show) {
+            requestFocus()
+            post { ime.showSoftInput(this, 0) }
+        } else ime.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    fun applyChange(change: EditorChange?) {
+        change ?: return
+        val before = text.toString()
+        val after = change.source
+        val left = before.commonPrefixWith(after).length
+        val right = before.drop(left).commonSuffixWith(after.drop(left)).length
+        applying = true
+        beginBatchEdit()
+        try {
+            text.replace(left, before.length - right, after, left, after.length - right)
+            setSelection(change.start.toInt(), change.end.toInt())
+        } finally {
+            endBatchEdit()
+            applying = false
+        }
+    }
+
+    fun action(action: NoteAction) {
+        applyChange(applyNoteAction(text.toString(), min(selectionStart, selectionEnd).toUInt(),
+            max(selectionStart, selectionEnd).toUInt(), action))
+    }
+
+    fun insert(value: String) {
+        val start = min(selectionStart, selectionEnd)
+        val end = max(selectionStart, selectionEnd)
+        val next = (start + value.length).toUInt()
+        applyChange(EditorChange(text.toString().replaceRange(start, end, value), next, next))
+    }
+}
+
+private class Ink(color: Int) : ForegroundColorSpan(color)
+private class Strong : StyleSpan(Typeface.BOLD)
+
+private val syntax = Regex("""(?m)^#{1,6} |^[-*] (?:\[[xX ]\] )?|\[\[.*?]]|\*\*.+?\*\*|^---$""")
+
+private fun highlight(text: Editable, c: Colors) {
+    text.getSpans(0, text.length, Ink::class.java).forEach(text::removeSpan)
+    text.getSpans(0, text.length, Strong::class.java).forEach(text::removeSpan)
+    fun span(tag: Any, start: Int, end: Int) {
+        if (end > start) text.setSpan(tag, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    val raw = text.toString()
+    val front = if (raw.startsWith("---\n")) raw.indexOf("\n---", 4) else -1
+    if (front > 0) {
+        Regex("""(?m)(?<=:).*""").findAll(raw.take(front)).forEach {
+            span(Ink(c.success.toArgb()), it.range.first, it.range.last + 1)
+        }
+    }
+    syntax.findAll(raw).forEach {
+        val from = it.range.first
+        val to = it.range.last + 1
+        span(Ink(c.textMuted.toArgb()), from, to)
+        when {
+            it.value.startsWith("[[") -> span(Ink(c.textLink.toArgb()), from + 2, to - 2)
+            it.value.startsWith("**") -> {
+                span(Ink(c.text.toArgb()), from + 2, to - 2)
+                span(Strong(), from + 2, to - 2)
+            }
+            it.value.startsWith("#") -> span(Strong(), to, raw.indexOf('\n', to).let { e -> if (e < 0) raw.length else e })
+        }
+    }
+}
