@@ -273,9 +273,13 @@ fn configure(
         bail!("Nothing to change: pass --model, --max-depth, --branch-depth, or --branch-margin");
     }
     if ask || model.is_some() {
-        let model = ask_model_where(&config, model, "--model", |model| {
-            model.capability == Capability::Decision
-        })?;
+        let model = ask_model_where(
+            &config,
+            model,
+            "--model",
+            config.sorting.model.as_deref(),
+            |model| model.capability == Capability::Decision,
+        )?;
         config.set_sorting_model(Some(&model))?;
     }
     if ask || max_depth.is_some() {
