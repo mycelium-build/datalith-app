@@ -18,7 +18,8 @@ fun CreateButton(includeFolder: Boolean, modifier: Modifier = Modifier) {
     Box(modifier) {
         FloatingActionButton(onClick = { open = true }, containerColor = colors.accent,
             contentColor = colors.textOnAccent) { PixelIcon("plus", "Create") }
-        DropdownMenu(open, { open = false }, containerColor = colors.surfaceControl) {
+        DropdownMenu(open, { open = false }, containerColor = colors.surfaceControl,
+            shape = MaterialTheme.shapes.large) {
             CreateOptions("", includeFolder) { open = false }
         }
     }
@@ -44,9 +45,11 @@ fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
     val files = LocalFiles.current
     val context = LocalContext.current
     val writable = files.folder.writable
-    DropdownMenu(expanded = open, onDismissRequest = dismiss, containerColor = colors.surfaceControl) {
+    DropdownMenu(expanded = open, onDismissRequest = dismiss, modifier = Modifier.widthIn(min = 292.dp),
+            containerColor = colors.surfaceControl,
+            shape = MaterialTheme.shapes.large) {
         if (writable) {
-            Row(Modifier.padding(horizontal = Tokens.fib8)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), horizontalArrangement = Arrangement.SpaceEvenly) {
                 MenuAction("Rename", "pen") { dismiss(); files.dialog = FileCommand.Rename(entry) }
                 MenuAction("Move", "move") { dismiss(); files.dialog = FileCommand.Move(entry) }
                 MenuAction("Duplicate", "copy") { dismiss(); files.duplicate(entry) }
