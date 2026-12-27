@@ -452,7 +452,8 @@ mod tests {
 
     #[test]
     fn includes_signal_frontmatter_and_excludes_housekeeping() {
-        let md = "---\ntags: [rust, ai]\nstatus: to sort\ncategory: guide\n---\n\n# Intro\n\nBody text.";
+        let md =
+            "---\ntags: [rust, ai]\nstatus: to sort\ncategory: guide\n---\n\n# Intro\n\nBody text.";
         let chunks = chunk_note("Note", md, &ChunkConfig::default());
         assert_eq!(chunks.len(), 1);
         assert_eq!(chunks[0].content, "Body text.");

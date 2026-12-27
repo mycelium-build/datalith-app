@@ -13,8 +13,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
-    ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText, Subscription,
-    Task, Window, actions, div, px, size,
+    ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText,
+    Subscription, Task, Window, actions, div, px, size,
 };
 
 use datalith_ai::{DEFAULT_SEARCH_LIMIT, SearchConfig, SearchOverrides, search_vault};
@@ -552,10 +552,14 @@ impl Palette {
                         .pr_2()
                         .border_b(px(BORDER_WIDTH))
                         .border_color(cx.theme().border)
-                        .child(div().flex_1().min_w_0().child(Input::new(&input).appearance(false)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Input::new(&input).appearance(false)),
+                        )
                         .children(
-                            (self.kind == PaletteKind::Search)
-                                .then(|| self.render_mode_toggle(cx)),
+                            (self.kind == PaletteKind::Search).then(|| self.render_mode_toggle(cx)),
                         ),
                 )
                 .child(self.render_palette_body(cx)),
@@ -569,7 +573,14 @@ impl Palette {
         h_flex()
             .gap_1()
             .flex_shrink_0()
-            .child(mode_button("palette-mode-text", "Text", SearchMode::Text, current, true, cx))
+            .child(mode_button(
+                "palette-mode-text",
+                "Text",
+                SearchMode::Text,
+                current,
+                true,
+                cx,
+            ))
             .child(mode_button(
                 "palette-mode-hybrid",
                 "Hybrid",
@@ -845,7 +856,10 @@ mod tests {
 
     #[test]
     fn cycles_search_modes_forward_and_backward() {
-        assert_eq!(next_search_mode(SearchMode::Text, false), SearchMode::Hybrid);
+        assert_eq!(
+            next_search_mode(SearchMode::Text, false),
+            SearchMode::Hybrid
+        );
         assert_eq!(
             next_search_mode(SearchMode::Hybrid, false),
             SearchMode::Semantic
@@ -863,9 +877,6 @@ mod tests {
             next_search_mode(SearchMode::Semantic, true),
             SearchMode::Hybrid
         );
-        assert_eq!(
-            next_search_mode(SearchMode::Hybrid, true),
-            SearchMode::Text
-        );
+        assert_eq!(next_search_mode(SearchMode::Hybrid, true), SearchMode::Text);
     }
 }

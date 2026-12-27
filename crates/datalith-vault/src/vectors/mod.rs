@@ -81,7 +81,11 @@ mod tests {
     #[test]
     fn incremental_sync_embeds_skips_prunes_and_searches() {
         let root = temp_vault("incremental");
-        fs::write(root.join("Rust.md"), "# Rust\n\nOwnership and borrowing in Rust.").unwrap();
+        fs::write(
+            root.join("Rust.md"),
+            "# Rust\n\nOwnership and borrowing in Rust.",
+        )
+        .unwrap();
         fs::write(root.join("Pasta.md"), "# Pasta\n\nCooking pasta al dente.").unwrap();
 
         let catalog = VaultCatalog::open(&root, markdown_types()).unwrap();

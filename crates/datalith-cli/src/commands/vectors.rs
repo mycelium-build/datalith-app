@@ -87,7 +87,14 @@ pub fn run(args: VectorsArgs) -> Result<ExitCode> {
             chunk_overlap,
             root,
             json,
-        } => run_regen(id.as_deref(), dims.as_deref(), chunk_size, chunk_overlap, root, json),
+        } => run_regen(
+            id.as_deref(),
+            dims.as_deref(),
+            chunk_size,
+            chunk_overlap,
+            root,
+            json,
+        ),
         VectorsAction::Delete { id, all, yes, root } => run_delete(id, all, yes, root),
     }
 }
@@ -140,11 +147,7 @@ fn run_list(root: Option<PathBuf>, json: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let id_width = stores
-        .iter()
-        .map(|s| s.store_id.len())
-        .max()
-        .unwrap_or(0);
+    let id_width = stores.iter().map(|s| s.store_id.len()).max().unwrap_or(0);
     for info in &stores {
         let active = if active_id.as_deref() == Some(info.store_id.as_str()) {
             "  (active)"
@@ -228,22 +231,13 @@ fn run_regen(
     } else {
         println!(
             "regenerated {} ({} notes, {} chunks, dims={}, chunk={})",
-            stats.store_id,
-            stats.indexed,
-            stats.chunks,
-            stats.dimensions,
-            store_config.chunk_size
+            stats.store_id, stats.indexed, stats.chunks, stats.dimensions, store_config.chunk_size
         );
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_delete(
-    id: Option<String>,
-    all: bool,
-    yes: bool,
-    root: Option<PathBuf>,
-) -> Result<ExitCode> {
+fn run_delete(id: Option<String>, all: bool, yes: bool, root: Option<PathBuf>) -> Result<ExitCode> {
     let vault_root = resolve_vault_root(root)?;
     let _catalog = vault::open_catalog(&vault_root)?;
 
@@ -255,7 +249,10 @@ fn run_delete(
         }
         if !yes
             && !prompt::confirm(
-                &format!("Delete all {} vector database(s) in this vault?", stores.len()),
+                &format!(
+                    "Delete all {} vector database(s) in this vault?",
+                    stores.len()
+                ),
                 false,
             )?
         {

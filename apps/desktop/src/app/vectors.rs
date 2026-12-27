@@ -62,13 +62,16 @@ pub fn resolve_model_for_store(
                 && model.model_id == model_id
         })
         .and_then(|(alias, model)| {
-            config.providers.get(&model.provider).map(|provider| ResolvedModel {
-                provider_name: model.provider.clone(),
-                provider: provider.clone(),
-                model_alias: alias.clone(),
-                model_id: model.model_id.clone(),
-                capability: model.capability,
-            })
+            config
+                .providers
+                .get(&model.provider)
+                .map(|provider| ResolvedModel {
+                    provider_name: model.provider.clone(),
+                    provider: provider.clone(),
+                    model_alias: alias.clone(),
+                    model_id: model.model_id.clone(),
+                    capability: model.capability,
+                })
         })
 }
 
@@ -193,7 +196,10 @@ pub fn remove_vector_db_in_view(
             SettingsView::invalidate_vector_stores_cache();
             view.palette
                 .refresh_vector_availability(view.vault_catalog.as_ref());
-            notifications::push_window_notification(cx, notifications::vector_store_deleted(store_id));
+            notifications::push_window_notification(
+                cx,
+                notifications::vector_store_deleted(store_id),
+            );
             cx.notify();
         }
         Err(error) => {
@@ -231,8 +237,8 @@ fn start_vector_job(
     let sync_id = rand::random::<u64>();
     let store_id = active_store_id(&model);
     let cancel = Arc::new(AtomicBool::new(false));
-    let toast = notify_when_empty
-        .then(|| show_progress_toast(sync_id, &store_id, is_regen, 0, 0, cx));
+    let toast =
+        notify_when_empty.then(|| show_progress_toast(sync_id, &store_id, is_regen, 0, 0, cx));
     view.vector_sync = Some(VectorSyncState {
         id: sync_id,
         store_id: store_id.clone(),
@@ -258,7 +264,8 @@ fn start_vector_job(
         }
     });
 
-    let progress_poller = spawn_progress_poller(sync_id, store_id.clone(), is_regen, progress_rx, cx);
+    let progress_poller =
+        spawn_progress_poller(sync_id, store_id.clone(), is_regen, progress_rx, cx);
 
     cx.spawn(async move |this, cx| {
         let outcome = worker_task.await;
@@ -361,7 +368,10 @@ fn finish_vector_job(
         .refresh_vector_availability(view.vault_catalog.as_ref());
     match outcome {
         Ok(stats) if stats.cancelled => {
-            notifications::push_window_notification(cx, notifications::vector_sync_cancelled(store_id));
+            notifications::push_window_notification(
+                cx,
+                notifications::vector_sync_cancelled(store_id),
+            );
         }
         Ok(stats) => {
             if notify_when_empty || stats.indexed > 0 {
@@ -386,11 +396,7 @@ fn finish_vector_job(
 }
 
 fn progress_toast_title(store_id: &str, is_regen: bool, done: usize, total: usize) -> String {
-    let verb = if is_regen {
-        "Regenerating"
-    } else {
-        "Updating"
-    };
+    let verb = if is_regen { "Regenerating" } else { "Updating" };
     if total > 0 {
         format!("{verb} vector DB \"{store_id}\" ({done}/{total})…")
     } else {

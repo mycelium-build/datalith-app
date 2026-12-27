@@ -123,16 +123,28 @@ mod tests {
 
     #[test]
     fn weight_zero_returns_text_order_and_weight_one_returns_semantic_order() {
-        let text = vec![hit("a.md", 10.0, "text a", true), hit("b.md", 5.0, "text b", true)];
-        let sem = vec![hit("b.md", 0.9, "sem b", false), hit("c.md", 0.8, "sem c", false)];
+        let text = vec![
+            hit("a.md", 10.0, "text a", true),
+            hit("b.md", 5.0, "text b", true),
+        ];
+        let sem = vec![
+            hit("b.md", 0.9, "sem b", false),
+            hit("c.md", 0.8, "sem c", false),
+        ];
 
         let pure_text = fuse(text.clone(), sem.clone(), 0.0, 10);
         let text_paths: Vec<_> = pure_text.iter().map(|h| h.path.clone()).collect();
-        assert_eq!(text_paths, vec![PathBuf::from("a.md"), PathBuf::from("b.md")]);
+        assert_eq!(
+            text_paths,
+            vec![PathBuf::from("a.md"), PathBuf::from("b.md")]
+        );
 
         let pure_sem = fuse(text, sem, 1.0, 10);
         let sem_paths: Vec<_> = pure_sem.iter().map(|h| h.path.clone()).collect();
-        assert_eq!(sem_paths, vec![PathBuf::from("b.md"), PathBuf::from("c.md")]);
+        assert_eq!(
+            sem_paths,
+            vec![PathBuf::from("b.md"), PathBuf::from("c.md")]
+        );
     }
 
     #[test]
