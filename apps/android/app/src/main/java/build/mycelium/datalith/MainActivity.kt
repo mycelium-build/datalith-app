@@ -119,7 +119,8 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 current.refresh()
-                current.catalog.refresh()
+                withContext(Dispatchers.IO) { current.catalog.refresh() }
+                if (folder === current) current.reloadNotes()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

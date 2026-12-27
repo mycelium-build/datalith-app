@@ -96,13 +96,16 @@ private fun Arrow(icon: String, label: String, entry: Entry?, pick: (Entry) -> U
     }
 }
 
+val Entry.displayTitle: String
+    get() = if (icon == "todo" || icon == "base") title.substringBeforeLast('.') else title
+
 @Composable
 fun FileTitle(entry: Entry, compact: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.heightIn(min = Tokens.rowAndroid).clickable { menu = true },
             verticalAlignment = Alignment.CenterVertically) {
-            Text(entry.title, Modifier.weight(1f, fill = false).semantics { heading() },
+            Text(entry.displayTitle, Modifier.weight(1f, fill = false).semantics { heading() },
                 style = if (compact) styles.h1 else styles.noteTitle)
             Spacer(Modifier.width(Tokens.fib8))
             PixelIcon("chevron-down", "File menu", colors.textMuted, small = true)

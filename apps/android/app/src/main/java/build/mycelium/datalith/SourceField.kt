@@ -48,7 +48,7 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
                     else -> 0
                 }
                 draft.change(s.toString())
-                palette?.let { highlight(s, it) }
+                palette?.let { highlight(s, it, yaml) }
             }
         })
     }
@@ -96,7 +96,7 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
         palette = c
         setTextColor(c.text.toArgb())
         setHighlightColor(c.textSelection.toArgb())
-        highlight(text, c)
+        highlight(text, c, yaml)
     }
 
     fun keyboard(show: Boolean) {
@@ -141,9 +141,24 @@ private class Strong : StyleSpan(Typeface.BOLD)
 
 private val syntax = Regex("""(?m)^#{1,6} |^[-*] (?:\[[xX ]\] )?|\[\[.*?]]|\*\*.+?\*\*|^---$""")
 
-private fun highlight(text: Editable, c: Colors) {
+private val yamlTokens = Regex("""(?m)(#.*$)|("[^"\n]*"|'[^'\n]*')|([\w.-]+)(?=:\s|:$)|\b(true|false|null|ASC|DESC|\d+(\.\d+)?)\b""")
+
+private fun yamlColors(text: Editable, colors: Colors) {
+    yamlTokens.findAll(text).forEach { token ->
+        val color = when {
+            token.groups[1] != null -> colors.textMuted
+            token.groups[2] != null -> colors.success
+            token.groups[3] != null -> colors.textLink
+            else -> colors.warning
+        }
+        text.setSpan(Ink(color.toArgb()), token.range.first, token.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
+private fun highlight(text: Editable, c: Colors, yaml: Boolean) {
     text.getSpans(0, text.length, Ink::class.java).forEach(text::removeSpan)
     text.getSpans(0, text.length, Strong::class.java).forEach(text::removeSpan)
+    if (yaml) return yamlColors(text, c)
     fun span(tag: Any, start: Int, end: Int) {
         if (end > start) text.setSpan(tag, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }

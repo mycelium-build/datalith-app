@@ -50,6 +50,9 @@ class FileCommands(
         }
     }
 
+    fun readOnly() = notifyUser(
+        if (folder.documentation) "Documentation is read-only." else "This vault is read-only.", error = false)
+
     fun notifyUser(message: String, error: Boolean = true) {
         messages.add(Notice(message, error))
     }

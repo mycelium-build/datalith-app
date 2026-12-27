@@ -124,6 +124,7 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
     search: () -> Unit, openTabs: () -> Unit) {
     val page = tab.page
     val commands = LocalFiles.current
+    var addingTask by remember(tab, page) { mutableStateOf(false) }
     val bars = remember(tab, page) { Bars() }
     val find = remember(tab, page) { ViewFind(page) }
     LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
@@ -136,12 +137,12 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
                         folder.files[path]?.let { navigate(it, Visit.Open) }
                             ?: commands.notifyUser("The linked file is unavailable.")
                     }
-                    "todo" -> TaskPage(page, tab.scroll)
+                    "todo" -> TaskPage(page, tab.scroll, addingTask) { addingTask = it }
                     else -> NoteScreen(folder, page, tab.scroll, navigate)
                 }
             }
             else EmptyTab()
-            if (!find.visible) NavigationBars(folder, bars, navigate, search) { openTabs() }
+            if (!find.visible && !addingTask) NavigationBars(folder, bars, navigate, search) { openTabs() }
             if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }

@@ -22,12 +22,25 @@ fun shortDate(value: String): String = runCatching {
     }
 }.getOrDefault(value)
 
+enum class Deadline(val label: String) {
+    All("All"), Overdue("Overdue"), Today("Today"), Week("Next 7 days"), Month("This month"), None("No due date");
+
+    fun accepts(value: String, today: LocalDate): Boolean = when (this) {
+        All -> true
+        None -> value.isEmpty()
+        Overdue -> value.isNotEmpty() && value < today.toString()
+        Today -> value == today.toString()
+        Week -> value >= today.toString() && value < today.plusDays(7).toString()
+        Month -> value.startsWith(today.toString().take(7))
+    }
+}
+
 class TaskOptions {
     var status by mutableStateOf(TextKey.ALL)
     var priority by mutableStateOf("")
     var project by mutableStateOf("")
     var context by mutableStateOf("")
-    var due by mutableStateOf("")
+    var due by mutableStateOf(Deadline.All)
     var sort by mutableStateOf(TextKey.FILE_ORDER)
     var reverse by mutableStateOf(false)
     val collapsed = mutableStateSetOf<ULong>()
@@ -36,19 +49,20 @@ class TaskOptions {
         if (priority.isNotEmpty()) put(priority) { priority = "" }
         if (project.isNotEmpty()) put(project) { project = "" }
         if (context.isNotEmpty()) put(context) { context = "" }
-        if (due.isNotEmpty()) put(due) { due = "" }
+        if (due != Deadline.All) put(due.label) { due = Deadline.All }
     }
 
-    private fun matches(row: TaskRow): Boolean {
+    private fun matches(row: TaskRow, today: LocalDate): Boolean {
         val tags = row.tags.split(' ')
         return (priority.isEmpty() || row.priority == priority) &&
             (project.isEmpty() || project in tags) && (context.isEmpty() || context in tags) &&
-            (due.isEmpty() || due == row.due)
+            due.accepts(row.due, today)
     }
 
     fun rows(source: String, query: String, doneLast: Boolean): TaskList {
         val parsed = tasksCollapsed(source, status, "", sort, reverse, query, collapsed.toList())
-        val visible = parsed.rows.filter(::matches)
+        val today = LocalDate.now()
+        val visible = parsed.rows.filter { matches(it, today) }
         if (!doneLast) return parsed.copy(rows = visible)
         val groups = mutableListOf<MutableList<TaskRow>>()
         visible.forEach {
@@ -60,7 +74,7 @@ class TaskOptions {
 }
 
 @Composable
-fun TaskPage(page: Page, scroll: LazyListState) {
+fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boolean) -> Unit) {
     val source = page.text.orEmpty()
     val options = remember { TaskOptions() }
     val commands = LocalFiles.current
@@ -68,22 +82,28 @@ fun TaskPage(page: Page, scroll: LazyListState) {
     val find = LocalFind.current
     val doneLast = LocalPreferences.current.doneLast
     val parsed by remember(source, doneLast) { derivedStateOf { options.rows(source, find.query, doneLast) } }
+    val toolbar = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.barAndroid.roundToPx() }
     LaunchedEffect(find.flash) {
         val term = find.flash?.query ?: return@LaunchedEffect
         val index = parsed.rows.indexOfFirst { it.description.contains(term, true) || it.tags.contains(term, true) }
-        scroll.scrollToItem(index + 1)
+        if (index >= 0) scroll.scrollToItem(index + 1, -toolbar)
     }
     var selected by remember { mutableStateOf<TaskRow?>(null) }
-    var adding by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(false) }
+    val rows = remember(source, filter, adding) {
+        if (filter || adding) tasks(source, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows else emptyList()
+    }
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), state = scroll,
         contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib8)
     ) {
         item {
             FindField(find)
             ViewTitle(page) {
-                FilterButton(options.filters.isNotEmpty()) { filter = true }
-                if (commands.folder.writable) IconButton({ adding = true }, enabled = writable) {
+                Box {
+                    FilterButton(options.filters.isNotEmpty()) { filter = true }
+                    if (filter) TaskFilters(options, rows) { filter = false }
+                }
+                if (commands.folder.writable) IconButton({ setAdding(true) }, enabled = writable) {
                     PixelIcon("todo-plus", "Add a task")
                 }
             }
@@ -99,11 +119,7 @@ fun TaskPage(page: Page, scroll: LazyListState) {
         }
         item { Spacer(Modifier.height(Tokens.barAndroid * 2)) }
     }
-    if (filter || adding) {
-        val rows = remember(source) { tasks(source, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows }
-        if (filter) TaskFilters(options, rows) { filter = false }
-        if (adding) NewTask(page, rows) { adding = false }
-    }
+    if (adding) NewTask(page, rows) { setAdding(false) }
     selected?.let { EditTask(page, it) { selected = null } }
 }
 

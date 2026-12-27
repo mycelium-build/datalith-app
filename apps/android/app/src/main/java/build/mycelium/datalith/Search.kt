@@ -44,7 +44,7 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                         item { Text("Recent notes", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
                         items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
                             ListItem(onClick = { show(entry, null) }, leadingContent = { PixelIcon(entry.icon) },
-                                supportingContent = { Text(entry.parent) }) { Text(entry.title) }
+                                supportingContent = { Text(entry.parent) }) { Text(entry.displayTitle) }
                         }
                     }
                     error -> item { Text("Search is unavailable.", color = colors.danger) }
@@ -58,11 +58,16 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                     }
                 }
             }
-            TextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                singleLine = true, placeholder = { Text("Search vault") },
-                leadingIcon = { PixelIcon("search") }, trailingIcon = {
-                    IconButton(close) { PixelIcon("close", "Close search") }
-                })
+            Row(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+                TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
+                    singleLine = true, placeholder = { Text("Search vault") }, colors = findColors(),
+                    shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
+                    trailingIcon = if (query.isBlank()) null else {
+                        { IconButton({ query = "" }) { PixelIcon("close", "Clear search", small = true) } }
+                    })
+                FilledIconButton(close, Modifier.size(Tokens.barAndroid), colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.surfaceControl, contentColor = colors.text)) { PixelIcon("close", "Close search") }
+            }
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }
@@ -81,6 +86,6 @@ private fun SearchResult(hit: RankedHit, open: () -> Unit) {
             if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
             Text(snippet)
         }
-    }) { Text(hit.item.title, style = styles.uiStrong) }
+    }) { Text(hit.item.displayTitle, style = styles.uiStrong) }
     HorizontalDivider(color = colors.hairline)
 }

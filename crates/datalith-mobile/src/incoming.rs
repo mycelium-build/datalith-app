@@ -208,7 +208,11 @@ impl MobileVault {
         filename: &str,
         data: Vec<u8>,
         is_text: bool,
+        caption: &str,
     ) -> Result<String, VaultError> {
+        if caption.contains('\0') {
+            return Err(VaultError::Unavailable);
+        }
         let length = u64::try_from(data.len()).map_err(|_| VaultError::Unavailable)?;
         if filename.contains(['/', '\\']) || length > shared_file_limit_bytes() {
             return Err(VaultError::Unavailable);
@@ -258,7 +262,12 @@ impl MobileVault {
         };
         *pending = Some((path, saved.clone()));
         let leaf = saved.rsplit('/').next().ok_or(VaultError::Unavailable)?;
-        let result = self.save_shared_note(folder, title, &shared_attachment_markdown(leaf))?;
+        let mut content = shared_attachment_markdown(leaf);
+        if !caption.trim().is_empty() {
+            content.push_str("\n\n");
+            content.push_str(caption);
+        }
+        let result = self.save_shared_note(folder, title, &content)?;
         *pending = None;
         drop(pending);
         Ok(result)

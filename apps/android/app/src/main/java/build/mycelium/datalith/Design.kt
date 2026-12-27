@@ -55,6 +55,7 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         primaryContainer = c.tintSoft.compositeOver(c.surface), onPrimaryContainer = c.textLink,
         background = c.surface, onBackground = c.text, surface = c.surface, onSurface = c.text,
         surfaceContainer = c.surfaceControl, surfaceContainerHigh = c.surfaceControl,
+        surfaceContainerHighest = c.surfaceControl, surfaceContainerLowest = c.surface,
         surfaceContainerLow = c.surfaceSidebar, surfaceVariant = c.surfaceSunken,
         onSurfaceVariant = c.textMuted, outline = c.border, outlineVariant = c.hairline,
         secondaryContainer = c.selection, onSecondaryContainer = c.textSelected,
@@ -71,10 +72,10 @@ fun DatalithTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun PixelIcon(name: String, label: String? = null, tint: Color = LocalContentColor.current, small: Boolean = false) {
+fun PixelIcon(name: String, label: String? = null, tint: Color = LocalContentColor.current, small: Boolean = false, large: Boolean = false) {
     val rows = remember(name) { pixelIcons.getValue(if (name in pixelIcons) name else "file").split('/') }
     val extra = if (LocalDensity.current.fontScale >= 1.4f) 7.dp else 0.dp
-    val side = if (small) Tokens.iconSm else Tokens.iconMd
+    val side = when { large -> Tokens.iconLg; small -> Tokens.iconSm; else -> Tokens.iconMd }
     Canvas(Modifier.size(side + extra).semantics { if (label != null) contentDescription = label }) {
         val step = size.width / 7f
         rows.forEachIndexed { y, row ->

@@ -32,7 +32,7 @@ fun BoxScope.Messages(commands: FileCommands) {
                     items.remove(notice)
                 }
                 Surface(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                    color = colors.surfaceBar, contentColor = colors.text, shadowElevation = 4.dp,
+                    color = if (colors.dark) colors.surfaceControl else colors.surfaceBar, contentColor = colors.text, shadowElevation = 4.dp,
                     shape = RoundedCornerShape(4.dp)) {
                     Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (notice.error) PixelIcon("triangle-alert", "Error", colors.danger)

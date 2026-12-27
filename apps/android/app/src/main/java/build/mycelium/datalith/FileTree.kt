@@ -87,6 +87,6 @@ private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, hold: () -
     ) {
         val tint = if (active) colors.textSelected else colors.text
         PixelIcon(if (expanded) "folder-open" else entry.icon, tint = tint)
-        Text(entry.title, style = styles.ui, color = tint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Text(entry.displayTitle, style = styles.ui, color = tint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     }
 }

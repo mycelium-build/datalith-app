@@ -47,7 +47,8 @@ fun ThemeGallery(prefs: Preferences) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             FilledTonalButton({ select.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
+                Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceControl, contentColor = colors.text)) {
                 PixelIcon("download")
                 Text("  Import…")
             }

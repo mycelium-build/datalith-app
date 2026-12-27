@@ -57,11 +57,7 @@ private data class SharedContent(
             vault.saveSharedNote(parent, name, body)
             return
         }
-        val path = vault.saveSharedFile(parent, name, filename, data, text)
-        if (body.isNotEmpty()) {
-            val note = vault.readText(path)
-            vault.save(path, note, note.trimEnd() + "\n\n" + body + "\n")
-        }
+        vault.saveSharedFile(parent, name, filename, data, text, body)
     }
 }
 
@@ -70,9 +66,12 @@ private fun receive(context: Context, intent: Intent): SharedContent {
     val clip = intent.clipData
     require(clip == null || clip.itemCount == 1)
     val suggested = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
-    val body = (intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clip?.getItemAt(0)?.text)?.toString().orEmpty()
+    val extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+    val body = (extra ?: clip?.getItemAt(0)?.text)?.toString().orEmpty()
     require('\u0000' !in body)
-    val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: clip?.getItemAt(0)?.uri
+    val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+    // Browsers can put a preview icon in ClipData beside the shared URL.
+    val uri = stream ?: if (extra == null) clip?.getItemAt(0)?.uri else null
     if (uri == null) {
         require(body.isNotBlank())
         return SharedContent(sharedNoteTitle(suggested, body), body)
@@ -105,8 +104,20 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
         }
     }
     var saving by remember { mutableStateOf(false) }
-    val dismiss = { if (!saving) close() }
-    ModalBottomSheet(dismiss, sheetState = expandedSheet(), containerColor = colors.surfaceSidebar) {
+    var edited by rememberSaveable { mutableStateOf(false) }
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    val dismiss = {
+        if (!saving) {
+            if (edited) confirm = true else close()
+        }
+    }
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { next ->
+            if (next == SheetValue.Hidden && edited && !saving) confirm = true
+            next != SheetValue.Hidden || (!edited && !saving)
+        })
+    ModalBottomSheet(dismiss, sheetState = sheet, containerColor = colors.surface) {
         Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.marginAndroid)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(dismiss, enabled = !saving) { PixelIcon("close", "Cancel") }
@@ -114,13 +125,18 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
             }
             if (error) Text("Could not read the shared item. Files can be up to 20 MB.", color = colors.danger)
             else if (content == null) LinearProgressIndicator()
-            content?.let { item -> ShareForm(item, saving, { saving = it }, close) }
+            content?.let { item -> ShareForm(item, saving, { saving = it }, { edited = it }, close) }
         }
     }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, title = { Text("Discard this note?") },
+        confirmButton = { TextButton(close) { Text("Discard", color = colors.danger) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep editing") } },
+    )
 }
 
 @Composable
-private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (Boolean) -> Unit, close: () -> Unit) {
+private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (Boolean) -> Unit, changed: (Boolean) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val recent = remember { RecentFolders(context) }
     val scope = rememberCoroutineScope()
@@ -152,12 +168,16 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title") })
+        Text("Title", style = styles.ui)
+        TextField(title, { title = it; changed(it != item.title) }, Modifier.fillMaxWidth(), singleLine = true,
+            shape = MaterialTheme.shapes.medium, colors = findColors())
         SharedPreview(item)
         HorizontalDivider()
         ShareDestination(recent.all, tree, { tree = it; parent = "" }, { choose.launch(null) })
-        if (children.isNotEmpty()) ChoiceMenu("Folder · " + parent.ifEmpty { "Root" },
+        HorizontalDivider()
+        if (children.isNotEmpty()) MenuChoice("Folder", parent.ifEmpty { "Root" },
             children.associateWith { it.ifEmpty { "Root" } }) { parent = it }
+        HorizontalDivider()
         problem?.let { Text(it, color = colors.danger) }
     }
     Button({
@@ -200,15 +220,22 @@ private fun SharedPreview(item: SharedContent) {
     }
     image?.let { Image(it, item.filename, Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
     item.filename?.let { Text(it, color = colors.textMuted) }
-    if (item.body.isNotBlank()) Text(item.body, maxLines = 12, color = colors.textMuted)
+    if (item.body.isNotBlank()) Row(Modifier.padding(vertical = Tokens.fib8),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib13), verticalAlignment = Alignment.CenterVertically) {
+        if (item.body.startsWith("https://") || item.body.startsWith("http://")) PixelIcon("link", tint = colors.textMuted)
+        Text(item.body, maxLines = 12, color = colors.textMuted)
+    }
 }
 
 @Composable
 private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Unit, choose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        TextButton({ menu = true }) {
-            Text("Vault · " + (all.find { it.uri == tree }?.name ?: "Choose a vault"))
+        Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = Tokens.rowAndroid),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+            Text("Vault", Modifier.weight(1f))
+            Text(all.find { it.uri == tree }?.name ?: "Choose a vault", Modifier.widthIn(max = 190.dp),
+                color = colors.textMuted, maxLines = 1)
             PixelIcon("chevron-down", small = true)
         }
         DropdownMenu(menu, { menu = false }) {
