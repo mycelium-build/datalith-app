@@ -43,6 +43,15 @@ final class ReaderNavigation {
     return document?.source?.position(index) ?? 0
   }
 
+  func apply(_ result: FileChange.Result, _ layout: PanelLayout) {
+    tabs.save(place)
+    tabs.apply(result)
+    let previous = panel
+    restore(layout)
+    if previous == .files && result.open == nil { panel = previous }
+    if result.open != nil && result.open != document?.entry.path { failed = true }
+  }
+
   func beforeEditing() {
     requested = nil
     tabs.save(place)

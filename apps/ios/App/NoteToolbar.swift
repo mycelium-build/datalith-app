@@ -41,6 +41,7 @@ struct NoteToolbar: ToolbarContent {
     } else {
       tabCount
     }
+    create(.bottomBar)
     if !column && layout.split && panel == .outline {
       panelSpace
     }
@@ -50,9 +51,15 @@ struct NoteToolbar: ToolbarContent {
     let column = layout.column
     if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
     if tabs.current.document?.source != nil {
-      ToolbarItem(placement: column ? .topBarLeading : .bottomBar) { pen }
-      if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
+      ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) { pen }
     }
+  }
+
+  @ToolbarContentBuilder private func create(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
+    ToolbarSpacer(.fixed, placement: placement)
+    ToolbarItem(placement: placement) {
+      CreateMenu(includeFolder: false)
+    }.sharedBackgroundVisibility(.hidden)
   }
 
   private var pen: some View {
@@ -85,7 +92,7 @@ struct NoteToolbar: ToolbarContent {
     if !layout.stackedTabs(panel) {
       ToolbarItem(placement: .topBarLeading) {
         TabletTabs(tabs: tabs, actions: actions)
-          .frame(width: layout.documentWidth(panel) - (files ? 255 : 315))
+          .frame(width: layout.documentWidth(panel) - (files ? 312 : 372))
       }.sharedBackgroundVisibility(.hidden)
     }
     if tabs.current.document?.source != nil {
@@ -95,6 +102,7 @@ struct NoteToolbar: ToolbarContent {
       toggle(.outline, "Outline", .panelRight, .panelRightFilled)
         .disabled(tabs.current.document?.headings == nil)
     }
+    create(.topBarTrailing)
     if outline {
       ToolbarItem(placement: .topBarTrailing) {
         Color.clear.frame(width: layout.width - Tokens.fib13, height: 1).accessibilityHidden(true)

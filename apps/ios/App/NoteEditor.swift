@@ -18,7 +18,7 @@ struct NoteEditor: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Tokens.fib8) {
-      Text(draft.entry.title).textStyle(.noteTitle).padding(.horizontal, Tokens.marginIos)
+      FileTitle(entry: draft.entry).padding(.horizontal, Tokens.marginIos)
       SourceEditor(draft: draft, controls: controls, matches: matches)
         .task {
           await Task.yield()
