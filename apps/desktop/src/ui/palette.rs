@@ -13,8 +13,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
-    ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText,
-    Subscription, Task, Window, div, px, size,
+    ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText, Subscription,
+    Task, Window, actions, div, px, size,
 };
 
 use datalith_ai::{DEFAULT_SEARCH_LIMIT, SearchConfig, SearchOverrides, search_vault};
@@ -27,6 +27,16 @@ use crate::app::vectors;
 use crate::ui::DatalithView;
 
 const PALETTE_CONTEXT: &str = "Palette";
+
+actions!(
+    palette,
+    [
+        #[derive(Eq)]
+        CycleSearchMode,
+        #[derive(Eq)]
+        CycleSearchModePrev,
+    ]
+);
 const BORDER_WIDTH: f32 = 2.0;
 const MIN_SEARCH_QUERY_LENGTH: usize = 3;
 const ASYNC_SEARCH_DEBOUNCE_MS: u64 = 300;
@@ -179,6 +189,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectUp, Some(PALETTE_CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(PALETTE_CONTEXT)),
         KeyBinding::new("escape", Cancel, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("tab", CycleSearchMode, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("shift-tab", CycleSearchModePrev, Some(PALETTE_CONTEXT)),
     ]);
 }
 
@@ -267,6 +279,19 @@ impl Palette {
         let query = self.search_query.clone();
         self.search_with_debounce(catalog, &query, Duration::ZERO, cx);
         cx.notify();
+    }
+
+    pub(crate) fn cycle_search_mode(
+        &mut self,
+        reverse: bool,
+        catalog: Option<&VaultCatalog>,
+        cx: &mut Context<DatalithView>,
+    ) {
+        if !self.vector_db_available {
+            return;
+        }
+        let next = next_search_mode(self.search_mode, reverse);
+        self.set_search_mode(next, catalog, cx);
     }
 
     pub(crate) fn search(
@@ -492,6 +517,22 @@ impl Palette {
             v_flex()
                 .overflow_hidden()
                 .key_context(PALETTE_CONTEXT)
+                .on_action(cx.listener(|view, _: &CycleSearchMode, _, cx| {
+                    if view.palette.kind == PaletteKind::Search {
+                        let catalog = view.vault_catalog.clone();
+                        view.palette.cycle_search_mode(false, catalog.as_ref(), cx);
+                    } else {
+                        cx.propagate();
+                    }
+                }))
+                .on_action(cx.listener(|view, _: &CycleSearchModePrev, _, cx| {
+                    if view.palette.kind == PaletteKind::Search {
+                        let catalog = view.vault_catalog.clone();
+                        view.palette.cycle_search_mode(true, catalog.as_ref(), cx);
+                    } else {
+                        cx.propagate();
+                    }
+                }))
                 .on_action(cx.listener(|view, _: &SelectUp, _, cx| {
                     view.palette.move_selection(false);
                     cx.notify();
@@ -753,6 +794,14 @@ impl DatalithView {
     }
 }
 
+const fn next_search_mode(current: SearchMode, reverse: bool) -> SearchMode {
+    match (current, reverse) {
+        (SearchMode::Text, false) | (SearchMode::Semantic, true) => SearchMode::Hybrid,
+        (SearchMode::Hybrid, false) | (SearchMode::Text, true) => SearchMode::Semantic,
+        (SearchMode::Semantic, false) | (SearchMode::Hybrid, true) => SearchMode::Text,
+    }
+}
+
 fn configured_search_limit(catalog: &VaultCatalog) -> usize {
     let root = catalog.root();
     SearchConfig::load(Some(&root), &SearchOverrides::default())
@@ -771,6 +820,8 @@ fn mode_button(
     let button = Button::new(id)
         .xsmall()
         .label(label)
+        .aria_selected(active)
+        .tab_stop(false)
         .disabled(!enabled)
         .on_click(cx.listener(move |view, _, _, cx| {
             let catalog = view.vault_catalog.clone();
@@ -785,5 +836,36 @@ fn mode_button(
         button
     } else {
         button.tooltip("Configure an embedding model and build a vector DB in Settings → Search")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycles_search_modes_forward_and_backward() {
+        assert_eq!(next_search_mode(SearchMode::Text, false), SearchMode::Hybrid);
+        assert_eq!(
+            next_search_mode(SearchMode::Hybrid, false),
+            SearchMode::Semantic
+        );
+        assert_eq!(
+            next_search_mode(SearchMode::Semantic, false),
+            SearchMode::Text
+        );
+
+        assert_eq!(
+            next_search_mode(SearchMode::Text, true),
+            SearchMode::Semantic
+        );
+        assert_eq!(
+            next_search_mode(SearchMode::Semantic, true),
+            SearchMode::Hybrid
+        );
+        assert_eq!(
+            next_search_mode(SearchMode::Hybrid, true),
+            SearchMode::Text
+        );
     }
 }
