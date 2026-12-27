@@ -59,7 +59,7 @@ struct NoteScreen: View {
       ? layout.size.height - Tokens.rowIos : layout.insets.bottom
     ScrollView {
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
-        Text(document.entry.title).textStyle(.noteTitle)
+        FileTitle(entry: document.entry)
         blocks(top: top)
       }
       .scrollTargetLayout()

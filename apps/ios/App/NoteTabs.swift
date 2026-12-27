@@ -73,6 +73,28 @@ struct NoteTabs {
     tabs[selected].replace(with: document, for: action)
   }
 
+  mutating func apply(_ change: FileChange.Result) {
+    func updated(_ bookmark: Bookmark) -> Bookmark? {
+      guard let path = change.destination(bookmark.entry.path), let entry = change.folder.files[path]
+      else { return nil }
+      return Bookmark(entry: entry, place: bookmark.place)
+    }
+    for i in tabs.indices.reversed() {
+      tabs[i].past = tabs[i].past.compactMap(updated)
+      tabs[i].future = tabs[i].future.compactMap(updated)
+      guard let old = tabs[i].document?.entry.path else { continue }
+      guard let path = change.destination(old) else {
+        close(i)
+        continue
+      }
+      if let document = change.documents[path] { tabs[i].document = document }
+      else if path != old { close(i) }
+    }
+    if let path = change.open, let next = change.documents[path] {
+      open(next, for: .open(next.entry))
+    }
+  }
+
   mutating func reload(_ document: OpenDocument) {
     for index in tabs.indices where tabs[index].document?.entry.path == document.entry.path {
       tabs[index].document = document

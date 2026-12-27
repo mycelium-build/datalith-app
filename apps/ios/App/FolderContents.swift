@@ -19,14 +19,20 @@ struct FolderContents: View {
     NavigationStack {
       GeometryReader { proxy in
         let layout = PanelLayout(proxy: proxy)
-        if let draft {
-          NoteEditor(draft: draft, catalog: folder.catalog, wide: layout.size.width >= 500) { path in
-            Task { await finishEditing(draft, path: path, layout: layout) }
+        Group {
+          if let draft {
+            NoteEditor(draft: draft, catalog: folder.catalog, wide: layout.size.width >= 500) { path in
+              Task { await finishEditing(draft, path: path, layout: layout) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          } else {
+            workspace(layout)
           }
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-          workspace(layout)
         }
+        .modifier(FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
+          afterEditing: { afterEditing(layout, then: $0) },
+          newTab: { navigation.navigate(.newTab($0), layout) },
+          complete: { changed($0, layout) }))
       }
       .navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
@@ -42,7 +48,6 @@ struct FolderContents: View {
       FileTree(
         rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
         pick: { navigation.navigate(.open($0), layout) },
-        openInTab: { navigation.navigate(.newTab($0), layout) },
         openFolder: openFolder)
     } reader: {
       reader(layout)
@@ -67,7 +72,7 @@ struct FolderContents: View {
         navigate: { navigation.navigate($0, layout) }, showTabs: navigation.showTabs,
         edit: { beginEditing(navigation.cursor) })
     }
-    .toolbarVisibility(layout.phone && navigation.barsHidden ? .hidden : .automatic, for: .bottomBar)
+    .toolbarVisibility(layout.phone && navigation.barsHidden ? .hidden : .automatic, for: .bottomBar, .navigationBar)
     .sheet(isPresented: navigation.tabSheet) {
       OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
     }
@@ -78,6 +83,30 @@ struct FolderContents: View {
     }
     .task(id: navigation.requested) {
       if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
+    }
+  }
+
+  private func changed(_ result: FileChange.Result, _ layout: PanelLayout) {
+    folder = result.folder
+    navigation.apply(result, layout)
+    expanded = Set(expanded.compactMap(result.destination))
+    if let target = result.expand {
+      var parent = target
+      while !parent.isEmpty {
+        expanded.insert(parent)
+        parent = (parent as NSString).deletingLastPathComponent
+      }
+    }
+    if result.edit && result.open == navigation.document?.entry.path { beginEditing(0) }
+  }
+
+  private func afterEditing(_ layout: PanelLayout, then action: @escaping () -> Void) {
+    guard let draft else { action(); return }
+    draft.finish(copy: false) { path in
+      Task {
+        await finishEditing(draft, path: path, layout: layout)
+        action()
+      }
     }
   }
 

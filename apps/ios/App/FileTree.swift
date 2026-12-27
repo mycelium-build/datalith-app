@@ -5,7 +5,6 @@ struct FileTree: View {
   @Binding var expanded: Set<String>
   let selected: String?
   let pick: (Entry) -> Void
-  let openInTab: (Entry) -> Void
   let openFolder: () -> Void
 
   struct Row: Identifiable {
@@ -36,9 +35,14 @@ struct FileTree: View {
         }
         .padding(.horizontal, Tokens.fib8)
       }
-      Button("Open Folder", action: openFolder)
-        .buttonStyle(.glass)
-        .padding(Tokens.fib13)
+      VStack(alignment: .trailing, spacing: Tokens.fib8) {
+        CreateMenu(includeFolder: true)
+        HStack {
+          Button("Open Folder", action: openFolder).buttonStyle(.glass)
+          Spacer()
+        }
+      }
+      .padding(Tokens.fib13)
     }
     .foregroundStyle(Colors.text)
   }
@@ -69,9 +73,7 @@ struct FileTree: View {
     }
     .buttonStyle(.plain)
     .contextMenu {
-      if !entry.folder {
-        Button("Open in a New Tab") { openInTab(entry) }
-      }
+      FileMenu(entry: entry)
     }
     .accessibilityAddTraits(active ? .isSelected : [])
   }

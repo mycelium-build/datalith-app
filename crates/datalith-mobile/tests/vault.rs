@@ -873,6 +873,21 @@ fn check_scan_cost() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn check_linked_heading(catalog: &MobileCatalog) {
+    use datalith_mobile::{BlockContent, Destination};
+    let linked = catalog.reader("notes/from.md", "[[Page One#The garden|Go]]");
+    let span = linked
+        .blocks
+        .first()
+        .and_then(|block| match &block.content {
+            BlockContent::Paragraph { spans } => spans.first(),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(span.target.as_deref(), Some("Page%20One#The%20garden"));
+    assert!(matches!(&span.link, Some(Destination::Local { path }) if path == "Page One.md"));
+}
+
 fn check_reader() {
     use datalith_mobile::{BlockContent as B, Destination as D, NoteValue as V, toggle_checkbox};
     let dir = scratch("reader");
@@ -886,6 +901,7 @@ fn check_reader() {
     let source = "---\r\nflags: [true, 23, '23', '[[Page One|see]]']\r\n---\r\n# 🌲 [[Page One|x]]\r\n\r\n> > deep\r\n> shallow\r\n\r\n> [!NOTE] Tip\r\n\r\n1. [ ] **first**\r\n   - [X] child\r\n\r\n---\r\n\r\n| abc | z |\r\n| --- | --- |\r\n| *a* | `b` |\r\n\r\n![alt](pic.png) ![[Page One]] ![no](missing.png) [ext](https://example.com) [[gone]]\r\n\r\n```rust\r\n- [ ] literal\r\n```";
     ranges::check(&catalog);
     check_outline(&catalog);
+    check_linked_heading(&catalog);
     let doc = catalog.reader("notes/from.md", source);
     let prop = doc.properties.first().unwrap();
     assert!(
