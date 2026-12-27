@@ -1,0 +1,120 @@
+import SwiftUI
+
+@MainActor @Observable
+final class ReaderNavigation {
+  private(set) var barsHidden = false
+  private(set) var requested: NoteTabs.Action?
+  private(set) var tabs = NoteTabs()
+  private(set) var showingTabs = false
+  private(set) var failed = false
+  private(set) var panel: Panel? = .files
+  private(set) var position = ScrollPosition(idType: Int.self)
+  @ObservationIgnored private var place = ReadingPlace.offset(0)
+
+  var document: OpenDocument? { tabs.current.document }
+
+  func scroll(_ value: ScrollPosition) { position = value }
+  func remember(_ value: ReadingPlace) { place = value }
+  func showTabs() { showingTabs = true }
+  func closePanels() { panel = nil }
+
+  func hideBars(_ hidden: Bool) {
+    if barsHidden != hidden { withAnimation(.snappy) { barsHidden = hidden } }
+  }
+
+  var panelSelection: Binding<Panel?> {
+    Binding(get: { self.panel }, set: { self.panel = $0 })
+  }
+
+  var outlinePosition: Binding<ScrollPosition> {
+    Binding(get: { self.position }, set: { self.scroll($0) })
+  }
+
+  var tabSheet: Binding<Bool> {
+    Binding(get: { self.showingTabs }, set: { self.showingTabs = $0 })
+  }
+
+  var errorAlert: Binding<Bool> {
+    Binding(get: { self.failed }, set: { self.failed = $0 })
+  }
+
+  var cursor: Int {
+    guard case .paragraph(let index, _) = place else { return 0 }
+    return document?.source?.position(index) ?? 0
+  }
+
+  func beforeEditing() {
+    requested = nil
+    tabs.save(place)
+    barsHidden = false
+  }
+
+  func reloaded(_ documents: [OpenDocument], select path: String, layout: PanelLayout) {
+    for item in documents { tabs.reload(item) }
+    if path != document?.entry.path, let item = documents.first(where: { $0.entry.path == path }) {
+      tabs.open(item, for: .open(item.entry))
+    }
+    restore(layout)
+  }
+
+  func reloadFailed() { failed = true }
+
+  func tabActions(_ layout: PanelLayout, folder: OpenFolder, openWindow: OpenWindowAction) -> TabActions {
+    TabActions(select: { [self] index in
+      if index != tabs.selected {
+        tabs.save(place)
+        tabs.select(index)
+        restore(layout)
+      }
+      showingTabs = false
+    }, close: { [self] index in
+      let active = index == tabs.selected
+      tabs.close(index)
+      if active { restore(layout) }
+    }, add: { [self] in
+      tabs.save(place)
+      tabs.add()
+      restore(layout)
+      showingTabs = false
+    }, newWindow: { [self] path in
+      do {
+        let data = try folder.root.bookmarkData(options: .minimalBookmark)
+        openWindow(value: WindowNote(folder: data, path: path))
+      } catch { failed = true }
+    })
+  }
+
+  func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
+    requested = action
+    if !layout.split { panel = nil }
+  }
+
+  func load(_ action: NoteTabs.Action, _ layout: PanelLayout, folder: OpenFolder) async {
+    guard let entry = tabs.current.destination(action) else {
+      requested = nil
+      return
+    }
+    do {
+      let next = try await Task.detached { [folder] in
+        try OpenDocument(entry: entry, folder: folder)
+      }.value
+      guard !Task.isCancelled else { return }
+      tabs.save(place)
+      tabs.open(next, for: action)
+      restore(layout)
+    } catch {
+      guard !Task.isCancelled else { return }
+      requested = nil
+      failed = true
+    }
+  }
+
+  func restore(_ layout: PanelLayout) {
+    requested = nil
+    barsHidden = false
+    if !layout.split { panel = nil }
+    if document?.headings == nil { panel = panel?.removing(.outline) }
+    place = tabs.current.place
+    position = ScrollPosition(idType: Int.self)
+  }
+}

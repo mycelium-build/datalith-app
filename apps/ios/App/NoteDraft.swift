@@ -1,0 +1,95 @@
+import SwiftUI
+
+/// A slow save must finish before the next compares its original bytes.
+actor DraftWriter {
+  private let vault: MobileVault
+  private let path: String
+  private var saved: String
+  private var revision = 0
+
+  init(vault: MobileVault, path: String, original: String) {
+    self.vault = vault
+    self.path = path
+    saved = original
+  }
+
+  func save(_ source: String, revision: Int) throws {
+    guard revision >= self.revision else { return }
+    self.revision = revision
+    guard !source.utf8.elementsEqual(saved.utf8) else { return }
+    try vault.save(path: path, expected: saved, data: source)
+    saved = source
+  }
+
+  func copy(_ source: String) throws -> String {
+    let copy = try vault.saveCopy(path: path, data: source)
+    revision = .max
+    return copy
+  }
+}
+
+@MainActor @Observable
+final class NoteDraft {
+  let entry: Entry
+  let cursor: Int
+  let original: String
+  private let writer: DraftWriter
+  @ObservationIgnored private var pending: Task<Void, Never>?
+  @ObservationIgnored private var revision = 0
+  private(set) var source: String
+  private(set) var error: VaultError?
+  private(set) var finishing = false
+
+  init(entry: Entry, source: String, cursor: Int, vault: MobileVault) {
+    self.entry = entry
+    self.source = source
+    self.original = source
+    self.cursor = min(cursor, source.utf16.count)
+    writer = DraftWriter(vault: vault, path: entry.path, original: source)
+  }
+
+  func edited(_ text: String) {
+    source = text
+    revision += 1
+    pending?.cancel()
+    guard error == nil else { return }
+    pending = Task {
+      try? await Task.sleep(for: .milliseconds(450))
+      if !Task.isCancelled { await persist() }
+    }
+  }
+
+  func flush() {
+    guard !finishing, error == nil else { return }
+    pending?.cancel()
+    pending = Task { await persist() }
+  }
+
+  private func persist() async {
+    let version = revision
+    do { try await writer.save(source, revision: version) }
+    catch {
+      if version == revision && !Task.isCancelled { self.error = error as? VaultError ?? .Unavailable }
+    }
+  }
+
+  func finish(copy: Bool, done: @escaping (String) -> Void) {
+    guard !finishing else { return }
+    pending?.cancel()
+    finishing = true
+    error = nil
+    Task {
+      do {
+        if copy {
+          done(try await writer.copy(source))
+        } else {
+          try await writer.save(source, revision: revision)
+          done(entry.path)
+        }
+      } catch {
+        finishing = false
+        self.error = error as? VaultError ?? .Unavailable
+      }
+    }
+  }
+}

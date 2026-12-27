@@ -7,6 +7,7 @@ struct NoteToolbar: ToolbarContent {
   let actions: TabActions
   let navigate: (NoteTabs.Action) -> Void
   let showTabs: () -> Void
+  let edit: () -> Void
 
   var body: some ToolbarContent {
     if layout.tablet {
@@ -34,7 +35,7 @@ struct NoteToolbar: ToolbarContent {
     ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) {
       history
     }
-    if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
+    editTools
     if #available(iOS 27.1, *) {
       tabCount.axisBehavior(.verticalPreferred)
     } else {
@@ -43,6 +44,19 @@ struct NoteToolbar: ToolbarContent {
     if !column && layout.split && panel == .outline {
       panelSpace
     }
+  }
+
+  @ToolbarContentBuilder private var editTools: some ToolbarContent {
+    let column = layout.column
+    if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
+    if tabs.current.document?.source != nil {
+      ToolbarItem(placement: column ? .topBarLeading : .bottomBar) { pen }
+      if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
+    }
+  }
+
+  private var pen: some View {
+    Button(action: edit) { PixelIcon(.pen) }.accessibilityLabel("Edit Note")
   }
 
   @ViewBuilder private var history: some View {
@@ -71,8 +85,11 @@ struct NoteToolbar: ToolbarContent {
     if !layout.stackedTabs(panel) {
       ToolbarItem(placement: .topBarLeading) {
         TabletTabs(tabs: tabs, actions: actions)
-          .frame(width: layout.documentWidth(panel) - (files ? 210 : 270))
+          .frame(width: layout.documentWidth(panel) - (files ? 255 : 315))
       }.sharedBackgroundVisibility(.hidden)
+    }
+    if tabs.current.document?.source != nil {
+      ToolbarItem(placement: .topBarTrailing) { pen }
     }
     ToolbarItem(placement: .topBarTrailing) {
       toggle(.outline, "Outline", .panelRight, .panelRightFilled)

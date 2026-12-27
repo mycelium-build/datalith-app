@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ReadingBlock: View {
   let paragraph: Paragraph
+  var edit: ((Int, Int) -> Void)?
 
   var body: some View {
     HStack(alignment: .top, spacing: Tokens.fib8) {
@@ -40,7 +41,7 @@ struct ReadingBlock: View {
     } else if !paragraph.table.isEmpty {
       MarkdownTable(rows: paragraph.table)
     } else {
-      NoteText(runs: paragraph.runs, style: style)
+      NoteText(runs: paragraph.runs, style: style, edit: edit)
         .strikethrough(paragraph.task == true)
         .accessibilityAddTraits(paragraph.heading > 0 ? .isHeader : [])
     }
@@ -78,6 +79,7 @@ struct ReadingBlock: View {
 struct NoteText: View {
   let runs: [Run]
   let style: TypeStyle
+  var edit: ((Int, Int) -> Void)?
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.colorScheme) private var scheme
 
@@ -111,7 +113,7 @@ struct NoteText: View {
     return result
   }
 
-  private func text(_ slice: ArraySlice<Run>) -> some View {
+  @ViewBuilder private func text(_ slice: ArraySlice<Run>) -> some View {
     let content = slice.reduce(into: AttributedString()) { string, run in
       var part = AttributedString(run.value)
       part.font = (run.code ? .code : style).font(at: textSize, bold: run.strong, italic: run.emphasis)
@@ -129,7 +131,12 @@ struct NoteText: View {
       }
       string += part
     }
-    return Text(content).textStyle(style)
+    let body = Text(content).textStyle(style)
+    if let edit {
+      body.modifier(SourcePosition(runs: slice, edit: edit))
+    } else {
+      body
+    }
   }
 
   private func destination(_ target: String, path: String?) -> URL? {

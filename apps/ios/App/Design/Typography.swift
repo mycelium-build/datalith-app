@@ -23,6 +23,10 @@ struct TypeStyle {
   }
 
   func font(at textSize: DynamicTypeSize, bold: Bool = false, italic: Bool = false) -> Font {
+    Font(uiFont(at: textSize, bold: bold, italic: italic))
+  }
+
+  func uiFont(at textSize: DynamicTypeSize, bold: Bool = false, italic: Bool = false) -> UIFont {
     let points = points(at: textSize)
     let name = family.postScriptName(weight: bold ? 700 : weight)
     var descriptor = UIFontDescriptor(name: name, size: points)
@@ -39,7 +43,7 @@ struct TypeStyle {
       let slant = CGAffineTransform(a: 1, b: 0, c: tan(.pi / 15), d: 1, tx: 0, ty: 0)
       descriptor = descriptor.withMatrix(slant)
     }
-    return Font(UIFont(descriptor: descriptor, size: points))
+    return UIFont(descriptor: descriptor, size: points)
   }
 }
 

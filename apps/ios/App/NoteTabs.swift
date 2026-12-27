@@ -73,6 +73,12 @@ struct NoteTabs {
     tabs[selected].replace(with: document, for: action)
   }
 
+  mutating func reload(_ document: OpenDocument) {
+    for index in tabs.indices where tabs[index].document?.entry.path == document.entry.path {
+      tabs[index].document = document
+    }
+  }
+
   mutating func add() {
     tabs.append(Tab())
     selected = tabs.count - 1
