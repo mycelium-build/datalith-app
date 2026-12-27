@@ -1,5 +1,5 @@
 //! Configuration: the provider and model registry, the feature tables,
-//! shared [`ResolvedModel`] lookup, and per-feature resolved configs such as [`SortConfig`].
+//! shared [`ResolvedModel`] lookup, and per-feature resolved configs such as [`SortConfig`] and [`SearchConfig`].
 
 mod global;
 pub mod keys;
@@ -7,11 +7,12 @@ mod registry;
 #[cfg(test)]
 mod tests;
 mod vault;
+mod vault_search;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::sorting::walk::{
@@ -19,6 +20,40 @@ use crate::sorting::walk::{
 };
 
 pub use vault::VaultSortingConfig;
+pub use vault_search::VaultSearchConfig;
+
+/// Default maximum search hits returned when not configured.
+pub const DEFAULT_SEARCH_LIMIT: usize = 25;
+/// Minimum allowed search result limit.
+pub const MIN_SEARCH_LIMIT: usize = 1;
+/// Maximum allowed search result limit.
+pub const MAX_SEARCH_LIMIT: usize = 500;
+
+/// Default hybrid search weight (`0.0` = full text, `1.0` = full semantic).
+pub const DEFAULT_HYBRID_WEIGHT: f64 = 0.5;
+/// Minimum hybrid search weight (full text).
+pub const MIN_HYBRID_WEIGHT: f64 = 0.0;
+/// Maximum hybrid search weight (full semantic).
+pub const MAX_HYBRID_WEIGHT: f64 = 1.0;
+
+/// Default debounced vector DB auto-update delay in seconds.
+pub const DEFAULT_DEBOUNCE_SECS: u64 = 60;
+/// Minimum allowed debounced auto-update delay in seconds.
+pub const MIN_DEBOUNCE_SECS: u64 = 5;
+/// Maximum allowed debounced auto-update delay in seconds.
+pub const MAX_DEBOUNCE_SECS: u64 = 3600;
+
+/// Default chunk size (characters) for newly created vector databases.
+pub const DEFAULT_CHUNK_SIZE: usize = 2000;
+/// Minimum allowed chunk size (characters).
+pub const MIN_CHUNK_SIZE: usize = 200;
+/// Maximum allowed chunk size (characters).
+pub const MAX_CHUNK_SIZE: usize = 32_000;
+
+/// Minimum allowed explicit vector dimension count.
+pub const MIN_VECTOR_DIMS: usize = 1;
+/// Maximum allowed explicit vector dimension count.
+pub const MAX_VECTOR_DIMS: usize = 16_384;
 
 /// Which decision-API serialization a provider speaks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -91,6 +126,44 @@ pub struct SortingTable {
     pub branch_margin: Option<f64>,
 }
 
+/// How the active vector database stays in sync with vault edits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoUpdateMode {
+    /// Diff on startup and re-embed changed notes after a debounce delay.
+    #[default]
+    Debounced,
+    /// Only update or regenerate vector databases when explicitly triggered.
+    Manual,
+}
+
+/// The search feature's table in the global config file (`[search]`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SearchTable {
+    /// The alias of the embedding model used for semantic & hybrid search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Maximum number of results returned by search (default `25`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<usize>,
+    /// Hybrid search weight in `0.0..=1.0` (`0.0` = full text, `1.0` = full semantic).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hybrid_weight: Option<f64>,
+    /// How the active vector database updates automatically.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_update: Option<AutoUpdateMode>,
+    /// Debounce delay in seconds before re-embedding edited notes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debounce_secs: Option<u64>,
+    /// Default chunk size (characters) for newly created vector databases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_chunk_size: Option<usize>,
+    /// Default requested vector dimensions for new databases (`None` = auto).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_dimensions: Option<usize>,
+}
+
 /// The whole global config file: the registry plus the feature defaults.
 /// This is the editor surface of the settings UI.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -101,6 +174,8 @@ pub struct GlobalConfig {
     pub models: BTreeMap<String, Model>,
     /// The sorting feature's defaults.
     pub sorting: SortingTable,
+    /// The search feature's defaults.
+    pub search: SearchTable,
 }
 
 /// Per-run overrides, the highest precedence layer.
@@ -238,6 +313,191 @@ impl SortConfig {
         )
         .with_context(|| {
             format!("Invalid sorting settings in {global_path} (the vault file may also set them)")
+        })?;
+        Ok(Self { model, settings })
+    }
+}
+
+/// Validated search behavior settings after merging global, vault, and per-run overrides.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchSettings {
+    pub limit: usize,
+    pub hybrid_weight: f64,
+    pub auto_update: AutoUpdateMode,
+    pub debounce_secs: u64,
+    pub default_chunk_size: usize,
+    pub default_dimensions: Option<usize>,
+}
+
+impl Default for SearchSettings {
+    fn default() -> Self {
+        Self {
+            limit: DEFAULT_SEARCH_LIMIT,
+            hybrid_weight: DEFAULT_HYBRID_WEIGHT,
+            auto_update: AutoUpdateMode::default(),
+            debounce_secs: DEFAULT_DEBOUNCE_SECS,
+            default_chunk_size: DEFAULT_CHUNK_SIZE,
+            default_dimensions: None,
+        }
+    }
+}
+
+impl SearchSettings {
+    /// Construct validated search settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when any value is outside its allowed bounds.
+    pub fn new(
+        limit: usize,
+        hybrid_weight: f64,
+        auto_update: AutoUpdateMode,
+        debounce_secs: u64,
+        default_chunk_size: usize,
+        default_dimensions: Option<usize>,
+    ) -> Result<Self> {
+        ensure!(
+            (MIN_SEARCH_LIMIT..=MAX_SEARCH_LIMIT).contains(&limit),
+            "search limit must be between {MIN_SEARCH_LIMIT} and {MAX_SEARCH_LIMIT}"
+        );
+        ensure!(
+            hybrid_weight.is_finite()
+                && (MIN_HYBRID_WEIGHT..=MAX_HYBRID_WEIGHT).contains(&hybrid_weight),
+            "hybrid_weight must be between {MIN_HYBRID_WEIGHT} and {MAX_HYBRID_WEIGHT}"
+        );
+        ensure!(
+            (MIN_DEBOUNCE_SECS..=MAX_DEBOUNCE_SECS).contains(&debounce_secs),
+            "debounce_secs must be between {MIN_DEBOUNCE_SECS} and {MAX_DEBOUNCE_SECS}"
+        );
+        ensure!(
+            (MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&default_chunk_size),
+            "default_chunk_size must be between {MIN_CHUNK_SIZE} and {MAX_CHUNK_SIZE}"
+        );
+        if let Some(dims) = default_dimensions {
+            ensure!(
+                (MIN_VECTOR_DIMS..=MAX_VECTOR_DIMS).contains(&dims),
+                "default_dimensions must be between {MIN_VECTOR_DIMS} and {MAX_VECTOR_DIMS}"
+            );
+        }
+        Ok(Self {
+            limit,
+            hybrid_weight,
+            auto_update,
+            debounce_secs,
+            default_chunk_size,
+            default_dimensions,
+        })
+    }
+}
+
+/// Per-run search overrides, the highest precedence layer.
+#[derive(Clone, Debug, Default)]
+pub struct SearchOverrides {
+    /// Replaces the chosen embedding model alias for this run.
+    pub model: Option<String>,
+    /// Replaces the maximum result count for this run.
+    pub limit: Option<usize>,
+    /// Replaces the hybrid search weight (`0.0..=1.0`) for this run.
+    pub hybrid_weight: Option<f64>,
+}
+
+/// Resolved embedding model (optional for text search) and merged search settings.
+#[derive(Clone, Debug)]
+pub struct SearchConfig {
+    /// The resolved embedding model and provider, if one is configured.
+    pub model: Option<ResolvedModel>,
+    /// The search behavior after merging global, vault, and CLI overrides.
+    pub settings: SearchSettings,
+}
+
+impl SearchConfig {
+    /// The per-vault search overrides file of the vault rooted at `vault_root`.
+    #[must_use]
+    pub fn vault_file(vault_root: &Path) -> PathBuf {
+        vault_search::file(vault_root)
+    }
+
+    /// Return the configured embedding model, or an actionable error when none is chosen.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no embedding model is selected for search.
+    pub fn require_model(&self) -> Result<&ResolvedModel> {
+        self.model.as_ref().with_context(|| {
+            let path = global::file().map_or_else(
+                || global::GLOBAL_FILE.to_string(),
+                |path| path.display().to_string(),
+            );
+            format!(
+                "No embedding model chosen for search. Pick one in Settings → Search or set model in [search] of {path}"
+            )
+        })
+    }
+
+    /// Load the search configuration:
+    /// global registry, then vault overrides (`search.toml`), then per-run overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when an existing config file cannot be read or parsed,
+    /// the vault file defines providers or models,
+    /// a chosen model does not resolve to an embedding model,
+    /// or any setting is out of bounds.
+    pub fn load(vault_root: Option<&Path>, overrides: &SearchOverrides) -> Result<Self> {
+        Self::load_with_global(global::file().as_deref(), vault_root, overrides)
+    }
+
+    /// [`Self::load`] with an explicit global file, for tests and embedders.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when an existing config file cannot be read or parsed,
+    /// the vault file defines providers or models,
+    /// a chosen model does not resolve to an embedding model,
+    /// or any setting is out of bounds.
+    pub fn load_with_global(
+        global: Option<&Path>,
+        vault_root: Option<&Path>,
+        overrides: &SearchOverrides,
+    ) -> Result<Self> {
+        let global_path = global.map_or_else(
+            || global::GLOBAL_FILE.to_string(),
+            |path| path.display().to_string(),
+        );
+        let mut config = GlobalConfig::default();
+        if let Some(global) = global {
+            config = GlobalConfig::load_from(global)?;
+            config.validate(global)?;
+        }
+        let mut search = config.search.clone();
+        if let Some(vault_root) = vault_root {
+            vault_search::merge(&mut search, &vault_search::file(vault_root))?;
+        }
+        if let Some(model) = &overrides.model {
+            search.model = Some(model.clone());
+        }
+        if let Some(limit) = overrides.limit {
+            search.limit = Some(limit);
+        }
+        if let Some(hybrid_weight) = overrides.hybrid_weight {
+            search.hybrid_weight = Some(hybrid_weight);
+        }
+
+        let model = search
+            .model
+            .as_deref()
+            .map(|alias| config.resolve_model(alias, Capability::Embedding, "Search", &global_path))
+            .transpose()?;
+        let settings = SearchSettings::new(
+            search.limit.unwrap_or(DEFAULT_SEARCH_LIMIT),
+            search.hybrid_weight.unwrap_or(DEFAULT_HYBRID_WEIGHT),
+            search.auto_update.unwrap_or_default(),
+            search.debounce_secs.unwrap_or(DEFAULT_DEBOUNCE_SECS),
+            search.default_chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE),
+            search.default_dimensions,
+        )
+        .with_context(|| {
+            format!("Invalid search settings in {global_path} (the vault file may also set them)")
         })?;
         Ok(Self { model, settings })
     }
