@@ -2,49 +2,56 @@
 category: reference
 ---
 
-Open settings from the **Datalith** menu, or press **Cmd/Ctrl+,**.
+Open settings from the preferences menu, or press **Cmd/Ctrl+,**.
+
+# General
+
+- **Documents:** Choose whether existing notes open in **Reading** or **Editing** mode in a new tab.
+- **Updates:** Toggle automatic update checks and downloads (when built with the updater).
 
 # Appearance
 
-Choose **System**, **Light**, or **Dark**. Light and dark theme variants are selected independently. In **System** mode, Datalith follows the operating system and switches between the selected variants.
+- **Display:** Zoom scales the interface from `0.5×` to `3.0×`, independent of themes and fonts.
+- **Themes & Fonts:** Click **Manage themes** (or open **Theme** from the preferences menu) to configure appearance:
+  - **Mode:** Choose **System**, **Light**, or **Dark** (**Cmd/Ctrl+Shift+D** toggles light/dark without changing selected variants).
+  - **Themes:** Bundled themes are read-only; editing one creates a custom copy saved as JSON in the `themes` folder next to `config.json` (see [[formats/Themes|Theme format]]). Custom themes can be imported, exported, renamed, or deleted (with undo).
+  - **Fonts:** Configured per variant for four roles — Interface (platform default), Reading (follows Interface), Headings (`Pixeloid Sans`), and Code and editing (platform code font). Missing fonts fall back to the role default until available.
 
-**Cmd/Ctrl+Shift+D** switches between light and dark mode without changing the selected variants.
+# Search
 
-# Themes
+Shared with the CLI in `ai.toml` (see [[ai/Semantic Search]]):
 
-A theme contains one or more light or dark variants. Bundled themes are read-only, editing one creates a custom copy. Custom themes can be imported, exported, renamed, or deleted. If an imported theme has the same name as an existing theme, Datalith adds **- Copy** to its name.
+- **Search:** Result Limit (`1..=500`, default `25`) and Hybrid Ratio (`0.0` full text to `1.0` full semantic, default `0.50`).
+- **Semantic Search:** Embedding Model, Auto-update (`debounced` / `manual`), and Update Delay (`5..=3600` s).
+- **Vault Vector Databases:** Build (chunk size, overlap, and vector dimensions), configure (chunk size and overlap), regenerate, or delete per-model vector databases for the open vault.
 
-Deleting a custom theme or variant can be undone.
+# Sorting
 
-## Editing a theme
+Shared with the CLI in `ai.toml`, with per-vault rules in `sorting.toml` and `folders.toml` (see [[ai/Sort]]):
 
-Changes are saved automatically. Changes to the active variant apply immediately across the application. Invalid color values are rejected.
+- **Sorting:** Decision Model, Maximum Depth, Branching, and Branch Margin.
+- **Vault Sorting:** Extra instructions, Inbox folders, Excluded folders, and Folder purposes.
 
-Adding a variant copies the selected variant, including its mode, colors, syntax highlighting, and fonts. Resetting a color removes its explicit value and restores the default derived from the variant's mode and base colors.
+# AI
 
-Custom themes are stored as individual JSON files in the `themes` folder next to the channel's user `config.json`. Invalid values in a manually edited file are ignored and reported when Datalith starts. The file is left unchanged until the theme is edited in Datalith.
+Manage shared AI providers (base URL, API type, and OS keychain API keys) and named models (`Decision`, `Embedding`, `LLM`) used by **Search** and **Sorting**.
 
-For the JSON format, supported fields, color fallback rules, and current limitations, see [[formats/Themes|Theme format]].
+# Local Server
 
-## Fonts
+Expose a local HTTP API for external tools such as the Datalith Clipper browser extension:
 
-Font choices are stored per variant for four roles: interface, reading, headings, and code and editing. There are no separate personal font overrides.
+- **Enabled & Port:** Start/stop the server and choose its local port.
+- **Token:** Generate, copy, or clear an optional bearer token (empty disables authentication).
+- **Status:** Shows the active bind address or any startup error.
 
-When a role is not set, Datalith uses these defaults:
+# Command Line
 
-| Role | Default |
-| --- | --- |
-| Interface | Platform interface font |
-| Reading | The variant's interface font |
-| Headings | Pixeloid Sans |
-| Code and editing | Platform code font |
+Shows a copyable quick-start command (`datalith --help`) and, on macOS app bundles and Linux AppImages, a one-time shell command to link the CLI onto your `PATH`. See [[cli/Overview]].
 
-If a selected font is unavailable, its name remains saved and Datalith uses the role's default until the font becomes available.
+# About
 
-# Display
-
-Display zoom scales the interface from `0.5×` to `3.0×`. It is independent of the selected theme and fonts.
+Shows the app version, third-party license notices, privacy policy, terms of service, and release source link.
 
 # Shortcuts
 
-Keyboard shortcut settings are documented in [[Shortcuts]].
+Keyboard shortcuts have their own editor in the preferences menu; see [[Shortcuts]].
