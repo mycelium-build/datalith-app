@@ -450,42 +450,5 @@ pub fn add_subtask(source: &str, line: u64, today: &str, description: &str) -> O
     Some(result)
 }
 
-#[derive(uniffi::Record)]
-pub struct TaskDeletion {
-    pub source: String,
-    pub original: String,
-}
-
-#[uniffi::export]
-#[must_use]
-pub fn delete_task(source: &str, line: u64) -> Option<TaskDeletion> {
-    let (offset, raw, parent) = task_line(source, line)?;
-    let mut result = source.get(..offset)?.to_owned();
-    let parser = TodoTxtParser::new();
-    let mut deleting = true;
-    for next in source
-        .get(offset.checked_add(raw.len())?..)?
-        .split_inclusive('\n')
-    {
-        if deleting
-            && !next.trim().is_empty()
-            && let Ok(task) = parser.parse_line(next)
-        {
-            if task.indent_level > parent.indent_level {
-                continue;
-            }
-            deleting = false;
-        }
-        result.push_str(next);
-    }
-    Some(TaskDeletion {
-        source: result,
-        original: source.to_owned(),
-    })
-}
-
-#[uniffi::export]
-#[must_use]
-pub fn undo_task_deletion(source: &str, deletion: TaskDeletion) -> Option<String> {
-    (source == deletion.source).then_some(deletion.original)
-}
+mod deletion;
+pub use deletion::*;
