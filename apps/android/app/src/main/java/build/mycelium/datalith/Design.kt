@@ -16,6 +16,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.round
 
+fun rgba(value: UInt): Color {
+    fun channel(shift: Int) = (value shr shift and 0xFFu).toInt()
+    return Color(channel(24), channel(16), channel(8), channel(0))
+}
+
 private val LocalColors = staticCompositionLocalOf { Colors(false) }
 val colors: Colors @Composable get() = LocalColors.current
 

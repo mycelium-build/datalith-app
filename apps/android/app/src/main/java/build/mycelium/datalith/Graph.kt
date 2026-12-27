@@ -137,11 +137,6 @@ private class Scene(val graph: MobileGraph, val model: GraphModel, path: String?
     }
 }
 
-private fun rgba(value: UInt): Color {
-    fun channel(shift: Int) = (value shr shift and 0xFFu).toInt()
-    return Color(channel(24), channel(16), channel(8), channel(0))
-}
-
 class GraphControls {
     var fitting by mutableIntStateOf(0)
     var finding by mutableStateOf(false)
