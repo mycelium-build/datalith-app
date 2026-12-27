@@ -48,6 +48,7 @@ struct NoteScreen: View {
   let onPlace: (ReadingPlace) -> Void
   let edit: (Int) -> Void
   let hideBars: (Bool) -> Void
+  @State private var onTop = true
   @State private var finding = false
   @State private var query = ""
   @State private var matches = ReadingMatches()
@@ -61,7 +62,6 @@ struct NoteScreen: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         FileTitle(entry: document.entry)
-          .id(ReadingMatches.title)
           .environment(\.readingMarks, matches.marks(ReadingMatches.title))
         blocks(top: margin)
       }
@@ -84,7 +84,12 @@ struct NoteScreen: View {
       if finding {
         FindInView(query: $query, count: matches.count, move: move) {
           matches = ReadingMatches()
-          finding = false
+          var transaction = Transaction()
+          transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+          withTransaction(transaction) {
+            finding = false
+            if onTop { onScroll(ScrollPosition(edge: .top)) }
+          }
         }
         .padding(.horizontal, Tokens.fib13)
         .frame(maxWidth: Tokens.measure)
@@ -98,6 +103,7 @@ struct NoteScreen: View {
     .onScrollGeometryChange(for: CGFloat.self) { geometry in
       max(0, geometry.contentOffset.y + geometry.contentInsets.top)
     } action: { _, offset in
+      if onTop != (offset == 0) { onTop = offset == 0 }
       if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
     }
     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in
@@ -115,9 +121,9 @@ struct NoteScreen: View {
   private func move(_ step: Int) {
     matches.move(step)
     guard let selected = matches.selected else { return }
-    let place: ReadingPlace = selected.paragraph < 0
-      ? .offset(0) : .paragraph(selected.paragraph, anchor: 0.32)
-    onScroll(place.position)
+    onScroll(selected.paragraph < 0
+      ? ScrollPosition(edge: .top)
+      : ReadingPlace.paragraph(selected.paragraph, anchor: 0.32).position)
   }
 
   @ViewBuilder private func blocks(top: CGFloat) -> some View {
