@@ -13,25 +13,25 @@ struct OpenDocument {
 }
 
 extension OpenDocument {
-  init(entry: Entry, vault: MobileVault, provider: FolderProvider, files: Dictionary<String, Entry>.Keys) throws {
+  init(entry: Entry, folder: OpenFolder) throws {
     self.entry = entry
     switch entry.icon {
     case "image":
-      guard let image = UIImage(data: try provider.read(path: entry.path)) else {
+      guard let image = UIImage(data: try folder.provider.read(path: entry.path)) else {
         throw VaultError.Unavailable
       }
       content = .image(image)
       headings = nil
     case "note":
       let reading = readNoteInFolder(
-        source: try vault.readText(path: entry.path), current: entry.path, files: Array(files))
+        source: try folder.vault.readText(path: entry.path), current: entry.path, files: Array(folder.files.keys))
       content = .note(reading)
       headings = reading.paragraphs.enumerated().compactMap { index, paragraph in
         guard paragraph.heading > 0 else { return nil }
         return Heading(id: index, level: paragraph.heading, title: paragraph.runs.map(\.value).joined())
       }
     default:
-      content = .text(try vault.readText(path: entry.path))
+      content = .text(try folder.vault.readText(path: entry.path))
       headings = nil
     }
   }

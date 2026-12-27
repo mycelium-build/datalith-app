@@ -1,0 +1,95 @@
+import SwiftUI
+
+struct FolderContents: View {
+  @State private var folder: OpenFolder
+  let initialFile: String?
+  @Environment(\.openWindow) private var openWindow
+  let openFolder: () -> Void
+  @State private var expanded: Set<String> = []
+  @State private var navigation = ReaderNavigation()
+
+  init(folder: OpenFolder, initialFile: String?, openFolder: @escaping () -> Void) {
+    _folder = State(initialValue: folder)
+    self.initialFile = initialFile
+    self.openFolder = openFolder
+  }
+
+  var body: some View {
+    let rows = FileTree.rows(in: folder.children, expanded: expanded)
+    NavigationStack {
+      GeometryReader { proxy in
+        let layout = PanelLayout(proxy: proxy)
+        let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
+        SidePanels(layout: layout, panel: navigation.panelSelection, hasOutline: navigation.document?.headings != nil) {
+          FileTree(
+            rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
+            pick: { navigation.navigate(.open($0), layout) },
+            openInTab: { navigation.navigate(.newTab($0), layout) },
+            openFolder: openFolder)
+        } reader: {
+          reader(layout)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+              if layout.stackedTabs(navigation.panel) {
+                TabletTabs(tabs: navigation.tabs, actions: actions)
+                  .padding(.horizontal, Tokens.fib13)
+                  .padding(.top, layout.insets.top)
+              }
+            }
+        } outline: {
+          if let headings = navigation.document?.headings {
+            NoteOutline(headings: headings, position: navigation.outlinePosition) {
+              if !layout.split { navigation.closePanels() }
+            }
+          }
+        }
+        .ignoresSafeArea(.container)
+        .toolbar {
+          NoteToolbar(layout: layout, panel: navigation.panelSelection, tabs: navigation.tabs, actions: actions,
+            navigate: { navigation.navigate($0, layout) }, showTabs: navigation.showTabs)
+        }
+        .toolbarVisibility(layout.phone && navigation.barsHidden ? .hidden : .automatic, for: .bottomBar)
+        .sheet(isPresented: navigation.tabSheet) {
+          OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
+        }
+        .onAppear {
+          if let initialFile, let file = folder.files[initialFile], navigation.document == nil {
+            navigation.navigate(.open(file), layout)
+          }
+        }
+        .task(id: navigation.requested) {
+          if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
+        }
+      }
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
+      .tint(Colors.text)
+    }
+    .alert("This File Could Not Be Opened", isPresented: navigation.errorAlert) {}
+  }
+
+  @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
+    if let document = navigation.document {
+      NoteScreen(
+        document: document, layout: layout, initial: navigation.tabs.current.place, position: navigation.position,
+        tabRow: layout.stackedTabs(navigation.panel), onScroll: navigation.scroll,
+        onPlace: navigation.remember, hideBars: { hidden in
+          if layout.phone { navigation.hideBars(hidden) }
+        })
+        .environment(\.noteProvider, folder.provider)
+        .environment(\.openURL, OpenURLAction { url in
+          guard url.scheme == "datalith-reader" else { return .systemAction }
+          let path = String(url.path(percentEncoded: false).dropFirst())
+          guard let target = folder.files[path] else { return .discarded }
+          navigation.navigate(.open(target), layout)
+          return .handled
+        })
+        .id(document.entry.path)
+        .id(navigation.tabs.current.id)
+    } else if navigation.requested != nil {
+      if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
+    } else {
+      EmptyTab()
+    }
+  }
+}

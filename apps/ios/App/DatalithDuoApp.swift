@@ -7,6 +7,10 @@ struct WindowNote: Codable, Hashable {
 
 @main
 struct DatalithDuoApp: App {
+  init() {
+    start(dataDir: URL.applicationSupportDirectory.path)
+  }
+
   var body: some Scene {
     WindowGroup(for: WindowNote.self) { $note in
       FolderScreen(start: note)
