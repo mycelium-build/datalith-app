@@ -1,63 +1,68 @@
 import SwiftUI
 
-/// Shows one note, parsed by the core.
-struct NoteScreen: View {
-  let vault: MobileVault
-  let path: String
-  let title: String
-  let inICloud: Bool
+struct OpenDocument {
+  enum Content {
+    case note(Reading)
+    case text(String)
+    case image(UIImage)
+  }
 
-  @State private var reading: Reading?
-  @State private var failed = false
+  let entry: Entry
+  let content: Content
+
+  init(entry: Entry, vault: MobileVault, provider: FolderProvider) throws {
+    self.entry = entry
+    switch entry.icon {
+    case "image":
+      guard let image = UIImage(data: try provider.read(path: entry.path)) else {
+        throw VaultError.Unavailable
+      }
+      content = .image(image)
+    case "note":
+      content = .note(readNote(source: try vault.readText(path: entry.path)))
+    default:
+      content = .text(try vault.readText(path: entry.path))
+    }
+  }
+}
+
+struct NoteScreen: View {
+  let document: OpenDocument
 
   var body: some View {
     ScrollView {
-      if let reading {
-        LazyVStack(alignment: .leading, spacing: 12) {
-          // Its own stack: both lists number their rows from 0, and a lazy stack drops repeats.
-          VStack {
-            ForEach(Array(reading.properties.enumerated()), id: \.offset) { _, property in
-              LabeledContent {
-                Text(property.value).foregroundStyle(Colors.text)
-              } label: {
-                Text(property.name).foregroundStyle(Colors.textMuted)
+      LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
+        Text(document.entry.title).textStyle(.noteTitle)
+        switch document.content {
+        case .note(let reading):
+          if !reading.properties.isEmpty {
+            VStack(spacing: 0) {
+              ForEach(Array(reading.properties.enumerated()), id: \.offset) { _, property in
+                LabeledContent {
+                  Text(property.value)
+                } label: {
+                  Text(property.name).foregroundStyle(Colors.textMuted)
+                }
+                .frame(minHeight: Tokens.rowIos)
               }
             }
+            .textStyle(.ui)
+            .padding(.horizontal, Tokens.fib13)
+            .background(Colors.surfaceSunken)
           }
           ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { _, paragraph in
             ParagraphText(paragraph: paragraph)
           }
+        case .text(let source):
+          Text(source).textStyle(.body)
+        case .image(let image):
+          Image(uiImage: image).resizable().scaledToFit()
         }
-        .padding()
-        .textStyle(.body)
       }
-    }
-    .background(Colors.surface)
-    .overlay {
-      if failed {
-        ContentUnavailableView {
-          Label {
-            Text("This Note Could Not Be Opened").textStyle(.uiSection).foregroundStyle(Colors.text)
-          } icon: {
-            PixelIcon(.file, size: Tokens.iconLg).foregroundStyle(Colors.textMuted)
-          }
-        }
-      } else if reading == nil {
-        if inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
-      }
-    }
-    .navigationTitle(title)
-    .navigationBarTitleDisplayMode(.inline)
-    .task { await load() }
-  }
-
-  private func load() async {
-    do {
-      reading = try await Task.detached { [vault, path] in
-        readNote(source: try vault.readText(path: path))
-      }.value
-    } catch {
-      failed = true
+      .foregroundStyle(Colors.text)
+      .frame(maxWidth: Tokens.measure, alignment: .leading)
+      .padding(.horizontal, Tokens.marginIos)
+      .padding(.vertical, Tokens.fib13)
     }
   }
 }
