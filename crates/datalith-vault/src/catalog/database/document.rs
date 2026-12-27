@@ -153,6 +153,25 @@ impl CatalogDatabase {
         Ok(paths)
     }
 
+    pub(crate) async fn stored_document_stats(&self) -> Result<Vec<(PathBuf, i64, i64)>> {
+        let connection = self.connection().await?;
+        let mut rows = connection
+            .query(
+                "SELECT path, size_bytes, modified_ns FROM documents ORDER BY path",
+                (),
+            )
+            .await?;
+        let mut stats = Vec::new();
+        while let Some(row) = rows.next().await? {
+            stats.push((
+                self.root.join(row.get::<String>(0)?),
+                row.get::<i64>(1)?,
+                row.get::<i64>(2)?,
+            ));
+        }
+        Ok(stats)
+    }
+
     pub(crate) async fn synchronize(
         &self,
         removed: &[PathBuf],

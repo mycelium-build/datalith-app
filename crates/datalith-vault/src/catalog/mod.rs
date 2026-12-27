@@ -133,6 +133,15 @@ impl VaultCatalog {
         .unwrap_or_default()
     }
 
+    #[must_use]
+    pub(crate) fn document_stats(&self) -> Vec<(PathBuf, i64, i64)> {
+        let database = self.inner.database.clone();
+        run_blocking("document_stats", move || {
+            pollster::block_on(database.stored_document_stats()).unwrap_or_default()
+        })
+        .unwrap_or_default()
+    }
+
     /// Returns up to `limit` suggestions for a partially typed wiki-link target.
     ///
     /// Matching is case-insensitive over the display label and the vault-relative path.
