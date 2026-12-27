@@ -90,16 +90,16 @@ private fun Suggestions(folder: Folder, draft: Draft, field: SourceField) {
 private fun EditorBar(field: SourceField, draft: Draft, pad: Boolean, toggle: () -> Unit, find: () -> Unit, done: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
-        Surface(Modifier.weight(1f), shape = CircleShape, color = colors.surfaceControl) {
+        Surface(Modifier.weight(1f), shape = CircleShape, color = colors.surfaceControl, contentColor = colors.text) {
             Row {
                 Attachments(field, draft)
                 Key("bold", "Bold") { field.action(NoteAction.BOLD) }
                 Key("italic", "Italic") { field.action(NoteAction.ITALIC) }
                 Key("link", "Link") { field.action(NoteAction.WIKI_LINK) }
                 Key("undo", "Undo") { field.onTextContextMenuItem(android.R.id.undo) }
-                Key("redo", "Redo") { field.onTextContextMenuItem(android.R.id.redo) }
-                Key("search", "Find and replace", find)
-                Key(if (pad) "keyboard" else "gamepad", if (pad) "Keyboard" else "Formatting", toggle)
+                Key("redo", "Redo", enabled = field.canRedo) { field.onTextContextMenuItem(android.R.id.redo) }
+                Key("search", "Find and replace", click = find)
+                Key(if (pad) "keyboard" else "gamepad", if (pad) "Keyboard" else "Formatting", click = toggle)
             }
         }
         FilledIconButton(onClick = done, modifier = Modifier.size(Tokens.barAndroid)) { PixelIcon("check", "Done") }
@@ -107,7 +107,7 @@ private fun EditorBar(field: SourceField, draft: Draft, pad: Boolean, toggle: ()
 }
 
 @Composable
-fun RowScope.Key(icon: String, label: String, click: () -> Unit) {
-    Box(Modifier.weight(1f).heightIn(min = Tokens.barAndroid).clickable(role = Role.Button, onClick = click),
-        contentAlignment = Alignment.Center) { PixelIcon(icon, label) }
+fun RowScope.Key(icon: String, label: String, enabled: Boolean = true, click: () -> Unit) {
+    Box(Modifier.weight(1f).heightIn(min = Tokens.barAndroid).clickable(enabled = enabled, role = Role.Button, onClick = click),
+        contentAlignment = Alignment.Center) { PixelIcon(icon, label, if (enabled) LocalContentColor.current else colors.textFaint) }
 }

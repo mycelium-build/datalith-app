@@ -18,6 +18,17 @@ import androidx.compose.ui.text.*
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
+class TextMatches(query: String) {
+    private val pattern = query.takeIf { it.isNotEmpty() }?.let { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+    private var index by mutableIntStateOf(0)
+    fun find(text: CharSequence) = pattern?.findAll(text)?.map { it.range }?.toList().orEmpty()
+    fun position(matches: List<IntRange>) = index.coerceAtMost(matches.lastIndex)
+    fun current(matches: List<IntRange>) = matches.getOrNull(position(matches))
+    fun step(matches: List<IntRange>, delta: Int) {
+        if (matches.isNotEmpty()) index = (position(matches) + delta).mod(matches.size)
+    }
+}
+
 data class Match(val item: Int, val range: IntRange)
 val LocalFind = staticCompositionLocalOf<ViewFind> { error("View missing") }
 val LocalItem = compositionLocalOf { -1 }
@@ -31,11 +42,11 @@ class ViewFind(val page: Page?) {
     val matches by derivedStateOf {
         val note = page?.note
         if (note == null || terms.isEmpty()) return@derivedStateOf emptyList()
-        val regex = Regex(Regex.escape(terms), RegexOption.IGNORE_CASE)
+        val regex = TextMatches(terms)
         note.paragraphs.flatMapIndexed { i, p ->
             val groups = if (p.table.isEmpty()) listOf(p.runs) else p.table.flatten()
             groups.flatMap { group ->
-                regex.findAll(group.joinToString("") { it.value }).map { Match(i + 1, it.range) }.toList()
+                regex.find(group.joinToString("") { it.value }).map { Match(i + 1, it) }
             }
         }
     }
@@ -75,7 +86,7 @@ fun FindField(find: ViewFind) {
     Row(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = Tokens.fib8),
         verticalAlignment = Alignment.CenterVertically) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
-            singleLine = true, placeholder = { Text("Find") })
+            singleLine = true, colors = findColors(), placeholder = { Text("Find") })
         if (find.page?.note != null) {
             Text(if (find.current == null) "0/0" else "${find.index + 1}/${find.matches.size}", style = Styles.caption)
             IconButton({ find.step(-1) }, enabled = find.matches.isNotEmpty()) { PixelIcon("chevron-up", "Previous") }

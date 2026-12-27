@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.content.Context
+import androidx.compose.runtime.*
 import android.graphics.Typeface
 import android.text.*
 import android.text.style.ForegroundColorSpan
@@ -20,6 +21,9 @@ import kotlin.math.min
 
 /** The system field owns composition, selection, suggestions and undo. */
 class SourceField(context: Context, private val draft: Draft, private val yaml: Boolean = false) : EditText(context) {
+    private var historyCommand = 0
+    private var redos by mutableIntStateOf(0)
+    val canRedo get() = redos > 0
     private var palette: Colors? = null
 
     init {
@@ -38,6 +42,11 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable) {
+                redos = when (historyCommand) {
+                    android.R.id.undo -> redos + 1
+                    android.R.id.redo -> (redos - 1).coerceAtLeast(0)
+                    else -> 0
+                }
                 draft.change(s.toString())
                 palette?.let { highlight(s, it) }
             }
@@ -50,6 +59,15 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
         val change = continueList(text.toString(), selectionStart.toUInt()) ?: return false
         applyChange(change)
         return true
+    }
+
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        historyCommand = id
+        return try {
+            super.onTextContextMenuItem(id)
+        } finally {
+            historyCommand = 0
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

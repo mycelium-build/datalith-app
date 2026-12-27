@@ -35,7 +35,7 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         error = c.danger, onError = c.textOnAccent, scrim = c.scrim,
     )
     val type = Typography(
-        titleLarge = Styles.uiSection, titleMedium = Styles.uiStrong,
+        headlineSmall = Styles.uiSection, labelLarge = Styles.uiStrong, titleLarge = Styles.uiSection, titleMedium = Styles.uiStrong,
         bodyLarge = Styles.ui, bodyMedium = Styles.uiSecondary, labelMedium = Styles.caption,
     )
     CompositionLocalProvider(LocalColors provides c) {

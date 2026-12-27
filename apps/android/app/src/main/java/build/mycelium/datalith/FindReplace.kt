@@ -18,12 +18,9 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    val matches = remember(source, query) {
-        if (query.isEmpty()) emptyList() else Regex(Regex.escape(query), RegexOption.IGNORE_CASE)
-            .findAll(source).map { it.range }.toList()
-    }
-    var index by remember(query) { mutableIntStateOf(0) }
-    val current = matches.getOrNull(index.coerceAtMost(matches.lastIndex))
+    val results = remember(query) { TextMatches(query) }
+    val matches = remember(source, results) { results.find(source) }
+    val current = results.current(matches)
     val palette = colors
     LaunchedEffect(Unit) { focus.requestFocus() }
     DisposableEffect(matches, current) {
@@ -31,13 +28,10 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
             val ink = if (range == current) palette.highlight else palette.textSelection
             field.text.setSpan(Hit(ink.toArgb()), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        current?.let { field.post { field.bringPointIntoView(it.first.coerceAtMost(field.length())) } }
+        current?.let { field.reveal(it) }
         onDispose {
             field.text.getSpans(0, field.length(), Hit::class.java).forEach(field.text::removeSpan)
         }
-    }
-    fun step(delta: Int) {
-        if (matches.isNotEmpty()) index = (index.coerceAtMost(matches.lastIndex) + delta).mod(matches.size)
     }
     fun replace(all: Boolean) {
         current ?: return
@@ -49,17 +43,36 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
     Column(Modifier.padding(Tokens.fib8), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
-                singleLine = true, placeholder = { Text("Find") }, shape = CircleShape)
-            Text(if (current == null) "0/0" else "${matches.indexOf(current) + 1}/${matches.size}", style = Styles.caption)
-            IconButton({ step(-1) }, enabled = current != null) { PixelIcon("chevron-up", "Previous") }
-            IconButton({ step(1) }, enabled = current != null) { PixelIcon("chevron-down", "Next") }
+                singleLine = true, placeholder = { Text("Find") }, shape = CircleShape, colors = findColors())
+            Text(if (current == null) "0/0" else "${results.position(matches) + 1}/${matches.size}", style = Styles.caption)
+            IconButton({ results.step(matches, -1) }, enabled = current != null) { PixelIcon("chevron-up", "Previous") }
+            IconButton({ results.step(matches, 1) }, enabled = current != null) { PixelIcon("chevron-down", "Next") }
             IconButton(close) { PixelIcon("close", "Close find") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(replacement, { replacement = it }, Modifier.weight(1f), singleLine = true,
-                placeholder = { Text("Replace with") }, shape = CircleShape)
+                placeholder = { Text("Replace with") }, shape = CircleShape, colors = findColors())
             IconButton({ replace(false) }, enabled = current != null) { PixelIcon("replace", "Replace") }
             IconButton({ replace(true) }, enabled = current != null) { PixelIcon("replace-all", "Replace all") }
         }
     }
 }
+
+private fun SourceField.reveal(range: IntRange) {
+    post {
+        val lines = layout ?: return@post
+        if (range.last >= length()) return@post
+        setSelection(range.first, range.last + 1)
+        val line = lines.getLineForOffset(range.first)
+        val available = height - totalPaddingTop - totalPaddingBottom
+        val top = lines.getLineTop(line) - available / 3
+        scrollTo(0, top.coerceIn(0, (lines.height - available).coerceAtLeast(0)))
+    }
+}
+
+@Composable
+fun findColors() = TextFieldDefaults.colors(
+    focusedContainerColor = colors.surfaceControl, unfocusedContainerColor = colors.surfaceControl,
+    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+)

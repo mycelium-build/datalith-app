@@ -107,13 +107,15 @@ fun FileDialog(files: FileCommands) {
 
 @Composable
 private fun NameDialog(title: String, before: String, close: () -> Unit, submit: (String) -> Unit) {
-    var name by remember { mutableStateOf(before) }
+    var input by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(before,
+        selection = androidx.compose.ui.text.TextRange(0, before.length))) }
+    val name = input.text
     val focus = remember { FocusRequester() }
     val error = invalidNameText(name)
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         LaunchedEffect(Unit) { focus.requestFocus() }
         Column {
-            OutlinedTextField(name, { name = it }, Modifier.focusRequester(focus), singleLine = true,
+            OutlinedTextField(input, { input = it }, Modifier.focusRequester(focus), singleLine = true,
                 label = { Text("Name") })
             if (name.isNotEmpty() && error != null) Text(error, style = Styles.caption, color = colors.danger)
         }

@@ -27,7 +27,10 @@ fun Library(folder: Folder, choose: () -> Unit) {
             LibraryBody(folder, choose, panel) { panel = it }
             FileDialog(files)
             SnackbarHost(files.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
-                .padding(bottom = Tokens.barAndroid + Tokens.fib34))
+                .padding(bottom = Tokens.barAndroid + Tokens.fib34)) { message ->
+                Snackbar(message, containerColor = colors.surfaceBar, contentColor = colors.text,
+                    actionColor = colors.textLink, actionContentColor = colors.textLink, dismissActionContentColor = colors.textMuted)
+            }
         }
     }
 }

@@ -101,7 +101,7 @@ private fun YamlBar(field: SourceField) {
             TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = Styles.code) }
         }
         Key("undo", "Undo") { field.onTextContextMenuItem(android.R.id.undo) }
-        Key("redo", "Redo") { field.onTextContextMenuItem(android.R.id.redo) }
+        Key("redo", "Redo", enabled = field.canRedo) { field.onTextContextMenuItem(android.R.id.redo) }
     }
 }
 
