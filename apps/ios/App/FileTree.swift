@@ -5,6 +5,7 @@ struct FileTree: View {
   @Binding var expanded: Set<String>
   let selected: String?
   let pick: (Entry) -> Void
+  let openInTab: (Entry) -> Void
   let openFolder: () -> Void
 
   struct Row: Identifiable {
@@ -67,6 +68,11 @@ struct FileTree: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .contextMenu {
+      if !entry.folder {
+        Button("Open in a New Tab") { openInTab(entry) }
+      }
+    }
     .accessibilityAddTraits(active ? .isSelected : [])
   }
 }

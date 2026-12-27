@@ -21,6 +21,8 @@ targets:
     platform: iOS
     sources:
       - App
+      - path: ../../assets/logo/datalith.txt
+        buildPhase: resources
       - path: ../../assets/fonts
         type: folder
         buildPhase: resources

@@ -10,7 +10,9 @@ struct OpenDocument {
   let entry: Entry
   let content: Content
   let headings: [Heading]?
+}
 
+extension OpenDocument {
   init(entry: Entry, vault: MobileVault, provider: FolderProvider) throws {
     self.entry = entry
     switch entry.icon {
@@ -37,10 +39,13 @@ struct OpenDocument {
 struct NoteScreen: View {
   let document: OpenDocument
   let layout: PanelLayout
+  let initial: ReadingPlace
   let position: ScrollPosition
   let onScroll: (ScrollPosition) -> Void
+  let onPlace: (ReadingPlace) -> Void
 
   var body: some View {
+    let top = layout.insets.top + Tokens.fib13
     // Leave room to bring even the last heading to the top.
     let bottom = document.headings?.isEmpty == false
       ? layout.size.height - Tokens.rowIos : layout.insets.bottom
@@ -66,6 +71,15 @@ struct NoteScreen: View {
           }
           ForEach(reading.paragraphs.indices, id: \.self) { index in
             ParagraphText(paragraph: reading.paragraphs[index])
+              .onGeometryChange(for: CGFloat?.self) { proxy in
+                let frame = proxy.frame(in: .scrollView)
+                guard frame.minY <= top, frame.maxY + Tokens.fib13 > top else { return nil }
+                // Lazy stacks estimate earlier rows. Restore the visible paragraph at its own anchor.
+                let travel = layout.fullHeight - top - frame.height
+                return travel > 0 ? frame.minY / travel : 0
+              } action: { anchor in
+                if let anchor { onPlace(.paragraph(index, anchor: anchor)) }
+              }
           }
         case .text(let source):
           Text(source).textStyle(.body)
@@ -77,9 +91,17 @@ struct NoteScreen: View {
       .foregroundStyle(Colors.text)
       .frame(maxWidth: Tokens.measure, alignment: .leading)
       .padding(.horizontal, Tokens.marginIos)
-      .padding(.bottom, Tokens.fib13)
+      .padding(.bottom, Tokens.fib13 + bottom)
     }
     .scrollPosition(Binding(get: { position }, set: onScroll), anchor: .top)
+    .onAppear {
+      if initial != .offset(0) { onScroll(initial.position) }
+    }
+    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+      max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+    } action: { _, offset in
+      if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
+    }
     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in
       if position.isPositionedByUser, let id = position.viewID(type: Int.self) {
         var anchored = position
@@ -87,8 +109,7 @@ struct NoteScreen: View {
         onScroll(anchored)
       }
     }
-    .contentMargins(.top, layout.insets.top + Tokens.fib13, for: .scrollContent)
-    .contentMargins(.bottom, bottom, for: .scrollContent)
+    .contentMargins(.top, top, for: .scrollContent)
     .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
     .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
   }

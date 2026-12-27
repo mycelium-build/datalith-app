@@ -85,62 +85,116 @@ struct FolderScreen: View {
   private struct FolderContents: View {
     let folder: OpenFolder
     let openFolder: () -> Void
-    @State private var requested: Entry?
-    @State private var document: OpenDocument?
+    @State private var requested: NoteTabs.Action?
+    @State private var tabs = NoteTabs()
+    @State private var showingTabs = false
     @State private var failed = false
     @State private var expanded: Set<String> = []
     @State private var panel: Panel? = .files
     @State private var position = ScrollPosition(idType: Int.self)
+    @State private var place = ReadingPlace.offset(0)
+
+    private var document: OpenDocument? { tabs.current.document }
 
     var body: some View {
       let rows = FileTree.rows(in: folder.children, expanded: expanded)
-      GeometryReader { proxy in
-        let layout = PanelLayout(insets: proxy.safeAreaInsets, size: proxy.size)
-        SidePanels(layout: layout, panel: $panel, hasOutline: document?.headings != nil) {
-          FileTree(
-            rows: rows, expanded: $expanded, selected: document?.entry.path,
-            pick: { entry in
-              requested = entry
-              if !layout.split { panel = nil }
-            }, openFolder: openFolder)
-        } reader: {
-          reader(layout)
-        } outline: {
-          if let headings = document?.headings {
-            NoteOutline(headings: headings, position: $position) {
-              if !layout.split { panel = nil }
+      NavigationStack {
+        GeometryReader { proxy in
+          let layout = PanelLayout(insets: proxy.safeAreaInsets, size: proxy.size)
+          SidePanels(layout: layout, panel: $panel, hasOutline: document?.headings != nil) {
+            FileTree(
+              rows: rows, expanded: $expanded, selected: document?.entry.path,
+              pick: { navigate(.open($0), layout) },
+              openInTab: { navigate(.newTab($0), layout) },
+              openFolder: openFolder)
+          } reader: {
+            reader(layout)
+          } outline: {
+            if let headings = document?.headings {
+              NoteOutline(headings: headings, position: $position) {
+                if !layout.split { panel = nil }
+              }
             }
           }
+          .ignoresSafeArea(.container)
+          .toolbar {
+            NoteToolbar(layout: layout, panel: $panel, tabs: tabs, navigate: { navigate($0, layout) }) {
+              showingTabs = true
+            }
+          }
+          .sheet(isPresented: $showingTabs) {
+            OpenNotes(tabs: tabs, select: { index in
+              if index != tabs.selected {
+                tabs.save(place)
+                tabs.select(index)
+                restore(layout)
+              }
+              showingTabs = false
+            }, close: { index in
+              let active = index == tabs.selected
+              tabs.close(index)
+              if active { restore(layout) }
+            }, add: {
+              tabs.save(place)
+              tabs.add()
+              restore(layout)
+              showingTabs = false
+            })
+          }
+          .task(id: requested) {
+            if let requested { await load(requested, layout) }
+          }
         }
-        .ignoresSafeArea(.container)
-      }
-      .task(id: requested) {
-        guard let requested, requested != document?.entry else { return }
-        do {
-          let next = try await Task.detached { [folder] in
-            try OpenDocument(entry: requested, vault: folder.vault, provider: folder.provider)
-          }.value
-          guard !Task.isCancelled else { return }
-          position = ScrollPosition(idType: Int.self)
-          document = next
-          if panel == .outline && next.headings == nil { panel = nil }
-        } catch {
-          guard !Task.isCancelled else { return }
-          self.requested = nil
-          failed = true
-        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
+        .tint(Colors.text)
       }
       .alert("This File Could Not Be Opened", isPresented: $failed) {}
     }
 
+    private func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
+      requested = action
+      if !layout.split { panel = nil }
+    }
+
+    private func load(_ action: NoteTabs.Action, _ layout: PanelLayout) async {
+      guard let entry = tabs.current.destination(action) else {
+        requested = nil
+        return
+      }
+      do {
+        let next = try await Task.detached { [folder] in
+          try OpenDocument(entry: entry, vault: folder.vault, provider: folder.provider)
+        }.value
+        guard !Task.isCancelled else { return }
+        tabs.save(place)
+        tabs.open(next, for: action)
+        restore(layout)
+      } catch {
+        guard !Task.isCancelled else { return }
+        requested = nil
+        failed = true
+      }
+    }
+
+    private func restore(_ layout: PanelLayout) {
+      requested = nil
+      if !layout.split || (panel == .outline && document?.headings == nil) { panel = nil }
+      place = tabs.current.place
+      position = ScrollPosition(idType: Int.self)
+    }
+
     @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
       if let document {
-        NoteScreen(document: document, layout: layout, position: position) { position = $0 }
+        NoteScreen(
+          document: document, layout: layout, initial: tabs.current.place, position: position,
+          onScroll: { position = $0 }, onPlace: { place = $0 })
           .id(document.entry.path)
+          .id(tabs.current.id)
       } else if requested != nil {
         if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
       } else {
-        ContentUnavailableView("Select a Note", systemImage: "doc.text")
+        EmptyTab()
       }
     }
   }

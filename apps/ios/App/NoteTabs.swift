@@ -1,0 +1,90 @@
+import SwiftUI
+
+enum ReadingPlace: Equatable {
+  case offset(CGFloat)
+  case paragraph(Int, anchor: CGFloat)
+
+  var position: ScrollPosition {
+    switch self {
+    case .paragraph(let id, let anchor):
+      ScrollPosition(id: id, anchor: UnitPoint(x: 0.5, y: anchor))
+    case .offset(let y):
+      ScrollPosition(idType: Int.self, y: y)
+    }
+  }
+}
+
+struct NoteTabs {
+  enum Action: Equatable {
+    case open(Entry), newTab(Entry), back, forward
+  }
+
+  struct Bookmark {
+    let entry: Entry
+    let place: ReadingPlace
+  }
+
+  struct Tab: Identifiable {
+    let id = UUID()
+    var document: OpenDocument?
+    var place = ReadingPlace.offset(0)
+    var past: [Bookmark] = []
+    var future: [Bookmark] = []
+
+    func destination(_ action: Action) -> Entry? {
+      switch action {
+      case .open(let entry): entry == document?.entry ? nil : entry
+      case .newTab(let entry): entry
+      case .back: past.last?.entry
+      case .forward: future.last?.entry
+      }
+    }
+
+    mutating func replace(with next: OpenDocument, for action: Action) {
+      if let document {
+        let current = Bookmark(entry: document.entry, place: place)
+        switch action {
+        case .back:
+          future.append(current)
+          place = past.removeLast().place
+        case .forward:
+          past.append(current)
+          place = future.removeLast().place
+        case .open, .newTab:
+          past.append(current)
+          future.removeAll()
+          place = .offset(0)
+        }
+      }
+      document = next
+    }
+  }
+
+  private(set) var tabs = [Tab()]
+  private(set) var selected = 0
+  var current: Tab { tabs[selected] }
+
+  mutating func save(_ place: ReadingPlace) {
+    tabs[selected].place = place
+  }
+
+  mutating func open(_ document: OpenDocument, for action: Action) {
+    if case .newTab = action { add() }
+    tabs[selected].replace(with: document, for: action)
+  }
+
+  mutating func add() {
+    tabs.append(Tab())
+    selected = tabs.count - 1
+  }
+
+  mutating func select(_ index: Int) {
+    selected = index
+  }
+
+  mutating func close(_ index: Int) {
+    tabs.remove(at: index)
+    if tabs.isEmpty { tabs.append(Tab()) }
+    if index < selected || selected >= tabs.count { selected -= 1 }
+  }
+}
