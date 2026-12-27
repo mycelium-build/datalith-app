@@ -1,10 +1,11 @@
 //! `OpenAI`-compatible wire codecs
 //!
 //! - Decisions: [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), LM Studio `/v1/decisions`
+//! - Embeddings: `OpenAI` Embeddings API (`/v1/embeddings`)
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +138,93 @@ impl Probabilities {
     }
 }
 
+/// The request body for an `OpenAI`-compatible `/embeddings` call as a JSON string.
+///
+/// # Errors
+///
+/// Returns an error when the request cannot be serialized.
+pub(super) fn embedding_request(
+    model: &str,
+    inputs: &[&str],
+    dimensions: Option<usize>,
+) -> Result<String> {
+    serde_json::to_string(&EmbeddingRequest {
+        model,
+        input: inputs,
+        dimensions,
+    })
+    .context("Failed to serialize the embedding request")
+}
+
+/// Read the dense embedding vectors out of an `OpenAI`-compatible `/embeddings` response,
+/// re-sorted by `index` and validated for count, finiteness, and consistent dimensionality.
+///
+/// # Errors
+///
+/// Returns an error when the response does not match the shape, has the wrong item count,
+/// contains empty or non-finite vectors, or has mismatched dimensions.
+pub(super) fn embedding_vectors(
+    body: serde_json::Value,
+    expected_len: usize,
+    expected_dims: Option<usize>,
+) -> Result<Vec<Vec<f32>>> {
+    let mut response: EmbeddingResponse = serde_json::from_value(body)
+        .context("The embedding response does not match the OpenAI shape")?;
+    ensure!(
+        response.data.len() == expected_len,
+        "The embedding response returned {} vectors, expected {expected_len}",
+        response.data.len()
+    );
+    response.data.sort_by_key(|item| item.index);
+    let mut vectors = Vec::with_capacity(response.data.len());
+    let mut detected_dims = expected_dims;
+    for (position, item) in response.data.into_iter().enumerate() {
+        ensure!(
+            item.index == position,
+            "The embedding response has unexpected index {} at position {position}",
+            item.index
+        );
+        ensure!(
+            !item.embedding.is_empty(),
+            "The embedding response returned an empty vector at index {position}"
+        );
+        if let Some(dims) = detected_dims {
+            ensure!(
+                item.embedding.len() == dims,
+                "The embedding response returned {}-dimensional vector, expected {dims}",
+                item.embedding.len()
+            );
+        } else {
+            detected_dims = Some(item.embedding.len());
+        }
+        ensure!(
+            item.embedding.iter().all(|value| value.is_finite()),
+            "The embedding response contains a non-finite value at index {position}"
+        );
+        vectors.push(item.embedding);
+    }
+    Ok(vectors)
+}
+
+#[derive(Serialize)]
+struct EmbeddingRequest<'a> {
+    model: &'a str,
+    input: &'a [&'a str],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dimensions: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingResponse {
+    data: Vec<EmbeddingItem>,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingItem {
+    index: usize,
+    embedding: Vec<f32>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +314,76 @@ mod tests {
         );
 
         assert!(missing.is_err());
+    }
+
+    #[test]
+    fn the_embedding_request_omits_dimensions_when_auto_and_includes_when_set() {
+        let auto = embedding_request("nomic", &["alpha", "beta"], None).unwrap();
+        let auto_json: serde_json::Value = serde_json::from_str(&auto).unwrap();
+        assert_eq!(auto_json["model"], "nomic");
+        assert_eq!(auto_json["input"], serde_json::json!(["alpha", "beta"]));
+        assert!(auto_json.get("dimensions").is_none());
+
+        let fixed = embedding_request("nomic", &["alpha"], Some(512)).unwrap();
+        let fixed_json: serde_json::Value = serde_json::from_str(&fixed).unwrap();
+        assert_eq!(fixed_json["dimensions"], 512);
+    }
+
+    #[test]
+    fn embedding_vectors_are_sorted_by_index_and_validated() {
+        let vectors = embedding_vectors(
+            serde_json::json!({
+                "data": [
+                    { "index": 1, "embedding": [0.3, 0.4] },
+                    { "index": 0, "embedding": [0.1, 0.2] }
+                ]
+            }),
+            2,
+            Some(2),
+        )
+        .unwrap();
+        assert_eq!(vectors, vec![vec![0.1_f32, 0.2], vec![0.3_f32, 0.4]]);
+
+        // Wrong count
+        assert!(
+            embedding_vectors(
+                serde_json::json!({ "data": [{ "index": 0, "embedding": [0.1] }] }),
+                2,
+                None
+            )
+            .is_err()
+        );
+        // Dimension mismatch
+        assert!(
+            embedding_vectors(
+                serde_json::json!({
+                    "data": [
+                        { "index": 0, "embedding": [0.1, 0.2] },
+                        { "index": 1, "embedding": [0.3] }
+                    ]
+                }),
+                2,
+                None
+            )
+            .is_err()
+        );
+        // Requested dimension mismatch
+        assert!(
+            embedding_vectors(
+                serde_json::json!({ "data": [{ "index": 0, "embedding": [0.1, 0.2] }] }),
+                1,
+                Some(3)
+            )
+            .is_err()
+        );
+        // Empty vector
+        assert!(
+            embedding_vectors(
+                serde_json::json!({ "data": [{ "index": 0, "embedding": [] }] }),
+                1,
+                None
+            )
+            .is_err()
+        );
     }
 }

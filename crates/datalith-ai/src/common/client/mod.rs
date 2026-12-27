@@ -3,19 +3,30 @@
 //! [`AiClient`] owns the HTTP transport (`post_json`)
 //! and implements capability traits such as
 //! - [`DecisionModel`]
+//! - [`EmbeddingModel`]
 
 mod openai;
 mod systemone;
 
 use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 use crate::common::config::{ApiKind, ResolvedModel};
 use crate::common::decision::{Choice, DecisionModel, Question};
+use crate::common::embedding::EmbeddingModel;
 
 /// How long any single decision-model call may take.
 pub const DECISION_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long any single embedding-model batch call may take.
+pub const EMBEDDING_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Maximum number of text inputs sent in a single `/embeddings` request.
+const MAX_EMBED_BATCH_SIZE: usize = 32;
+
+/// Endpoint path for `OpenAI`-compatible embedding requests.
+const EMBEDDING_PATH: &str = "/embeddings";
 
 /// Endpoint path for decision requests on each provider API shape.
 const fn decision_path(kind: ApiKind) -> &'static str {
@@ -106,5 +117,33 @@ impl DecisionModel for AiClient {
         let body = self.decision_request_body(question)?;
         let response = self.post_json(decision_path(self.kind), body)?;
         self.decision_choice(question, response)
+    }
+}
+
+impl EmbeddingModel for AiClient {
+    fn embed_batch(&self, inputs: &[&str], dimensions: Option<usize>) -> Result<Vec<Vec<f32>>> {
+        if self.kind != ApiKind::OpenAi {
+            bail!(
+                "Provider API kind {:?} does not support embeddings; use an OpenAI-compatible provider",
+                self.kind
+            );
+        }
+        if inputs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut all_vectors = Vec::with_capacity(inputs.len());
+        let mut expected_dims = dimensions;
+        for chunk in inputs.chunks(MAX_EMBED_BATCH_SIZE) {
+            let body = openai::embedding_request(&self.model, chunk, dimensions)?;
+            let response = self.post_json(EMBEDDING_PATH, body)?;
+            let vectors = openai::embedding_vectors(response, chunk.len(), expected_dims)?;
+            if expected_dims.is_none()
+                && let Some(first) = vectors.first()
+            {
+                expected_dims = Some(first.len());
+            }
+            all_vectors.extend(vectors);
+        }
+        Ok(all_vectors)
     }
 }
