@@ -23,6 +23,6 @@ if [[ -n "$forbidden" ]]; then
     exit 1
 fi
 step "Design tokens"
-uv run --no-project --python '>=3.11' scripts/mobile/design_tokens.py --check
+scripts/mobile/design_tokens.py --check
 
 echo "check: OK"

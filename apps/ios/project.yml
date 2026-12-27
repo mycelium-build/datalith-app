@@ -1,6 +1,8 @@
 # XcodeGen spec: writes DatalithDuo.xcodeproj, which is not committed. scripts/mobile/duo.sh runs
 # it, after building the Rust core that the app links in place from the target directory.
 name: DatalithDuo
+# The bundled fonts, generated from the design system by scripts/mobile/design_tokens.py.
+include: fonts.yml
 options:
   deploymentTarget:
     iOS: "27.0"
@@ -19,6 +21,9 @@ targets:
     platform: iOS
     sources:
       - App
+      - path: ../../assets/fonts
+        type: folder
+        buildPhase: resources
       - path: build/core/DatalithMobile.swift
         optional: true
     info:
