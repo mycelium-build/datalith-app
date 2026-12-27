@@ -47,7 +47,10 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             val target = page.headings().drop(1).firstOrNull {
                 it.title.equals(title, true) || it.title.replace(' ', '-').equals(title, true)
             }
-            if (target != null) scroll.scrollToItem(target.index, -toolbar)
+            if (target != null) {
+                folder.prepareAnchor(page, target.index)
+                scroll.scrollToItem(target.index, -toolbar)
+            }
             tab.anchor = null
         }
     }

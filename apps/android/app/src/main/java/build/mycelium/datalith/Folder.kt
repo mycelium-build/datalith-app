@@ -56,6 +56,22 @@ class Folder(val provider: SafProvider) : AutoCloseable {
         }
     }
 
+    suspend fun prepareAnchor(page: Page, index: Int) {
+        val lines = page.note?.paragraphs ?: return
+        val paths = lines.take(index - 1).takeLast(2).flatMap { it.runs }
+            .filter { it.media }.mapNotNull { it.path }
+        for (path in paths) {
+            if (path in ui.aspectRatios) continue
+            val bounds = withContext(Dispatchers.IO) {
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val bytes = runCatching { catalog.imageBytes(path) }.getOrNull() ?: return@withContext null
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                options
+            } ?: continue
+            if (bounds.outHeight > 0) ui.aspectRatios[path] = bounds.outWidth.toFloat() / bounds.outHeight
+        }
+    }
+
     suspend fun image(path: String): ImageBitmap = withContext(Dispatchers.IO) {
         val source = ImageDecoder.createSource(ByteBuffer.wrap(provider.read(path)))
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->

@@ -47,9 +47,9 @@ fun EmbeddedImage(reader: Reader, run: Inline) {
                 Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height)
                     .clickable(onClickLabel = "Open image") { reader.follow(path) },
                 contentScale = ContentScale.Fit)
-            if (run.value.isNotBlank()) Text(run.value, color = colors.textMuted, style = Styles.uiSecondary)
         }
     }
+    if (!failed && path != null && run.value.isNotBlank()) Text(run.value, color = colors.textMuted, style = Styles.uiSecondary)
 }
 
 @Composable
