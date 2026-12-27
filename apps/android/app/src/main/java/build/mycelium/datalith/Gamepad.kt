@@ -120,7 +120,8 @@ private fun CursorPad(field: SourceField, selecting: Boolean, modifier: Modifier
 
 @Composable
 private fun PadGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Surface(modifier, color = colors.surfaceBar, contentColor = colors.text, shape = RoundedCornerShape(12.dp)) {
+    val keyColor = if (colors.dark) colors.text.copy(alpha = .14f) else colors.surfaceBar
+    Surface(modifier, color = keyColor, contentColor = colors.text, shape = RoundedCornerShape(12.dp)) {
         Row(Modifier.heightIn(min = Tokens.barAndroid), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5,
             Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically, content = content)
     }
