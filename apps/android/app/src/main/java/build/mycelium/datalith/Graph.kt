@@ -115,7 +115,7 @@ private class Scene(val graph: MobileGraph, val model: GraphModel, path: String?
             val view = camera
             return withContext(Dispatchers.Default) {
                 if (movement != null) graph.moveNode(movement.first.toUInt(), movement.second.x, movement.second.y)
-                val result = graph.advance(if (sleeping && movement == null) 0u else 4000u, pin)
+                val result = graph.advance(if (sleeping && movement == null) 0u else 1000u, pin)
                 val data = ByteBuffer.wrap(result.positions).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
                 val points = FloatArray(data.remaining()).also { data.get(it) }
                 var lens = if (auto) graph.fit(width, height) else view
