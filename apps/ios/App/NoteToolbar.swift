@@ -4,11 +4,20 @@ struct NoteToolbar: ToolbarContent {
   let layout: PanelLayout
   @Binding var panel: Panel?
   let tabs: NoteTabs
+  let actions: TabActions
   let navigate: (NoteTabs.Action) -> Void
   let showTabs: () -> Void
 
   var body: some ToolbarContent {
-    let column = layout.insets.leading > 0 || layout.insets.trailing > 0
+    if layout.tablet {
+      tablet
+    } else {
+      phone
+    }
+  }
+
+  @ToolbarContentBuilder private var phone: some ToolbarContent {
+    let column = layout.column
     if layout.split {
       ToolbarItem(placement: .topBarLeading) {
         toggle(.files, "Files", .panelLeft, .panelLeftFilled)
@@ -23,12 +32,7 @@ struct NoteToolbar: ToolbarContent {
       panelSpace
     }
     ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) {
-      Button { navigate(.back) } label: { PixelIcon(.chevronLeft) }
-        .accessibilityLabel("Back")
-        .disabled(tabs.current.past.isEmpty)
-      Button { navigate(.forward) } label: { PixelIcon(.chevronRight) }
-        .accessibilityLabel("Forward")
-        .disabled(tabs.current.future.isEmpty)
+      history
     }
     if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
     if #available(iOS 27.1, *) {
@@ -38,6 +42,46 @@ struct NoteToolbar: ToolbarContent {
     }
     if !column && layout.split && panel == .outline {
       panelSpace
+    }
+  }
+
+  @ViewBuilder private var history: some View {
+    Button { navigate(.back) } label: { PixelIcon(.chevronLeft) }
+      .accessibilityLabel("Back")
+      .disabled(tabs.current.past.isEmpty)
+    Button { navigate(.forward) } label: { PixelIcon(.chevronRight) }
+      .accessibilityLabel("Forward")
+      .disabled(tabs.current.future.isEmpty)
+  }
+
+  @ToolbarContentBuilder private var tablet: some ToolbarContent {
+    let files = layout.split && panel?.shows(.files) == true
+    let outline = layout.split && panel?.shows(.outline) == true
+    ToolbarItem(placement: .topBarLeading) {
+      toggle(.files, "Files", .panelLeft, .panelLeftFilled)
+    }
+    if files {
+      ToolbarItem(placement: .topBarLeading) {
+        Color.clear.frame(width: layout.width - 80, height: 1).accessibilityHidden(true)
+      }.sharedBackgroundVisibility(.hidden)
+    } else {
+      ToolbarSpacer(.fixed, placement: .topBarLeading)
+    }
+    ToolbarItemGroup(placement: .topBarLeading) { history }
+    if !layout.stackedTabs(panel) {
+      ToolbarItem(placement: .topBarLeading) {
+        TabletTabs(tabs: tabs, actions: actions)
+          .frame(width: layout.documentWidth(panel) - (files ? 210 : 270))
+      }.sharedBackgroundVisibility(.hidden)
+    }
+    ToolbarItem(placement: .topBarTrailing) {
+      toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+        .disabled(tabs.current.document?.headings == nil)
+    }
+    if outline {
+      ToolbarItem(placement: .topBarTrailing) {
+        Color.clear.frame(width: layout.width - Tokens.fib13, height: 1).accessibilityHidden(true)
+      }.sharedBackgroundVisibility(.hidden)
     }
   }
 
@@ -63,10 +107,10 @@ struct NoteToolbar: ToolbarContent {
   }
 
   private func toggle(_ side: Panel, _ name: LocalizedStringKey, _ icon: Icon, _ active: Icon) -> some View {
-    Button { panel = panel == side ? nil : side } label: {
-      PixelIcon(panel == side ? active : icon)
+    Button { panel = layout.toggle(side, in: panel) } label: {
+      PixelIcon(panel?.shows(side) == true ? active : icon)
     }
     .accessibilityLabel(name)
-    .accessibilityAddTraits(panel == side ? .isSelected : [])
+    .accessibilityAddTraits(panel?.shows(side) == true ? .isSelected : [])
   }
 }

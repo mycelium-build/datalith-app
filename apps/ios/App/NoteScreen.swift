@@ -42,11 +42,14 @@ struct NoteScreen: View {
   let layout: PanelLayout
   let initial: ReadingPlace
   let position: ScrollPosition
+  let tabRow: Bool
   let onScroll: (ScrollPosition) -> Void
   let onPlace: (ReadingPlace) -> Void
+  let hideBars: (Bool) -> Void
+  @State private var scrolling = false
 
   var body: some View {
-    let top = layout.insets.top + Tokens.fib13
+    let top = layout.insets.top + Tokens.fib13 + (tabRow ? Tokens.rowIos : 0)
     // Leave room to bring even the last heading to the top.
     let bottom = document.headings?.isEmpty == false
       ? layout.size.height - Tokens.rowIos : layout.insets.bottom
@@ -65,9 +68,16 @@ struct NoteScreen: View {
     .onAppear {
       if initial != .offset(0) { onScroll(initial.position) }
     }
+    .onScrollPhaseChange { _, phase in
+      scrolling = phase == .interacting || phase == .decelerating
+    }
     .onScrollGeometryChange(for: CGFloat.self) { geometry in
       max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-    } action: { _, offset in
+    } action: { previous, offset in
+      if layout.phone && scrolling {
+        if offset < previous || offset == 0 { hideBars(false) }
+        else if offset > Tokens.barIos { hideBars(true) }
+      }
       if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
     }
     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in
