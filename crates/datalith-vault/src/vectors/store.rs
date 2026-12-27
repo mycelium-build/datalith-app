@@ -10,7 +10,6 @@ use conv::ConvUtil as _;
 use turso::Value;
 
 use super::chunker::{ChunkConfig, DEFAULT_CHUNK_OVERLAP, DEFAULT_CHUNK_SIZE, NoteChunk};
-use super::hash::sha256_hex;
 use super::schema::{encode_vector_json, initialize_schema};
 
 const VECTORS_DIR_NAME: &str = "vectors";
@@ -134,9 +133,20 @@ pub fn store_id(provider: &str, model_id: &str) -> String {
     let slug = slug.trim_end_matches('-');
     let slug = if slug.is_empty() { "model" } else { slug };
 
-    let digest_hex = sha256_hex(&[provider.as_bytes(), b"\0", model_id.as_bytes()]);
-    let short_hash = digest_hex.get(..8).unwrap_or(&digest_hex);
-    format!("{slug}-{short_hash}")
+    let hash = fnv1a_64(&[provider.as_bytes(), b"\0", model_id.as_bytes()]);
+    let folded = u32::try_from((hash ^ (hash >> 32)) & 0xffff_ffff).unwrap_or(0);
+    format!("{slug}-{folded:08x}")
+}
+
+/// 64-bit FNV-1a hash for deterministic, non-cryptographic store ID suffixes.
+fn fnv1a_64(parts: &[&[u8]]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in parts {
+        for byte in *part {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
 }
 
 /// Directory holding all per-model vector databases for the vault at `root`.
@@ -463,14 +473,23 @@ impl VectorStore {
         Ok(())
     }
 
-    pub(super) async fn stored_hashes(&self) -> Result<HashMap<String, String>> {
+    pub(super) async fn stored_meta(&self) -> Result<HashMap<String, StoredDocMeta>> {
         let mut rows = self
             .connection
-            .query("SELECT path, content_hash FROM indexed_documents", ())
+            .query(
+                "SELECT path, size_bytes, modified_ns FROM indexed_documents",
+                (),
+            )
             .await?;
         let mut map = HashMap::new();
         while let Some(row) = rows.next().await? {
-            map.insert(row.get::<String>(0)?, row.get::<String>(1)?);
+            map.insert(
+                row.get::<String>(0)?,
+                StoredDocMeta {
+                    size_bytes: row.get::<i64>(1)?,
+                    modified_ns: row.get::<i64>(2)?,
+                },
+            );
         }
         Ok(map)
     }
@@ -479,7 +498,7 @@ impl VectorStore {
         &self,
         init: &StoreInit<'_>,
         relative_path: &str,
-        content_hash: &str,
+        meta: StoredDocMeta,
         chunks: &[(NoteChunk, Vec<f32>)],
     ) -> Result<usize> {
         let detected_dims = chunks.first().map_or(0, |(_, vec)| vec.len());
@@ -495,12 +514,13 @@ impl VectorStore {
             self.ensure_meta(init, detected_dims).await?;
             self.connection
                 .execute(
-                    "INSERT INTO indexed_documents(path, content_hash, updated_ns) \
-                     VALUES (?1, ?2, ?3) \
+                    "INSERT INTO indexed_documents(path, size_bytes, modified_ns, updated_ns) \
+                     VALUES (?1, ?2, ?3, ?4) \
                      ON CONFLICT(path) DO UPDATE SET \
-                        content_hash = excluded.content_hash, \
+                        size_bytes = excluded.size_bytes, \
+                        modified_ns = excluded.modified_ns, \
                         updated_ns = excluded.updated_ns",
-                    (relative_path, content_hash, now),
+                    (relative_path, meta.size_bytes, meta.modified_ns, now),
                 )
                 .await?;
             self.connection
@@ -659,6 +679,12 @@ impl VectorStore {
         let _ = rows.next().await?;
         Ok(())
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct StoredDocMeta {
+    pub(super) size_bytes: i64,
+    pub(super) modified_ns: i64,
 }
 
 #[derive(Clone, Debug)]
