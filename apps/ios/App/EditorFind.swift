@@ -96,10 +96,7 @@ struct EditorFind: View {
   }
 
   private func replaceAll() {
-    let source = draft.source as NSString
-    let value = NSMutableString(string: draft.source)
-    for range in matches.ranges.reversed() { value.replaceCharacters(in: range, with: replacement) }
-    controls.replace(NSRange(location: 0, length: source.length), with: String(value))
+    controls.replaceAll(matches.ranges, with: replacement)
     update()
   }
 }

@@ -5,6 +5,7 @@ final class EditorControls {
   @ObservationIgnored private weak var editor: UITextView?
   @ObservationIgnored private var query: Task<Void, Never>?
   @ObservationIgnored private var anchor: Int?
+  @ObservationIgnored private var restoredSelection: NSRange?
   @ObservationIgnored private var applying = false
   private(set) var actions: [NoteAction] = []
   private(set) var suggestions: [LinkSuggestion] = []
@@ -103,6 +104,7 @@ final class EditorControls {
 
   func history(redo: Bool) {
     if redo { editor?.undoManager?.redo() } else { editor?.undoManager?.undo() }
+    restoreSelection()
     refresh()
   }
 
@@ -167,16 +169,61 @@ final class EditorControls {
   }
 
   func replace(_ range: NSRange, with text: String, selection: NSRange? = nil) {
-    guard let editor, let start = editor.position(from: editor.beginningOfDocument, offset: range.location),
-      let end = editor.position(from: start, offset: range.length),
-      let input = editor.textRange(from: start, to: end) else { return }
+    command { editor in
+      editor.replaceRange(range, with: text)
+      editor.selectedRange = selection ?? NSRange(location: range.location + text.utf16.count, length: 0)
+    }
+  }
+
+  func replaceAll(_ ranges: [NSRange], with text: String) {
+    guard let first = ranges.first else { return }
+    command { editor in
+      for range in ranges.reversed() { editor.replaceRange(range, with: text) }
+      editor.selectedRange = NSRange(location: first.location + text.utf16.count, length: 0)
+    }
+  }
+
+  private func command(_ edit: (UITextView) -> Void) {
+    guard let editor else { return }
     applying = true
-    editor.replace(input, withText: text)
-    editor.selectedRange = selection ?? NSRange(location: range.location + text.utf16.count, length: 0)
+    let manager = editor.undoManager
+    manager?.beginUndoGrouping()
+    registerSelection(editor.selectedRange, restore: true)
+    edit(editor)
+    registerSelection(editor.selectedRange, restore: false)
+    manager?.endUndoGrouping()
     applying = false
     selecting = false
     anchor = nil
     editor.scrollRangeToVisible(editor.selectedRange)
     refresh()
+  }
+
+  // UITextView selects the union of the undone ranges after all undo actions ran.
+  // Restore the selection after that, including for a hardware keyboard shortcut.
+  private func registerSelection(_ range: NSRange, restore: Bool) {
+    editor?.undoManager?.registerUndo(withTarget: self) { controls in
+      controls.registerSelection(range, restore: !restore)
+      if restore {
+        controls.restoredSelection = range
+        DispatchQueue.main.async { [weak controls] in controls?.restoreSelection() }
+      }
+    }
+  }
+
+  private func restoreSelection() {
+    guard let editor, let range = restoredSelection else { return }
+    restoredSelection = nil
+    editor.selectedRange = range
+    editor.scrollRangeToVisible(range)
+  }
+}
+
+private extension UITextView {
+  func replaceRange(_ range: NSRange, with text: String) {
+    guard let start = position(from: beginningOfDocument, offset: range.location),
+      let end = position(from: start, offset: range.length),
+      let input = textRange(from: start, to: end) else { return }
+    replace(input, withText: text)
   }
 }
