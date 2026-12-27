@@ -84,7 +84,18 @@ def swift_measures() -> str:
     return swift(*lines, "}", module="CoreGraphics")
 
 
+def palette_roles() -> dict[str, str]:
+    overrides = {name: name for name in (
+        "surface surfaceSunken surfaceBar text textMuted textOnAccent textLink border hairline accent "
+        "selection pressed warning highlight danger prioAInk prioBInk prioCInk prioDInk prioEInk"
+    ).split()}
+    overrides.update(surfaceControl="surfaceSunken", surfaceSidebar="surfaceBar", surfaceRaised="surfaceBar",
+                     borderInput="border", textSelected="textLink", textSelection="selection", focus="accent")
+    return overrides
+
+
 def swift_colors() -> str:
+    overrides = palette_roles()
     lines = ["/// The roles of the Datalith theme. Each one follows light and dark by itself.", "enum Colors {"]
     for token in DATA["color"]["tokens"]:
         value = token["value"]
@@ -95,14 +106,18 @@ def swift_colors() -> str:
                 "0x" + value[theme].removeprefix("#").ljust(8, "f")
                 for theme in ("datalith-light", "datalith-dark")
             )
-            color = f"color(light: {light}, dark: {dark})"
-        lines += [f"  /// {token['usage']}", f"  static let {camel(token['name'])} = {color}"]
+            key = overrides.get(camel(token["name"]))
+            role = f"\\.{key}, " if key else ""
+            color = f"color({role}light: {light}, dark: {dark})"
+        lines += [f"  /// {token['usage']}", f"  static var {camel(token['name'])}: Color {{ {color} }}"]
     return swift(
         *lines,
         "",
         "  /// Both are 0xRRGGBBAA.",
-        "  private static func color(light: UInt32, dark: UInt32) -> Color {",
-        "    Color(",
+        "  private static func color(_ role: KeyPath<Palette, UInt32>? = nil, light: UInt32, dark: UInt32) -> Color {",
+        "    let light = Preferences.shared.color(role, dark: false, fallback: light)",
+        "    let dark = Preferences.shared.color(role, dark: true, fallback: dark)",
+        "    return Color(",
         "      uiColor: UIColor { traits in",
         "        let rgba = traits.userInterfaceStyle == .dark ? dark : light",
         "        let channel = { (shift: UInt32) in CGFloat(rgba >> shift & 0xff) / 255 }",
@@ -153,6 +168,11 @@ def swift_fonts() -> str:
         setting = roles[role]
         family = default_family(setting.get("options") or setting["groups"], setting["default"])
         lines.append(f"  static let {role} = Self.{camel(family)}")
+    groups = {"interfaceFonts": roles["interface"]["options"], "codeFonts": roles["code"]["options"],
+              "serifs": roles["reading"]["groups"]["Serif"]}
+    for name, options in groups.items():
+        labels = ", ".join("." + camel(item["label"]) for item in options)
+        lines.append(f"  static let {name}: [Self] = [{labels}]")
     lines += ["", "  /// The PostScript name of each weight.", "  static let faces: [Self: [Int: String]] = ["]
     for family, faces in families.items():
         names = ", ".join(f'{weight}: "{name}"' for weight, (_, name) in sorted(faces.items()))
@@ -173,15 +193,18 @@ def swift_styles() -> str:
                 family = "code"
             else:
                 family = "reading" if style["name"] == "body" else "interface"
+            if family == "pixeloidSans":
+                family = {"note-title": "title", "brand-hero": "pixeloidSans"}.get(style["name"], "heading")
+            family = ".pixeloidSans" if family == "pixeloidSans" else f"Preferences.shared.{family}"
             ios = style.get("ios", {})
             size = ios.get("size", float(style["fontSize"].removesuffix("px")))
             leading = ios.get("lineHeight", style["lineHeight"])
             relative = ios.get("relativeTo", "title2" if style["name"] == "ui-section" else "body")
             lines += [
                 f"  /// {style['usage']}",
-                f"  static let {camel(style['name'])} = Self(",
-                f"    family: .{family}, size: {size:g}, weight: {style['fontWeight']}, "
-                f"leading: {leading:g}, relativeTo: .{relative})",
+                f"  static var {camel(style['name'])}: Self {{ Self(",
+                f"    family: {family}, size: {size:g}, weight: {style['fontWeight']}, "
+                f"leading: {leading:g}, relativeTo: .{relative}) }}",
             ]
     return swift(*lines, "}", module="UIKit")
 
@@ -241,12 +264,7 @@ def kotlin_tokens() -> str:
         if not re.match(r"space-|radius-(?!none)|.*(desktop|ios|ipad)|row-drawer", name):
             lines.append(f"    val {camel(name)} = {value:g}" + (".dp" if px else "f"))
     lines += ["}", "", "class Colors(val dark: Boolean, palette: build.mycelium.datalith.core.Palette? = null) {"]
-    overrides = {name: name for name in (
-        "surface surfaceSunken surfaceBar text textMuted textOnAccent textLink border hairline accent "
-        "selection pressed warning highlight danger prioAInk prioBInk prioCInk prioDInk prioEInk"
-    ).split()}
-    overrides.update(surfaceControl="surfaceSunken", surfaceSidebar="surfaceBar", surfaceRaised="surfaceBar",
-                     borderInput="border", textSelected="textLink", textSelection="selection", focus="accent")
+    overrides = palette_roles()
     for token in DATA["color"]["tokens"]:
         value = token["value"]
         if isinstance(value, str):

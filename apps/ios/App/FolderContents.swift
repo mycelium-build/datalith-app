@@ -10,6 +10,7 @@ struct FolderContents: View {
   let follow: (URL) -> Void
   let openFolder: () -> Void
   @State private var imageSizes = ImageSizes()
+  @State private var settings = false
   @State private var searching = false
   @State private var draft: NoteDraft?
   @State private var expanded: Set<String> = []
@@ -59,7 +60,8 @@ struct FolderContents: View {
       FileTree(
         rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
         pick: { navigate(.open($0), layout) },
-        folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) })
+        folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
+        settings: { afterEditing(layout) { settings = true } })
     } reader: {
       reader(layout)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -87,6 +89,7 @@ struct FolderContents: View {
     }
     .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
+    .sheet(isPresented: $settings) { SettingsView() }
     .sheet(isPresented: $searching) {
       VaultSearch(folder: folder, recents: navigation.recent.compactMap { folder.files[$0] }) {
         navigate($0, layout)
@@ -100,8 +103,19 @@ struct FolderContents: View {
         navigate(.open(file), layout)
       }
     }
-    .task(id: navigation.requested) {
-      if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
+    .task(id: navigation.requested) { await loadRequested(layout) }
+  }
+
+  private func loadRequested(_ layout: PanelLayout) async {
+    guard let requested = navigation.requested else { return }
+    await navigation.load(requested, layout, folder: folder)
+    guard !Task.isCancelled, let document = navigation.document else { return }
+    switch requested {
+    case .open(let entry), .newTab(let entry):
+      let mode = documentMode(preference: Preferences.shared.opening.mode, path: entry.path,
+        readOnly: folder.readOnly, created: false)
+      if entry.path == document.entry.path && mode == .editing { beginEditing(navigation.cursor) }
+    default: break
     }
   }
 

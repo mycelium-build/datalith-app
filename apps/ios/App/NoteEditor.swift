@@ -159,7 +159,7 @@ struct SourceEditor: UIViewRepresentable {
     @MainActor func style(_ view: UITextView) {
       let storage = view.textStorage
       let text = storage.string
-      let font = TypeStyle(family: .code, size: 17, weight: 400, leading: 1.45, relativeTo: .body)
+      let font = TypeStyle(family: Preferences.shared.code, size: 17, weight: 400, leading: 1.45, relativeTo: .body)
       let normal = font.uiFont(at: size ?? .large)
       let bold = font.uiFont(at: size ?? .large, bold: true)
       let ink: [NSAttributedString.Key: Any] = [.font: normal, .foregroundColor: UIColor(Colors.text)]

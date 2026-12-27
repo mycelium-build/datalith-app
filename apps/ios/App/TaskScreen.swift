@@ -9,7 +9,7 @@ struct TaskScreen: View {
   let top: CGFloat
   let hideBars: (Bool) -> Void
   let updated: (OpenDocument) -> Void
-  @AppStorage("tasksDoneLast") private var doneLast = false
+  private var doneLast: Bool { Preferences.shared.flag("doneLast") }
   @Environment(\.passage) private var passage
   @State private var lit: UInt64?
   @State private var position = ScrollPosition(idType: UInt64.self)

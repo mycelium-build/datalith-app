@@ -7,6 +7,7 @@ struct FileTree: View {
   let pick: (Entry) -> Void
   let folderName: String
   let openFolder: () -> Void
+  let settings: () -> Void
 
   struct Row: Identifiable {
     let entry: Entry
@@ -50,6 +51,11 @@ struct FileTree: View {
           .buttonStyle(.plain)
           .accessibilityLabel("Switch Vault, \(folderName)")
           Spacer()
+          Button(action: settings) {
+            PixelIcon(.gear).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Settings")
         }
       }
       .padding(Tokens.fib13)

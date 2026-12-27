@@ -16,6 +16,7 @@ struct DatalithDuoApp: App {
       FolderScreen(start: note)
         .textStyle(.ui)
         .tint(Colors.accent)
+        .preferredColorScheme(Preferences.shared.scheme)
     }
   }
 }

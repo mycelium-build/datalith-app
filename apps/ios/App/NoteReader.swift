@@ -122,7 +122,8 @@ struct NoteText: View {
         if web { part += AttributedString("↗") }
         part.link = destination
         let mockBlue = Color(red: 22 / 255, green: 102 / 255, blue: 184 / 255)
-        let blue = scheme == .light ? mockBlue : Colors.textLink
+        let standard = Preferences.shared.light?.variant.family == "Datalith"
+        let blue = scheme == .light && standard ? mockBlue : Colors.textLink
         part.foregroundColor = missing ? Colors.textMuted : blue
         part.underlineStyle = .init(pattern: missing ? .dot : .solid)
       }
