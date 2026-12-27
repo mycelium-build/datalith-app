@@ -10,6 +10,8 @@ pub struct Run {
     pub emphasis: bool,
     pub code: bool,
     pub link: Option<String>,
+    pub path: Option<String>,
+    pub image: Option<String>,
 }
 
 #[derive(Default, uniffi::Record)]
@@ -17,12 +19,19 @@ pub struct Paragraph {
     pub heading: u32,
     pub prefix: String,
     pub runs: Vec<Run>,
+    pub list_depth: u32,
+    pub task: Option<bool>,
+    pub quote_depth: u32,
+    pub rule: bool,
+    /// Header first, then body rows. Cells retain their inline formatting.
+    pub table: Vec<Vec<Vec<Run>>>,
     pub code: bool,
 }
 
 #[derive(uniffi::Record)]
 pub struct Property {
     pub name: String,
+    pub items: Vec<Run>,
     pub value: String,
 }
 
@@ -43,36 +52,81 @@ pub fn read_note(source: &str) -> Reading {
             properties.push(Property {
                 name: String::new(),
                 value: error,
+                items: Vec::new(),
             });
         }
         for prop in front.properties {
-            let value = prop
-                .values
-                .into_iter()
-                .map(|v| match v {
-                    FrontmatterValue::Text(s) | FrontmatterValue::Link { label: s, .. } => s,
-                    FrontmatterValue::Boolean(b) => b.to_string(),
-                })
+            let items: Vec<_> = prop.values.into_iter().map(property_item).collect();
+            let value = items
+                .iter()
+                .map(|item| item.value.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
             properties.push(Property {
+                items,
                 name: prop.key,
                 value,
             });
         }
     }
     let mut paragraphs = Vec::new();
-    blocks(doc.blocks, "", &mut paragraphs);
+    blocks(doc.blocks, 0, 0, &mut paragraphs);
     Reading {
         properties,
         paragraphs,
     }
 }
 
-fn blocks(items: Vec<Block>, prefix: &str, out: &mut Vec<Paragraph>) {
+fn property_item(item: FrontmatterValue) -> Run {
+    let (value, link) = match item {
+        FrontmatterValue::Text(s) => (s, None),
+        FrontmatterValue::Boolean(b) => (b.to_string(), None),
+        FrontmatterValue::Link { label, target } => (label, Some(target)),
+    };
+    Run {
+        value,
+        link,
+        ..Run::default()
+    }
+}
+
+/// Resolve all destinations against the same snapshot of the open folder.
+#[uniffi::export]
+#[must_use]
+pub fn read_note_in_folder(source: &str, current: &str, files: &[String]) -> Reading {
+    let mut reading = read_note(source);
+    let paths = crate::files::LinkPaths::new(files.iter().map(String::as_str));
+    let properties = reading.properties.iter_mut().flat_map(|p| &mut p.items);
+    let body = reading.paragraphs.iter_mut().flat_map(|p| {
+        p.runs
+            .iter_mut()
+            .chain(p.table.iter_mut().flatten().flatten())
+    });
+    for run in properties.chain(body) {
+        if let Some(target) = run.image.as_ref().or(run.link.as_ref()) {
+            run.path = paths.resolve(current, target);
+        }
+    }
+    reading
+}
+
+fn marker(start: Option<u64>, index: usize) -> String {
+    start.map_or_else(
+        || "• ".to_owned(),
+        |n| {
+            format!(
+                "{}. ",
+                n.saturating_add(u64::try_from(index).unwrap_or_default())
+            )
+        },
+    )
+}
+
+fn blocks(items: Vec<Block>, list_depth: u32, quote_depth: u32, out: &mut Vec<Paragraph>) {
     for item in items {
         let mut p = Paragraph {
-            prefix: prefix.to_owned(),
+            list_depth,
+            quote_depth,
             ..Paragraph::default()
         };
         match item {
@@ -89,52 +143,34 @@ fn blocks(items: Vec<Block>, prefix: &str, out: &mut Vec<Paragraph>) {
                     ..Run::default()
                 });
             }
-            Block::Rule => "────────".clone_into(&mut p.prefix),
+            Block::Rule => p.rule = true,
             Block::BlockQuote(children) => {
-                blocks(children, &format!("{prefix}│ "), out);
+                blocks(children, list_depth, quote_depth.saturating_add(1), out);
                 continue;
             }
             Block::List { start, items } => {
                 for (i, child) in items.into_iter().enumerate() {
-                    let marker = match child.task {
-                        Some(true) => "☑ ".to_owned(),
-                        Some(false) => "☐ ".to_owned(),
-                        None => start.map_or_else(
-                            || "• ".to_owned(),
-                            |s| {
-                                format!(
-                                    "{}. ",
-                                    s.saturating_add(u64::try_from(i).unwrap_or_default())
-                                )
-                            },
-                        ),
-                    };
-                    blocks(child.blocks, &format!("{prefix}{marker}"), out);
+                    let first = out.len();
+                    blocks(child.blocks, list_depth.saturating_add(1), quote_depth, out);
+                    if let Some(line) = out.get_mut(first) {
+                        line.task = child.task;
+                        if child.task.is_none() {
+                            line.prefix = marker(start, i);
+                        }
+                    }
                 }
                 continue;
             }
             Block::Table { headers, rows } => {
-                for (i, row) in std::iter::once(headers).chain(rows).enumerate() {
-                    let mut line = Paragraph::default();
+                for row in std::iter::once(headers).chain(rows) {
+                    let mut cells = Vec::new();
                     for cell in row {
-                        if !line.runs.is_empty() {
-                            line.runs.push(Run {
-                                value: "  │  ".to_owned(),
-                                ..Run::default()
-                            });
-                        }
-                        runs(
-                            cell,
-                            &Run {
-                                strong: i == 0,
-                                ..Run::default()
-                            },
-                            &mut line.runs,
-                        );
+                        let mut content = Vec::new();
+                        runs(cell, &Run::default(), &mut content);
+                        cells.push(content);
                     }
-                    out.push(line);
+                    p.table.push(cells);
                 }
-                continue;
             }
         }
         out.push(p);
@@ -159,7 +195,7 @@ fn runs(items: Vec<Inline>, style: &Run, out: &mut Vec<Run>) {
                 None
             }
             Inline::Image { url, alt } => {
-                run.link = Some(url);
+                run.image = Some(url);
                 run.value = alt;
                 None
             }
@@ -181,5 +217,33 @@ fn runs(items: Vec<Inline>, style: &Run, out: &mut Vec<Run>) {
         } else {
             out.push(run);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_links_and_structure_in_a_folder_note() {
+        let source = "---\ntags: [sun, soil]\n---\n> - [x] [[Garden]]\n\n| Photo | Next |\n|---|---|\n| ![Plant](plant.png) | [[Winter]] |";
+        let note = read_note_in_folder(source, "May.md", &["Garden.md".into(), "plant.png".into()]);
+        assert_eq!(note.properties.first().map(|p| p.items.len()), Some(2));
+        let task = note.paragraphs.first();
+        assert_eq!(task.and_then(|p| p.task), Some(true));
+        assert_eq!(task.map(|p| p.quote_depth), Some(1));
+        assert_eq!(
+            task.and_then(|p| p.runs.first()?.path.as_deref()),
+            Some("Garden.md")
+        );
+        let row = note.paragraphs.last().and_then(|p| p.table.get(1));
+        assert!(
+            row.and_then(|r| r.first()?.first())
+                .is_some_and(|run| run.image.is_some() && run.path.as_deref() == Some("plant.png"))
+        );
+        assert!(
+            row.and_then(|r| r.last()?.first())
+                .is_some_and(|run| run.link.is_some() && run.path.is_none())
+        );
     }
 }
