@@ -283,12 +283,15 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    private weak var horizontal: UIScrollView?
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      // A wide table or code sample owns horizontal drags inside its bounds.
+      horizontal = nil
       var item = touch.view
       while let current = item {
         if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 {
-          return false
+          horizontal = scroll
+          break
         }
         item = current.superview
       }
@@ -298,7 +301,10 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
       let velocity = pan.velocity(in: nil)
-      return abs(velocity.x) > abs(velocity.y)
+      guard abs(velocity.x) > abs(velocity.y) else { return false }
+      guard let scroll = horizontal else { return true }
+      let start = -scroll.adjustedContentInset.left
+      return velocity.x > 0 && scroll.contentOffset.x <= start + 1
     }
 
     func gestureRecognizer(
