@@ -30,7 +30,7 @@ struct FolderContents: View {
           }
         }
         .modifier(FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
-          afterEditing: { afterEditing(layout, then: $0) },
+          editing: draft != nil, afterEditing: { afterEditing(layout, then: $0) },
           newTab: { navigate(.newTab($0), layout) },
           complete: { changed($0, layout) }))
       }

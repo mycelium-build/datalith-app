@@ -3,6 +3,7 @@ import SwiftUI
 struct NoteEditor: View {
   let draft: NoteDraft
   let finished: (String) -> Void
+  @Environment(\.editingNotice) private var notice
   @Environment(\.scenePhase) private var phase
   @State private var controls: EditorControls
   @State private var attachment: AttachmentKind?
@@ -20,8 +21,14 @@ struct NoteEditor: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Tokens.fib8) {
-      FileTitle(entry: draft.entry).padding(.horizontal, Tokens.marginIos)
+      FileTitle(entry: draft.entry)
+        .frame(maxWidth: Tokens.measure, alignment: .leading)
+        .padding(.horizontal, Tokens.marginIos)
+        .frame(maxWidth: .infinity)
       SourceEditor(draft: draft, controls: controls, matches: matches)
+        .frame(maxWidth: Tokens.measure + 2 * Tokens.marginIos)
+        .frame(maxWidth: .infinity)
+        .safeAreaInset(edge: .bottom) { notice }
         .task {
           await Task.yield()
           if !Task.isCancelled { controls.focus() }

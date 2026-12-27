@@ -1,9 +1,14 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var editingNotice: FileMessage?
+}
+
 struct FileOperations: ViewModifier {
   let folder: OpenFolder
   let layout: PanelLayout
   let opened: Set<String>
+  let editing: Bool
   let afterEditing: (@escaping () -> Void) -> Void
   let newTab: (Entry) -> Void
   let complete: (FileChange.Result) -> Void
@@ -29,6 +34,12 @@ struct FileOperations: ViewModifier {
   func body(content: Content) -> some View {
     content
       .environment(\.fileCommands, FileCommands(readOnly: folder.readOnly, perform: perform))
+      .environment(\.editingNotice, editing ? message : nil)
+      .task(id: notice?.id) {
+        guard let notice, notice.undo == nil else { return }
+        try? await Task.sleep(for: .seconds(5))
+        if !Task.isCancelled { self.notice = nil }
+      }
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
       .sheet(item: $prompt, content: dialog)
@@ -42,17 +53,14 @@ struct FileOperations: ViewModifier {
       .allowsHitTesting(false)
       .frame(width: layout.size.width, height: layout.size.height)
       .overlay(alignment: .bottom) {
-        if let notice {
-          FileMessage(message: notice.text, dismiss: { self.notice = nil },
-            undo: notice.undo.map { option in { execute(.undo(option)) } })
-            .padding(.bottom, Tokens.fib13)
-            .task(id: notice.id) {
-              guard notice.undo == nil else { return }
-              try? await Task.sleep(for: .seconds(5))
-              if !Task.isCancelled { self.notice = nil }
-            }
-        }
+        if !editing { message?.padding(.bottom, Tokens.fib13) }
       }
+  }
+
+  private var message: FileMessage? {
+    guard let notice else { return nil }
+    return FileMessage(message: notice.text, dismiss: { self.notice = nil },
+      undo: notice.undo.map { option in { execute(.undo(option)) } })
   }
 
   @ViewBuilder private func dialog(_ item: Prompt) -> some View {
@@ -116,6 +124,12 @@ struct FileOperations: ViewModifier {
         }.value
         complete(result)
         if let path = result.removed { notice = FileNotice(text: "Deleted “\(path)”", undo: result.undo) }
+        if case .rename(let entry, _) = operation, let moved = result.moved {
+          let name = (moved.new as NSString).lastPathComponent
+          let count = result.linksUpdated
+          let detail = count == 1 ? "Links updated in 1 file" : "Links updated in \(count) files"
+          notice = FileNotice(text: "Renamed “\(entry.title)” to “\(name)” · \(detail)")
+        }
         if let warning = result.warning { notice = FileNotice(text: warning) }
       } catch {
         let issue = error as? VaultError ?? .Unavailable

@@ -63,15 +63,15 @@ struct FileMenu: View {
           Menu("Create Here") { CreationItems(parent: entry.path, includeFolder: true) }
         }
       } else {
-        item("Open in a New Tab", .note, .newTab(entry))
+        item("Open in a New Tab", .plus, .newTab(entry))
       }
-      item("Copy Path", .copy, .copyPath(entry))
+      item("Copy Path", .folder, .copyPath(entry))
       item("Copy Datalith Link", .link, .copyLink(entry))
       if !entry.folder { item("Share", .share, .share(entry)) }
       if !commands.readOnly {
         Section {
-          Button(role: .destructive) { commands.perform(.delete(entry)) } label: {
-            Label { Text("Delete") } icon: { Icon.trash.image() }
+          Button { commands.perform(.delete(entry)) } label: {
+            Label { Text("Delete") } icon: { Icon.trash.image(ink: UIColor(Colors.danger)) }
           }
         }
       }

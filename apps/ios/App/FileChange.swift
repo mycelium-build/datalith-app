@@ -17,6 +17,7 @@ enum FileChange {
     var expand: String?
     var undo: UndoOption?
     var warning: String?
+    var linksUpdated = 0
     var documents: [String: OpenDocument] = [:]
 
     func destination(_ path: String) -> String? {
@@ -40,6 +41,7 @@ enum FileChange {
 
     mutating func relocate(_ entry: Entry, to result: Relocation) {
       moved = (entry.path, result.path)
+      linksUpdated = result.updated.count
       expand = (result.path as NSString).deletingLastPathComponent
       if !result.failed.isEmpty {
         warning = "Some links couldn’t be updated in " + result.failed.joined(separator: ", ")
