@@ -1,0 +1,55 @@
+package build.mycelium.datalith
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.*
+import build.mycelium.datalith.core.Entry
+
+enum class Visit { Open, NewTab, Back, Forward }
+
+class Tab {
+    private data class Place(val entry: Entry, val index: Int, val offset: Int)
+    private val past = mutableStateListOf<Place>()
+    private val future = mutableStateListOf<Place>()
+    val back get() = past.lastOrNull()?.entry
+    val forward get() = future.lastOrNull()?.entry
+    var page by mutableStateOf<Page?>(null)
+        private set
+    var scroll by mutableStateOf(LazyListState())
+        private set
+
+    fun show(next: Page, action: Visit) {
+        val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }
+        val restore = when (action) {
+            Visit.Back -> past.removeAt(past.lastIndex)
+            Visit.Forward -> future.removeAt(future.lastIndex)
+            else -> null
+        }
+        if (old != null) {
+            if (action == Visit.Back) future.add(old) else past.add(old)
+            if (action == Visit.Open) future.clear()
+        }
+        scroll = LazyListState(restore?.index ?: 0, restore?.offset ?: 0)
+        page = next
+    }
+}
+
+class NoteTabs {
+    private val tabs = mutableStateListOf(Tab())
+    val all: List<Tab> get() = tabs
+    var current by mutableStateOf(tabs.first())
+        private set
+
+    fun select(tab: Tab) { current = tab }
+    fun add() { current = Tab().also { tabs.add(it) } }
+    fun close(tab: Tab) {
+        val index = tabs.indexOf(tab)
+        tabs.removeAt(index)
+        if (tabs.isEmpty()) add()
+        else if (current === tab) current = tabs[minOf(index, tabs.lastIndex)]
+    }
+
+    fun show(page: Page, action: Visit) {
+        if (action == Visit.NewTab) add()
+        current.show(page, action)
+    }
+}

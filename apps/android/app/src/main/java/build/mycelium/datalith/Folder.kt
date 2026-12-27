@@ -11,6 +11,9 @@ import kotlinx.coroutines.*
 class Folder(private val provider: SafProvider) : AutoCloseable {
     private val vault = MobileVault(provider, readOnly = true)
     val name = provider.name
+    val expanded = androidx.compose.runtime.mutableStateSetOf<String>()
+    val treeScroll = androidx.compose.foundation.lazy.LazyListState()
+    val tabs = NoteTabs()
     private val entries = try {
         vault.entries().filter { it.folder || it.readable || it.supportedImage() }
     } catch (e: Exception) {

@@ -1,0 +1,84 @@
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss, sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        containerColor = colors.surfaceSidebar, contentColor = colors.text, scrimColor = colors.scrim,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val scroll = rememberLazyListState(tabs.all.indexOf(tabs.current))
+            LazyColumn(state = scroll,
+                contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = 90.dp),
+                verticalArrangement = Arrangement.spacedBy(Tokens.fib13),
+            ) {
+                items(tabs.all) { tab ->
+                    NoteCard(tab.page, tabs.current === tab, { tabs.select(tab); dismiss() }, { tabs.close(tab) })
+                }
+            }
+            FloatingActionButton(
+                onClick = { tabs.add(); dismiss() },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                containerColor = colors.accent, contentColor = colors.textOnAccent,
+            ) { PixelIcon("plus", "New tab") }
+        }
+    }
+}
+
+@Composable
+private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: () -> Unit) {
+    val title = page?.entry?.title ?: "Empty Tab"
+    val line = if (active) BorderStroke(Tokens.focusWidth, colors.accent) else BorderStroke(Tokens.borderWidth, colors.border)
+    Column(Modifier.fillMaxWidth().heightIn(min = 190.dp).background(colors.surfaceRaised)
+        .border(line).semantics { selected = active }.clickable(onClick = select).padding(start = Tokens.fib13)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PixelIcon(page?.entry?.icon ?: "plus")
+            Text(title, Modifier.padding(start = Tokens.fib8).weight(1f), style = Styles.uiStrong,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = close) { PixelIcon("close", "Close $title", colors.textMuted, small = true) }
+        }
+        if (page?.image != null) {
+            Image(page.image, title, Modifier.height(125.dp))
+        } else {
+            val excerpt = remember(page) {
+                page?.text?.take(600) ?: page?.note?.paragraphs.orEmpty().filter { it.heading == 0u }
+                    .take(8).joinToString("\n") { p -> p.runs.joinToString("") { it.value } }
+            }
+            Text(excerpt, Modifier.padding(end = Tokens.fib13, bottom = Tokens.fib13),
+                style = Styles.caption, color = colors.textMuted, maxLines = 7, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun EmptyTab() {
+    val assets = LocalContext.current.assets
+    val rows = remember { assets.open("logo/datalith.txt").bufferedReader().use { it.readLines() } }
+    val tint = colors.text
+    Box(Modifier.fillMaxSize(), Alignment.Center) {
+        Canvas(Modifier.size(224.dp).semantics { contentDescription = "Empty Tab" }) {
+            val step = size.width / rows.size
+            val shades = mapOf('M' to .65f, '1' to .25f, '2' to .4f, 'I' to 1f, '0' to .45f)
+            rows.forEachIndexed { y, row ->
+                row.forEachIndexed { x, cell ->
+                    shades[cell]?.let { drawRect(tint, Offset(x * step, y * step), Size(step, step), .24f * it) }
+                }
+            }
+        }
+    }
+}

@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.Entry
 
 fun Folder.rows(expanded: Set<String>): List<Entry> = buildList {
@@ -24,20 +23,24 @@ fun Folder.rows(expanded: Set<String>): List<Entry> = buildList {
 }
 
 @Composable
-fun FileTree(folder: Folder, active: String?, choose: () -> Unit, open: (Entry) -> Unit) {
-    var expanded by remember { mutableStateOf(emptySet<String>()) }
+fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Entry, Visit) -> Unit) {
+    val expanded = folder.expanded.toSet()
     val rows = remember(expanded) { folder.rows(expanded) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
         PanelTitle("Files")
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), state = folder.treeScroll) {
             items(rows, key = { it.path }) { entry ->
                 val isOpen = entry.path in expanded
-                FileRow(entry, isOpen, active == entry.path) {
-                    when {
-                        !entry.folder -> open(entry)
-                        isOpen -> expanded -= entry.path
-                        else -> expanded += entry.path
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    FileRow(entry, isOpen, active == entry.path, { menu = true }) {
+                        when {
+                            !entry.folder -> navigate(entry, Visit.Open)
+                            isOpen -> folder.expanded -= entry.path
+                            else -> folder.expanded += entry.path
+                        }
                     }
+                    FileMenu(menu, { menu = false }) { navigate(entry, Visit.NewTab) }
                 }
             }
         }
@@ -58,12 +61,13 @@ fun PanelTitle(title: String) {
 }
 
 @Composable
-private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, click: () -> Unit) {
+private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, hold: () -> Unit, click: () -> Unit) {
     val indent = entry.path.count { it == '/' }.coerceAtMost(6)
     Row(
         Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
             .background(if (active) colors.selection else Color.Transparent)
-            .semantics { selected = active }.clickable(onClick = click)
+            .semantics { selected = active }.combinedClickable(onClick = click,
+                onLongClick = if (entry.folder) null else hold, onLongClickLabel = "File menu")
             .padding(start = Tokens.fib8 + Tokens.fib21 * indent, end = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib13),
         verticalAlignment = Alignment.CenterVertically,
