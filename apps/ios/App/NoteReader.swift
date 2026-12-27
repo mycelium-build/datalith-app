@@ -1,12 +1,12 @@
 import SwiftUI
 
 struct ReadingBlock: View {
-  let paragraph: Paragraph
+  let paragraph: ReadingRow
   var edit: ((Int, Int) -> Void)?
 
   var body: some View {
     HStack(alignment: .top, spacing: Tokens.fib8) {
-      if let checked = paragraph.task {
+      if let checked = paragraph.checkbox?.checked {
         Rectangle()
           .fill(checked ? Colors.accent : .clear)
           .frame(width: Tokens.checkbox, height: Tokens.checkbox)
@@ -25,30 +25,30 @@ struct ReadingBlock: View {
     .overlay(alignment: .leading) {
       if paragraph.quoteDepth > 0 { Colors.border.frame(width: Tokens.fib3) }
     }
-    .padding(.vertical, paragraph.task != nil ? Tokens.fib3 : 0)
+    .padding(.vertical, paragraph.checkbox?.checked != nil ? Tokens.fib3 : 0)
     .foregroundStyle(muted ? Colors.textMuted : Colors.text)
   }
 
   private var muted: Bool {
-    paragraph.heading > 4 || paragraph.quoteDepth > 0 || paragraph.task == true
+    paragraph.heading > 4 || paragraph.quoteDepth > 0 || paragraph.checkbox?.checked == true
   }
 
   @ViewBuilder private var content: some View {
-    if paragraph.rule {
+    switch paragraph.block.content {
+    case .rule:
       Colors.border.frame(height: Tokens.borderWidth)
-    } else if paragraph.code {
-      codeBlock
-    } else if !paragraph.table.isEmpty {
-      MarkdownTable(rows: paragraph.table)
-    } else {
+    case .code(_, let value):
+      codeBlock(value)
+    case .table(let headers, let rows):
+      MarkdownTable(rows: [headers] + rows)
+    default:
       NoteText(runs: paragraph.runs, style: style, edit: edit)
-        .strikethrough(paragraph.task == true)
+        .strikethrough(paragraph.checkbox?.checked == true)
         .accessibilityAddTraits(paragraph.heading > 0 ? .isHeader : [])
     }
   }
 
-  private var codeBlock: some View {
-    let source = paragraph.runs.map(\.value).joined()
+  private func codeBlock(_ source: String) -> some View {
     return HStack(alignment: .top, spacing: 0) {
       ScrollView(.horizontal) {
         Text(source.hasSuffix("\n") ? String(source.dropLast()) : source)
@@ -77,20 +77,20 @@ struct ReadingBlock: View {
 }
 
 struct NoteText: View {
-  let runs: [Run]
+  let runs: [NoteSpan]
   let style: TypeStyle
   var edit: ((Int, Int) -> Void)?
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    if runs.contains(where: { $0.image != nil }) {
+    if runs.contains(where: { $0.media != nil }) {
       let parts = parts
       VStack(alignment: .leading, spacing: Tokens.fib8) {
         ForEach(parts.indices, id: \.self) { index in
           let part = parts[index]
-          if let run = part.first, let target = run.image {
-            NoteImage(target: target, path: run.path, alt: run.value)
+          if let run = part.first, let media = run.media {
+            NoteImage(target: run.target ?? run.value, path: media.path, alt: run.value)
           } else {
             text(part)
           }
@@ -101,10 +101,10 @@ struct NoteText: View {
     }
   }
 
-  private var parts: [ArraySlice<Run>] {
-    var result: [ArraySlice<Run>] = []
+  private var parts: [ArraySlice<NoteSpan>] {
+    var result: [ArraySlice<NoteSpan>] = []
     var start = runs.startIndex
-    for i in runs.indices where runs[i].image != nil {
+    for i in runs.indices where runs[i].media != nil {
       if start < i { result.append(runs[start..<i]) }
       result.append(runs[i...i])
       start = i + 1
@@ -113,13 +113,13 @@ struct NoteText: View {
     return result
   }
 
-  @ViewBuilder private func text(_ slice: ArraySlice<Run>) -> some View {
+  @ViewBuilder private func text(_ slice: ArraySlice<NoteSpan>) -> some View {
     let content = slice.reduce(into: AttributedString()) { string, run in
       var part = AttributedString(run.value)
-      part.font = (run.code ? .code : style).font(at: textSize, bold: run.strong, italic: run.emphasis)
-      if run.code { part.backgroundColor = Colors.codeSurface }
-      if let target = run.link {
-        let destination = destination(target, path: run.path)
+      part.font = (run.styles.contains(.code) ? .code : style).font(at: textSize, bold: run.styles.contains(.strong), italic: run.styles.contains(.emphasis))
+      if run.styles.contains(.code) { part.backgroundColor = Colors.codeSurface }
+      if let link = run.link {
+        let destination = link.url(target: run.target)
         let missing = destination == nil
         let web = destination?.scheme == "https" || destination?.scheme == "http"
         if web { part += AttributedString("↗") }
@@ -139,20 +139,10 @@ struct NoteText: View {
     }
   }
 
-  private func destination(_ target: String, path: String?) -> URL? {
-    if let url = URL(string: target), ["https", "http"].contains(url.scheme?.lowercased()), url.host != nil {
-      return url
-    }
-    guard let path else { return nil }
-    var url = URLComponents()
-    url.scheme = "datalith-reader"
-    url.path = "/" + path
-    return url.url
-  }
 }
 
 private struct MarkdownTable: View {
-  let rows: [[[Run]]]
+  let rows: [[[NoteSpan]]]
 
   var body: some View {
     ScrollView(.horizontal) {
@@ -174,7 +164,7 @@ private struct MarkdownTable: View {
 }
 
 struct PropertyCard: View {
-  let properties: [Property]
+  let properties: [NoteProperty]
 
   var body: some View {
     Grid(alignment: .leading, horizontalSpacing: Tokens.fib13, verticalSpacing: 0) {
@@ -183,14 +173,10 @@ struct PropertyCard: View {
         if index > 0 {
           Colors.hairline.frame(height: Tokens.borderWidth).gridCellUnsizedAxes(.horizontal)
         }
-        if property.name.isEmpty {
-          Text(property.value).foregroundStyle(Colors.danger)
-        } else {
-          GridRow {
-            Text(property.name).foregroundStyle(Colors.textMuted)
-              .frame(maxWidth: 130, alignment: .leading)
-            values(property).frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
-          }
+        GridRow {
+          Text(property.name).foregroundStyle(Colors.textMuted)
+            .frame(maxWidth: 130, alignment: .leading)
+          values(property).frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
         }
       }
     }
@@ -200,7 +186,7 @@ struct PropertyCard: View {
     .background(Colors.surfaceSunken)
   }
 
-  @ViewBuilder private func values(_ property: Property) -> some View {
+  @ViewBuilder private func values(_ property: NoteProperty) -> some View {
     if property.name.lowercased() == "tags" {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: Tokens.fib5) { tags(property) }.fixedSize()
@@ -208,16 +194,29 @@ struct PropertyCard: View {
       }
     } else {
       VStack(alignment: .leading, spacing: Tokens.fib3) {
-        ForEach(property.items.indices, id: \.self) { i in
-          NoteText(runs: [property.items[i]], style: .ui)
+        ForEach(property.values.indices, id: \.self) { i in
+          value(property.values[i])
         }
       }
     }
   }
 
-  private func tags(_ property: Property) -> some View {
-    ForEach(property.items.indices, id: \.self) { i in
-      Text(property.items[i].value)
+  @ViewBuilder private func value(_ item: NoteValue) -> some View {
+    switch item {
+    case .text(let value), .numeric(let value): Text(value)
+    case .flag(let value): Text(verbatim: value ? "true" : "false")
+    case .link(let label, let destination):
+      if let url = destination.url(target: nil) {
+        Link(destination: url) { Text(label).underline().foregroundStyle(Colors.textLink) }
+      } else {
+        Text(label).underline(pattern: .dot).foregroundStyle(Colors.textMuted)
+      }
+    }
+  }
+
+  private func tags(_ property: NoteProperty) -> some View {
+    ForEach(property.values.indices, id: \.self) { i in
+      value(property.values[i])
         .padding(.horizontal, Tokens.fib5).padding(.vertical, Tokens.fib2)
         .background(Colors.hairline)
     }

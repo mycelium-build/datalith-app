@@ -1,6 +1,16 @@
 import SwiftUI
 
+/// Only the dimensions live as long as the folder. The bitmaps are released with their rows.
+final class ImageSizes {
+  @MainActor private var sizes: [String: CGSize] = [:]
+  @MainActor subscript(_ path: String) -> CGSize? {
+    get { sizes[path] }
+    set { sizes[path] = newValue }
+  }
+}
+
 extension EnvironmentValues {
+  @Entry var imageSizes: ImageSizes?
   @Entry var noteProvider: FolderProvider?
 }
 
@@ -9,27 +19,12 @@ struct NoteImage: View {
   let path: String?
   let alt: String
   @Environment(\.noteProvider) private var provider
+  @Environment(\.imageSizes) private var imageSizes
   @State private var bitmap: UIImage?
   @State private var failed = false
-  @State private var enlarged = false
-
   var body: some View {
     if let bitmap {
-      Button { enlarged = true } label: {
-        Image(uiImage: bitmap).resizable().scaledToFit().frame(maxWidth: bitmap.size.width)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(alt.isEmpty ? target : alt)
-      .fullScreenCover(isPresented: $enlarged) {
-        NavigationStack {
-          ImageViewport(bitmap: bitmap, filename: alt.isEmpty ? target : alt)
-            .toolbar {
-              ToolbarItem(placement: .cancellationAction) {
-                Button("Close", systemImage: "xmark") { enlarged = false }
-              }
-            }
-        }
-      }
+      ZoomableImage(bitmap: bitmap, label: alt.isEmpty ? target : alt)
     } else if failed {
       HStack(spacing: Tokens.fib13) {
         PixelIcon(.image)
@@ -41,14 +36,47 @@ struct NoteImage: View {
       .padding(Tokens.fib13).frame(maxWidth: .infinity, alignment: .leading)
       .background(Colors.surfaceSunken)
     } else {
-      ProgressView().task(id: target) {
+      placeholder.task(id: path) {
         let data = await Task.detached { [provider, path] in
           guard let path else { return Data() }
           return (try? provider?.read(path: path)) ?? Data()
         }.value
         guard !Task.isCancelled else { return }
         bitmap = UIImage(data: data)
+        if let path, let bitmap { imageSizes?[path] = bitmap.size }
         failed = bitmap == nil
+      }
+    }
+  }
+
+  @ViewBuilder private var placeholder: some View {
+    if let path, let size = imageSizes?[path] {
+      Color.clear.aspectRatio(size, contentMode: .fit).frame(maxWidth: size.width)
+    } else {
+      ProgressView()
+    }
+  }
+}
+
+struct ZoomableImage: View {
+  let bitmap: UIImage
+  let label: String
+  @State private var enlarged = false
+
+  var body: some View {
+    Button { enlarged = true } label: {
+      Image(uiImage: bitmap).resizable().scaledToFit().frame(maxWidth: bitmap.size.width)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .fullScreenCover(isPresented: $enlarged) {
+      NavigationStack {
+        ImageViewport(bitmap: bitmap, filename: label)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button("Close", systemImage: "xmark") { enlarged = false }
+            }
+          }
       }
     }
   }

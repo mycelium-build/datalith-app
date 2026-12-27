@@ -1,7 +1,7 @@
 #![allow(clippy::tests_outside_test_module, clippy::unwrap_used)]
 use datalith_mobile::{
-    TextKey, add_task, child_name, documentation_file, documentation_paths, file_tree, link_path,
-    read_note, tasks, toggle_task,
+    BlockContent, InlineStyle, NoteValue, TextKey, add_task, child_name, documentation_catalog,
+    documentation_file, documentation_paths, file_tree, link_path, tasks, toggle_task,
 };
 
 #[test]
@@ -11,14 +11,24 @@ fn browse_real_documentation() {
     assert!(entries.iter().any(|e| e.folder && e.path == "formats"));
     assert!(entries.iter().any(|e| e.folder && e.path == "empty"));
     let path = link_path(&files, "Welcome.md", "formats/Markdown").unwrap();
-    let note = read_note(&documentation_file(&path).unwrap());
-    assert!(
-        note.properties
-            .iter()
-            .any(|p| p.name == "category" && p.value == "format")
-    );
-    assert!(note.paragraphs.iter().any(|p| p.heading == 1));
-    assert!(note.paragraphs.iter().flat_map(|p| &p.runs).any(|r| r.code));
+    let root = std::env::temp_dir().join(format!("documentation-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    datalith_mobile::start(root.to_string_lossy().into_owned());
+    let catalog = documentation_catalog().unwrap();
+    let note = catalog.reader(&path, &documentation_file(&path).unwrap());
+    assert!(note.properties.iter().any(|p| p.name == "category"
+        && matches!(p.values.as_slice(), [NoteValue::Text {value}] if value == "format")));
+    assert!(note.headings.iter().any(|p| p.level == 1));
+    assert!(note.blocks.iter().any(|block| {
+        match &block.content {
+            BlockContent::Paragraph { spans } | BlockContent::Heading { spans, .. } => spans
+                .iter()
+                .any(|span| span.styles.contains(&InlineStyle::Code)),
+            _ => false,
+        }
+    }));
+    drop(catalog);
+    std::fs::remove_dir_all(root).unwrap();
     assert!(documentation_file("../Cargo.toml").is_none());
 }
 #[test]

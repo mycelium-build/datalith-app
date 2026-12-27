@@ -2,11 +2,13 @@ import Testing
 
 @testable import DatalithDuo
 
-@Test func backRestoresTheReadingPlaceInTheOriginalTab() {
+@Test func backRestoresTheReadingPlaceInTheOriginalTab() throws {
+  let catalog = try documentationCatalog()
   func note(_ title: String) -> OpenDocument {
     let entry = Entry(
       path: title + ".md", parent: "", title: title, icon: "note", folder: false, readable: true)
-    return OpenDocument(entry: entry, content: .note(readNote(source: title + "\n\nSecond paragraph.")), headings: [])
+    let content = NoteSource(title + "\n\nSecond paragraph.", path: entry.path, catalog: catalog, editable: false)
+    return OpenDocument(entry: entry, content: .note(content), headings: [])
   }
 
   let first = note("Monday")

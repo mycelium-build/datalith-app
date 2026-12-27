@@ -61,3 +61,30 @@ struct NoteOutline: View {
     .accessibilityAddTraits(active ? .isSelected : [])
   }
 }
+
+struct DraftOutline: View {
+  let draft: NoteDraft
+  let catalog: MobileCatalog
+  let dismiss: () -> Void
+  @State private var headings: [Heading] = []
+  @State private var position = ScrollPosition(idType: Int.self)
+
+  var body: some View {
+    NoteOutline(headings: headings, position: $position) {
+      if let offset = position.viewID(type: Int.self) { draft.jump(offset) }
+      dismiss()
+    }
+    .task(id: draft.source) {
+      let text = draft.source
+      let path = draft.entry.path
+      try? await Task.sleep(for: .milliseconds(150))
+      if Task.isCancelled { return }
+      let next = await Task.detached {
+        catalog.reader(current: path, source: text).headings.map {
+          Heading(id: Int($0.position), level: $0.level, title: $0.text)
+        }
+      }.value
+      if !Task.isCancelled { headings = next }
+    }
+  }
+}

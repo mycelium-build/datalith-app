@@ -7,7 +7,8 @@ final class ReaderNavigation {
   private(set) var tabs = NoteTabs()
   private(set) var showingTabs = false
   private(set) var failed = false
-  private(set) var panel: Panel? = .files
+  private var widePanel: Panel? = .files
+  private var drawer: Panel? = .files
   private(set) var position = ScrollPosition(idType: Int.self)
   @ObservationIgnored private var place = ReadingPlace.offset(0)
 
@@ -16,14 +17,23 @@ final class ReaderNavigation {
   func scroll(_ value: ScrollPosition) { position = value }
   func remember(_ value: ReadingPlace) { place = value }
   func showTabs() { showingTabs = true }
-  func closePanels() { panel = nil }
+  func closeDrawer() { drawer = nil }
 
   func hideBars(_ hidden: Bool) {
     if barsHidden != hidden { withAnimation(.snappy) { barsHidden = hidden } }
   }
 
-  var panelSelection: Binding<Panel?> {
-    Binding(get: { self.panel }, set: { self.panel = $0 })
+  func panel(_ layout: PanelLayout) -> Panel? {
+    var visible = layout.split ? widePanel : drawer
+    if !layout.independent && visible == .both { visible = .files }
+    if document?.headings == nil { visible = visible?.removing(.outline) }
+    return visible
+  }
+
+  func panelSelection(_ layout: PanelLayout) -> Binding<Panel?> {
+    Binding(get: { self.panel(layout) }, set: { next in
+      if layout.split { self.widePanel = next } else { self.drawer = next }
+    })
   }
 
   var outlinePosition: Binding<ScrollPosition> {
@@ -39,16 +49,18 @@ final class ReaderNavigation {
   }
 
   var cursor: Int {
-    guard case .paragraph(let index, _) = place else { return 0 }
-    return document?.source?.position(index) ?? 0
+    guard let note = document?.source else { return 0 }
+    if case .paragraph(let index, _) = place { return note.position(index) }
+    if let first = note.paragraphs.first { return Int(first.block.sourceStart) }
+    return note.text.utf16.count
   }
 
   func apply(_ result: FileChange.Result, _ layout: PanelLayout) {
     tabs.save(place)
     tabs.apply(result)
-    let previous = panel
+    let previous = drawer
     restore(layout)
-    if previous == .files && result.open == nil { panel = previous }
+    if previous == .files && result.open == nil { drawer = previous }
     if result.open != nil && result.open != document?.entry.path { failed = true }
   }
 
@@ -95,7 +107,7 @@ final class ReaderNavigation {
 
   func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
     requested = action
-    if !layout.split { panel = nil }
+    drawer = nil
   }
 
   func load(_ action: NoteTabs.Action, _ layout: PanelLayout, folder: OpenFolder) async {
@@ -108,9 +120,11 @@ final class ReaderNavigation {
         try OpenDocument(entry: entry, folder: folder)
       }.value
       guard !Task.isCancelled else { return }
+      let sameFile = document?.entry.path == next.entry.path
       tabs.save(place)
       tabs.open(next, for: action)
       restore(layout)
+      if sameFile { position = tabs.current.place.position }
     } catch {
       guard !Task.isCancelled else { return }
       requested = nil
@@ -121,8 +135,7 @@ final class ReaderNavigation {
   func restore(_ layout: PanelLayout) {
     requested = nil
     barsHidden = false
-    if !layout.split { panel = nil }
-    if document?.headings == nil { panel = panel?.removing(.outline) }
+    drawer = nil
     place = tabs.current.place
     position = ScrollPosition(idType: Int.self)
   }

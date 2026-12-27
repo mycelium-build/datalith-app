@@ -8,6 +8,7 @@ struct NoteToolbar: ToolbarContent {
   let navigate: (NoteTabs.Action) -> Void
   let showTabs: () -> Void
   let edit: () -> Void
+  let editing: Bool
 
   var body: some ToolbarContent {
     if layout.tablet {
@@ -83,26 +84,26 @@ struct NoteToolbar: ToolbarContent {
     }
     if files {
       ToolbarItem(placement: .topBarLeading) {
-        Color.clear.frame(width: layout.width - 80, height: 1).accessibilityHidden(true)
+        Color.clear.frame(width: layout.width - 64, height: 1).accessibilityHidden(true)
       }.sharedBackgroundVisibility(.hidden)
     } else {
       ToolbarSpacer(.fixed, placement: .topBarLeading)
     }
-    ToolbarItemGroup(placement: .topBarLeading) { history }
+    if !editing { ToolbarItemGroup(placement: .topBarLeading) { history } }
     if !layout.stackedTabs(panel) {
       ToolbarItem(placement: .topBarLeading) {
         TabletTabs(tabs: tabs, actions: actions)
           .frame(width: layout.documentWidth(panel) - (files ? 312 : 372))
       }.sharedBackgroundVisibility(.hidden)
     }
-    if tabs.current.document?.source != nil {
+    if !editing && tabs.current.document?.source != nil {
       ToolbarItem(placement: .topBarTrailing) { pen }
     }
     ToolbarItem(placement: .topBarTrailing) {
       toggle(.outline, "Outline", .panelRight, .panelRightFilled)
         .disabled(tabs.current.document?.headings == nil)
     }
-    create(.topBarTrailing)
+    if !editing { create(.topBarTrailing) }
     if outline {
       ToolbarItem(placement: .topBarTrailing) {
         Color.clear.frame(width: layout.width - Tokens.fib13, height: 1).accessibilityHidden(true)

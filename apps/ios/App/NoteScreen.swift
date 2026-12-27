@@ -2,7 +2,7 @@ import SwiftUI
 
 struct OpenDocument {
   enum Content {
-    case note(Reading)
+    case note(NoteSource)
     case text(String)
     case image(UIImage)
   }
@@ -10,7 +10,10 @@ struct OpenDocument {
   let entry: Entry
   let content: Content
   let headings: [Heading]?
-  var source: NoteSource?
+  var source: NoteSource? {
+    guard case .note(let note) = content, note.editable else { return nil }
+    return note
+  }
 }
 
 extension OpenDocument {
@@ -25,14 +28,9 @@ extension OpenDocument {
       headings = nil
     case "note":
       let text = try folder.vault.readText(path: entry.path)
-      if !folder.readOnly { source = NoteSource(text, path: entry.path, catalog: folder.catalog) }
-      let reading = readNoteInFolder(
-        source: text, current: entry.path, files: Array(folder.files.keys))
-      content = .note(reading)
-      headings = reading.paragraphs.enumerated().compactMap { index, paragraph in
-        guard paragraph.heading > 0 else { return nil }
-        return Heading(id: index, level: paragraph.heading, title: paragraph.runs.map(\.value).joined())
-      }
+      let note = NoteSource(text, path: entry.path, catalog: folder.catalog, editable: !folder.readOnly)
+      content = .note(note)
+      headings = note.headings
     default:
       content = .text(try folder.vault.readText(path: entry.path))
       headings = nil
@@ -69,8 +67,10 @@ struct NoteScreen: View {
       .padding(.bottom, Tokens.fib13 + bottom)
     }
     .scrollPosition(Binding(get: { position }, set: onScroll), anchor: .top)
-    .onAppear {
-      if initial != .offset(0) { onScroll(initial.position) }
+    .task {
+      guard initial != .offset(0) else { return }
+      await Task.yield()
+      if !Task.isCancelled { onScroll(initial.position) }
     }
     .onScrollPhaseChange { _, phase in
       scrolling = phase == .interacting || phase == .decelerating
@@ -99,6 +99,9 @@ struct NoteScreen: View {
   @ViewBuilder private func blocks(top: CGFloat) -> some View {
     switch document.content {
     case .note(let reading):
+      if let error = reading.propertyError {
+        Text(error).foregroundStyle(Colors.danger)
+      }
       if !reading.properties.isEmpty {
         PropertyCard(properties: reading.properties)
           .padding(.horizontal, -Tokens.fib8)
@@ -108,6 +111,7 @@ struct NoteScreen: View {
         ReadingBlock(paragraph: reading.paragraphs[index], edit: document.source.map { source in
           { run, offset in edit(source.position(index, run: run, offset: offset)) }
         })
+          .id(index)
           .onGeometryChange(for: CGFloat?.self) { proxy in
             let frame = proxy.frame(in: .scrollView)
             guard frame.minY <= top, frame.maxY + Tokens.fib13 > top else { return nil }
@@ -121,7 +125,8 @@ struct NoteScreen: View {
     case .text(let source):
       Text(source).textStyle(.body)
     case .image(let image):
-      Image(uiImage: image).resizable().scaledToFit()
+      ZoomableImage(bitmap: image, label: document.entry.title)
+        .frame(maxWidth: .infinity, minHeight: max(0, layout.fullHeight - 2 * (top + Tokens.barIos)))
     }
   }
 }

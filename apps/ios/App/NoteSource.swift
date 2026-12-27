@@ -1,0 +1,112 @@
+import Foundation
+
+struct NoteSource {
+  let text: String
+  let editable: Bool
+  let properties: [NoteProperty]
+  let propertyError: String?
+  let paragraphs: [ReadingRow]
+  let headings: [Heading]
+
+  init(_ text: String, path: String, catalog: MobileCatalog, editable: Bool) {
+    self.text = text
+    self.editable = editable
+    let model = catalog.reader(current: path, source: text)
+    properties = model.properties
+    propertyError = model.propertyError
+    let paragraphs = ReadingRow.rows(model.blocks)
+    self.paragraphs = paragraphs
+    let indices = paragraphs.indices.filter { paragraphs[$0].heading > 0 }
+    headings = zip(indices, model.headings).map { Heading(id: $0, level: $1.level, title: $1.text) }
+  }
+
+  func position(_ index: Int, run: Int = 0, offset: Int = 0) -> Int {
+    guard paragraphs.indices.contains(index) else { return 0 }
+    let row = paragraphs[index]
+    guard row.runs.indices.contains(run) else { return Int(row.block.sourceStart) }
+    let span = row.runs[run]
+    return min(Int(span.sourceStart) + offset, Int(span.sourceEnd))
+  }
+}
+
+struct ReadingRow {
+  let block: NoteBlock
+  let listDepth: Int
+  let quoteDepth: Int
+  var prefix = ""
+  var checkbox: Checkbox?
+
+  var heading: UInt32 {
+    if case .heading(let level, _) = block.content { return level }
+    return 0
+  }
+
+  var runs: [NoteSpan] {
+    switch block.content {
+    case .heading(_, let spans), .paragraph(let spans): spans
+    default: []
+    }
+  }
+
+  static func rows(_ blocks: [NoteBlock]) -> [ReadingRow] {
+    var rows: [Self] = []
+    var lists: [UInt32: Counter] = [:]
+    var quotes: Set<UInt32> = []
+    var marker = ""
+    var task: Checkbox?
+    for block in blocks {
+      lists = lists.filter { $0.key < block.depth }
+      quotes = quotes.filter { $0 < block.depth }
+      switch block.content {
+      case .items(let start):
+        lists[block.depth] = Counter(number: start)
+      case .item(let checkbox):
+        task = checkbox
+        if let depth = lists.keys.max() { marker = lists[depth]?.next() ?? "" }
+      case .quote:
+        quotes.insert(block.depth)
+      default:
+        rows.append(Self(block: block, listDepth: lists.count, quoteDepth: quotes.count, prefix: marker, checkbox: task))
+        marker = ""
+        task = nil
+      }
+    }
+    return rows
+  }
+
+  private struct Counter {
+    var number: UInt64?
+
+    mutating func next() -> String {
+      guard let value = number else { return "•" }
+      number = value &+ 1
+      return "\(value)."
+    }
+  }
+}
+
+extension Destination {
+  var path: String? {
+    if case .local(let path) = self { return path }
+    return nil
+  }
+
+  func url(target: String?) -> URL? {
+    switch self {
+    case .external(let raw):
+      guard let url = URL(string: raw), ["https", "http"].contains(url.scheme?.lowercased()), url.host != nil
+      else { return nil }
+      return url
+    case .local(let path):
+      var url = URLComponents()
+      url.scheme = "datalith-reader"
+      url.path = "/" + path
+      if let target, let hash = target.firstIndex(of: "#") {
+        let heading = String(target[target.index(after: hash)...])
+        url.fragment = heading.removingPercentEncoding ?? heading
+      }
+      return url.url
+    default: return nil
+    }
+  }
+}

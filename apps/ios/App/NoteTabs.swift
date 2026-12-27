@@ -16,7 +16,7 @@ enum ReadingPlace: Equatable {
 
 struct NoteTabs {
   enum Action: Equatable {
-    case open(Entry), newTab(Entry), back, forward
+    case open(Entry), newTab(Entry), heading(Entry, String), back, forward
   }
 
   struct Bookmark {
@@ -34,7 +34,7 @@ struct NoteTabs {
     func destination(_ action: Action) -> Entry? {
       switch action {
       case .open(let entry): entry == document?.entry ? nil : entry
-      case .newTab(let entry): entry
+      case .newTab(let entry), .heading(let entry, _): entry
       case .back: past.last?.entry
       case .forward: future.last?.entry
       }
@@ -50,11 +50,15 @@ struct NoteTabs {
         case .forward:
           past.append(current)
           place = future.removeLast().place
-        case .open, .newTab:
+        case .open, .newTab, .heading:
           past.append(current)
           future.removeAll()
           place = .offset(0)
         }
+      }
+      if case .heading(_, let name) = action,
+        let heading = next.headings?.first(where: { $0.title.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+        place = .paragraph(heading.id, anchor: 0)
       }
       document = next
     }

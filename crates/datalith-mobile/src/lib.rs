@@ -19,13 +19,11 @@ pub use text::{TextKey, position_text, showing_text, text};
 uniffi::setup_scaffolding!();
 
 mod files;
-mod reader;
 mod tasks;
 pub use documentation::{documentation_file, documentation_paths};
 pub use files::{
     Entry, child_name, file_tree, has_refused_name_character, invalid_name_text, link_path,
 };
-pub use reader::*;
 pub use tasks::*;
 
 mod storage;

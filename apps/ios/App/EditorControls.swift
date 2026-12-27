@@ -94,6 +94,7 @@ final class EditorControls {
 
   func continueItem(_ range: NSRange) -> Bool {
     guard let editor, !applying, range.length == 0, editor.markedTextRange == nil,
+      editor.undoManager?.isUndoing != true, editor.undoManager?.isRedoing != true,
       let edit = continueList(source: editor.text, cursor: UInt32(range.location))
     else { return false }
     apply(edit)
@@ -137,6 +138,12 @@ final class EditorControls {
   func insert(_ text: String) {
     guard let editor else { return }
     replace(editor.selectedRange, with: text)
+  }
+
+  func jump(_ offset: Int) {
+    guard let editor else { return }
+    editor.selectedRange = NSRange(location: min(offset, editor.text.utf16.count), length: 0)
+    focus()
   }
 
   func highlight(_ range: NSRange) {
