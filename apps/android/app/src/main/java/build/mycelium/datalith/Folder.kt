@@ -2,31 +2,56 @@ package build.mycelium.datalith
 
 import android.graphics.ImageDecoder
 import android.os.Build
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import build.mycelium.datalith.core.*
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
 
-class Folder(private val provider: SafProvider) : AutoCloseable {
-    private val vault = MobileVault(provider, readOnly = true)
-    val name = provider.name
-    val expanded = androidx.compose.runtime.mutableStateSetOf<String>()
+class LibraryState(folder: Folder) {
+    val expanded = mutableStateSetOf<String>()
     val treeScroll = androidx.compose.foundation.lazy.LazyListState()
     val tabs = NoteTabs()
-    private val entries = try {
-        vault.entries().filter { it.folder || it.readable || it.supportedImage() }
-    } catch (e: Exception) {
-        close()
-        throw e
+    val recent = mutableStateListOf<String>()
+    fun record(entry: Entry) {
+        recent.remove(entry.path)
+        recent.add(0, entry.path)
+        if (recent.size > 30) recent.removeAt(recent.lastIndex)
     }
-    val children = entries.groupBy { it.parent }
-    val files = entries.filterNot { it.folder }.associateBy { it.path }
+    val editing = Editing(folder)
+    val aspectRatios = mutableMapOf<String, Float>()
+}
+
+class Folder(val provider: SafProvider) : AutoCloseable {
+    val writable = provider.writable
+    val vault = MobileVault(provider, readOnly = !writable)
+    val name = provider.name
+    val ui = LibraryState(this)
+    private fun listing() = vault.entries().filter { it.folder || it.readable || it.supportedImage() }
+    var entries by mutableStateOf(try {
+        listing()
+    } catch (e: Exception) {
+        vault.close()
+        throw e
+    })
+        private set
+    val children by derivedStateOf { entries.groupBy { it.parent } }
+    val files by derivedStateOf { entries.filterNot { it.folder }.associateBy { it.path } }
+    val catalog = vault.openCatalog(provider.tree.toString())
+
+    suspend fun refresh() {
+        entries = withContext(Dispatchers.IO) { listing() }
+    }
 
     suspend fun read(entry: Entry): Page = withContext(Dispatchers.IO) {
         when (entry.icon) {
             "image" -> Page(entry, image = image(entry.path))
-            "note" -> Page(entry, note = readNote(vault.readText(entry.path)))
+            "note" -> {
+                val source = vault.readText(entry.path)
+                while (catalog.state() == IndexState.LOADING) delay(40)
+                Page(entry, note = NoteLayout(catalog.reader(entry.path, source)), source = source)
+            }
             else -> Page(entry, text = vault.readText(entry.path))
         }
     }
@@ -39,7 +64,10 @@ class Folder(private val provider: SafProvider) : AutoCloseable {
         }.asImageBitmap()
     }
 
-    override fun close() = vault.close()
+    override fun close() {
+        catalog.close()
+        vault.close()
+    }
 }
 
 private fun Entry.supportedImage(): Boolean = icon == "image" && when (path.substringAfterLast('.').lowercase()) {
@@ -48,4 +76,7 @@ private fun Entry.supportedImage(): Boolean = icon == "image" && when (path.subs
     else -> true
 }
 
-class Page(val entry: Entry, val note: Reading? = null, val text: String? = null, val image: ImageBitmap? = null)
+class Page(val entry: Entry, val note: NoteLayout? = null, text: String? = null, val image: ImageBitmap? = null,
+    val source: String = "") {
+    var text by mutableStateOf(text)
+}

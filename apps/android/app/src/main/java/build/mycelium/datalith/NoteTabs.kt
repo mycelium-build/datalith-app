@@ -7,6 +7,8 @@ import build.mycelium.datalith.core.Entry
 enum class Visit { Open, NewTab, Back, Forward }
 
 class Tab {
+    var passage by mutableStateOf<Passage?>(null)
+    var anchor by mutableStateOf<Pair<String, String>?>(null)
     private data class Place(val entry: Entry, val index: Int, val offset: Int)
     private val past = mutableStateListOf<Place>()
     private val future = mutableStateListOf<Place>()
@@ -16,6 +18,16 @@ class Tab {
         private set
     var scroll by mutableStateOf(LazyListState())
         private set
+
+    fun updateHistory(resolve: (Entry) -> Entry?) {
+        for (stack in listOf(past, future)) {
+            val changed = stack.mapNotNull { place -> resolve(place.entry)?.let { place.copy(entry = it) } }
+            stack.clear()
+            stack.addAll(changed)
+        }
+    }
+
+    fun reload(next: Page?) { page = next }
 
     fun show(next: Page, action: Visit) {
         val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }

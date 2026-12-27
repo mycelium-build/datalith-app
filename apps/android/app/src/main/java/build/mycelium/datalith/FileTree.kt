@@ -24,11 +24,11 @@ fun Folder.rows(expanded: Set<String>): List<Entry> = buildList {
 
 @Composable
 fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Entry, Visit) -> Unit) {
-    val expanded = folder.expanded.toSet()
-    val rows = remember(expanded) { folder.rows(expanded) }
+    val expanded = folder.ui.expanded.toSet()
+    val rows = remember(expanded, folder.entries) { folder.rows(expanded) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
         PanelTitle("Files")
-        LazyColumn(Modifier.weight(1f), state = folder.treeScroll) {
+        LazyColumn(Modifier.weight(1f), state = folder.ui.treeScroll) {
             items(rows, key = { it.path }) { entry ->
                 val isOpen = entry.path in expanded
                 var menu by remember { mutableStateOf(false) }
@@ -36,20 +36,23 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
                     FileRow(entry, isOpen, active == entry.path, { menu = true }) {
                         when {
                             !entry.folder -> navigate(entry, Visit.Open)
-                            isOpen -> folder.expanded -= entry.path
-                            else -> folder.expanded += entry.path
+                            isOpen -> folder.ui.expanded -= entry.path
+                            else -> folder.ui.expanded += entry.path
                         }
                     }
-                    FileMenu(menu, { menu = false }) { navigate(entry, Visit.NewTab) }
+                    FileMenu(entry, menu) { menu = false }
                 }
             }
         }
         if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
+        CreateButton(true, Modifier.align(Alignment.End).padding(end = Tokens.fib8))
         Button(onClick = choose, Modifier.padding(Tokens.fib8).heightIn(min = Tokens.barAndroid),
-            colors = ButtonDefaults.buttonColors(colors.surfaceControl, colors.text)) {
+            colors = ButtonDefaults.buttonColors(colors.surfaceBar, colors.text)) {
             PixelIcon("folder")
             Spacer(Modifier.width(Tokens.fib13))
-            Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Styles.ui)
+            Text(folder.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = Styles.ui)
+            Spacer(Modifier.width(Tokens.fib13))
+            PixelIcon("chevron-down", small = true)
         }
     }
 }
@@ -67,7 +70,7 @@ private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, hold: () -
         Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
             .background(if (active) colors.selection else Color.Transparent)
             .semantics { selected = active }.combinedClickable(onClick = click,
-                onLongClick = if (entry.folder) null else hold, onLongClickLabel = "File menu")
+                onLongClick = hold, onLongClickLabel = "File menu")
             .padding(start = Tokens.fib8 + Tokens.fib21 * indent, end = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib13),
         verticalAlignment = Alignment.CenterVertically,

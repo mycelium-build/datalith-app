@@ -1,0 +1,130 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.*
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+
+data class Match(val item: Int, val range: IntRange)
+val LocalFind = staticCompositionLocalOf<ViewFind> { error("View missing") }
+val LocalItem = compositionLocalOf { -1 }
+
+class ViewFind(val page: Page?) {
+    var visible by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var index by mutableIntStateOf(0)
+    var flash by mutableStateOf<Passage?>(null)
+    val terms get() = flash?.query ?: query
+    val matches by derivedStateOf {
+        val note = page?.note
+        if (note == null || terms.isEmpty()) return@derivedStateOf emptyList()
+        val regex = Regex(Regex.escape(terms), RegexOption.IGNORE_CASE)
+        note.paragraphs.flatMapIndexed { i, p ->
+            val groups = if (p.table.isEmpty()) listOf(p.runs) else p.table.flatten()
+            groups.flatMap { group ->
+                regex.findAll(group.joinToString("") { it.value }).map { Match(i + 1, it.range) }.toList()
+            }
+        }
+    }
+    val current get() = matches.getOrNull(index)
+
+    fun close() { visible = false; query = ""; index = 0 }
+    fun step(by: Int) { if (matches.isNotEmpty()) index = (index + by).mod(matches.size) }
+}
+
+@Composable
+fun Modifier.pullForFind(find: ViewFind, scroll: LazyListState): Modifier {
+    if (find.page == null || find.page.image != null || find.visible) return this
+    return pointerInput(find, scroll) {
+        awaitEachGesture {
+            val down = awaitFirstDown(false, PointerEventPass.Initial)
+            if (scroll.canScrollBackward) return@awaitEachGesture
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val point = event.changes.first()
+                if (!point.pressed || event.changes.size > 1) break
+                val delta = point.position - down.position
+                if (abs(delta.x) > 32.dp.toPx() || delta.y < -viewConfiguration.touchSlop) break
+                if (delta.y > 68.dp.toPx()) {
+                    find.visible = true
+                    break
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FindField(find: ViewFind) {
+    if (!find.visible) return
+    val focus = remember { FocusRequester() }
+    BackHandler { find.close() }
+    Row(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = Tokens.fib8),
+        verticalAlignment = Alignment.CenterVertically) {
+        TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
+            singleLine = true, placeholder = { Text("Find") })
+        if (find.page?.note != null) {
+            Text(if (find.current == null) "0/0" else "${find.index + 1}/${find.matches.size}", style = Styles.caption)
+            IconButton({ find.step(-1) }, enabled = find.matches.isNotEmpty()) { PixelIcon("chevron-up", "Previous") }
+            IconButton({ find.step(1) }, enabled = find.matches.isNotEmpty()) { PixelIcon("chevron-down", "Next") }
+        }
+        IconButton(find::close) { PixelIcon("close", "Close find") }
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+@Composable
+fun HighlightPassage(tab: Tab, find: ViewFind) {
+    val top = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
+    LaunchedEffect(tab.passage, find) {
+        val passage = tab.passage ?: return@LaunchedEffect
+        if (passage.path != find.page?.entry?.path) return@LaunchedEffect
+        find.close()
+        find.flash = passage
+        val paragraphs = find.page.note?.paragraphs.orEmpty()
+        val exact = paragraphs.indexOfFirst { p ->
+            passage.snippet.isNotBlank() && p.runs.joinToString("") { it.value }.contains(passage.snippet, true)
+        }
+        val index = find.matches.indexOfFirst { it.item == exact + 1 }
+        find.index = index.coerceAtLeast(0)
+        if (find.page.note != null) tab.scroll.scrollToItem(find.current?.item ?: 0, if (find.current == null) 0 else -top)
+        delay(1900)
+        find.flash = null
+        tab.passage = null
+    }
+    LaunchedEffect(find.current, find.visible) {
+        if (find.visible) find.current?.let { tab.scroll.scrollToItem(it.item, -top) }
+    }
+}
+
+@Composable
+fun highlighted(text: AnnotatedString): AnnotatedString {
+    val find = LocalFind.current
+    val item = LocalItem.current
+    val current = find.current
+    if (find.terms.isEmpty() || (find.flash != null && item != current?.item)) return text
+    val palette = colors
+    return remember(text, find.terms, current, item, palette) {
+        buildAnnotatedString {
+            append(text)
+            Regex(Regex.escape(find.terms), RegexOption.IGNORE_CASE).findAll(text).forEach { match ->
+                val selected = current == Match(item, match.range)
+                val tint = if (selected) palette.highlight.copy(alpha = .8f) else palette.highlight
+                addStyle(SpanStyle(background = tint), match.range.first, match.range.last + 1)
+            }
+        }
+    }
+}

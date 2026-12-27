@@ -13,39 +13,81 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import build.mycelium.datalith.core.Entry
 import kotlinx.coroutines.*
 
 @Composable
 fun Library(folder: Folder, choose: () -> Unit) {
-    val tabs = folder.tabs
     var panel by rememberSaveable { mutableStateOf(Panel.Files) }
+    val scope = rememberCoroutineScope()
+    val files = remember { FileCommands(folder, scope) { panel = Panel.Closed } }
+    CompositionLocalProvider(LocalFiles provides files) {
+        Box(Modifier.fillMaxSize()) {
+            LibraryBody(folder, choose, panel) { panel = it }
+            FileDialog(files)
+            SnackbarHost(files.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
+                .padding(bottom = Tokens.barAndroid + Tokens.fib34))
+        }
+    }
+}
+
+@Composable
+private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
+    var searching by rememberSaveable { mutableStateOf(false) }
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
+    val commands = LocalFiles.current
+    val tabs = folder.ui.tabs
+    val draft = folder.ui.editing.draft
+    if (draft != null) {
+        Editor(folder, draft)
+        return
+    }
     val navigate = { entry: Entry, action: Visit ->
-        panel = Panel.Closed
+        setPanel(Panel.Closed)
         if (action != Visit.Open || entry != tabs.current.page?.entry) requested = entry to action
     }
     LoadPage(folder, requested) { requested = null }
-    LibraryBack(panel, tabs.current, navigate, { panel = Panel.Closed })
+    LibraryBack(panel, tabs.current, navigate, { setPanel(Panel.Closed) })
     val tab = tabs.current
     val page = tab.page
-    Panels(panel, page?.note != null, { panel = it },
+    val toolbar = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
+    Panels(panel, page?.note != null, setPanel,
         files = { FileTree(folder, page?.entry?.path, choose, navigate) },
         outline = {
-            if (page?.note != null) Outline(page, tab.scroll) {
-                tab.scroll.requestScrollToItem(it)
-                panel = Panel.Closed
+            if (page?.note != null) Outline(page, tab.scroll, toolbar) {
+                tab.scroll.requestScrollToItem(it, if (it == 0) 0 else -toolbar)
+                setPanel(Panel.Closed)
             }
         },
     ) {
         val bars = remember(tab, page) { Bars() }
-        Box(Modifier.fillMaxSize().nestedScroll(bars)) {
-            if (page != null) key(page) { NoteScreen(page, tab.scroll, navigate) }
+        val find = remember(tab, page) { ViewFind(page) }
+        LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
+        HighlightPassage(tab, find)
+        CompositionLocalProvider(LocalFind provides find) {
+        Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
+            if (page != null) key(page) {
+                when (page.entry.icon) {
+                    "base" -> BasePage(page, tab.scroll) { path ->
+                        folder.files[path]?.let { navigate(it, Visit.Open) }
+                            ?: commands.notifyUser("The linked file is unavailable.")
+                    }
+                    "todo" -> TaskPage(page, tab.scroll)
+                    else -> NoteScreen(folder, page, tab.scroll, navigate)
+                }
+            }
             else EmptyTab()
-            NavigationBars(tabs, bars, navigate) { cards = true }
+            if (!find.visible) NavigationBars(folder, bars, navigate, { searching = true }) { cards = true }
             if (requested != null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
+        }
+    }
+    if (searching) Search(folder, { searching = false }) { entry, passage ->
+        searching = false
+        tab.passage = passage
+        navigate(entry, Visit.Open)
     }
     if (cards) OpenNotes(tabs) { cards = false }
 }
@@ -56,7 +98,7 @@ private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> 
     LaunchedEffect(request) {
         val (entry, visit) = request ?: return@LaunchedEffect
         try {
-            folder.tabs.show(folder.read(entry), visit)
+            folder.ui.tabs.show(folder.read(entry), visit)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -84,25 +126,6 @@ private fun LibraryBack(panel: Panel, tab: Tab, navigate: (Entry, Visit) -> Unit
             else -> {
                 last = SystemClock.elapsedRealtime()
                 Toast.makeText(activity, "Press Back again to exit.", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoteScreen(page: Page, scroll: LazyListState, navigate: (Entry, Visit) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val bottom = if (page.note != null) maxHeight - Tokens.barAndroid else Tokens.barAndroid + Tokens.fib34
-        LazyColumn(Modifier.fillMaxSize(), state = scroll,
-            contentPadding = PaddingValues(start = Tokens.marginAndroid, end = Tokens.marginAndroid,
-                top = Tokens.fib13, bottom = bottom),
-            verticalArrangement = Arrangement.spacedBy(Tokens.fib13),
-        ) {
-            item { FileTitle(page.entry, navigate) }
-            page.image?.let { item { Image(it, page.entry.title, Modifier.fillMaxWidth()) } }
-            page.text?.let { item { Text(it, style = Styles.body) } }
-            items(page.note?.paragraphs.orEmpty()) { p ->
-                Text(p.prefix + p.runs.joinToString("") { it.value }, style = if (p.heading > 0u) Styles.h1 else Styles.body)
             }
         }
     }

@@ -22,8 +22,19 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     private val folders by viewModels<FolderPicker>()
 
+    override fun onRestart() {
+        super.onRestart()
+        folders.refresh()
+    }
+
+    override fun onStop() {
+        folders.savePending()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        build.mycelium.datalith.core.start(filesDir.path)
         enableEdgeToEdge()
         setContent {
             DatalithTheme {
@@ -53,8 +64,13 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.IO) {
-                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    Folder(SafProvider(resolver, uri))
+                    val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    try {
+                        resolver.takePersistableUriPermission(uri, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    } catch (_: SecurityException) {
+                        resolver.takePersistableUriPermission(uri, read)
+                    }
+                    Folder(SafProvider(getApplication(), uri))
                 }
                 folder?.close()
                 folder = next
@@ -67,6 +83,26 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                 loading = false
             }
         }
+    }
+
+    fun refresh() {
+        val current = folder ?: return
+        viewModelScope.launch {
+            try {
+                current.refresh()
+                current.catalog.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (folder === current) failure = "The folder is no longer available."
+            }
+        }
+    }
+
+    fun savePending() {
+        val current = folder ?: return
+        val draft = current.ui.editing.draft ?: return
+        if (!draft.finishing && draft.error == null) viewModelScope.launch { draft.flush(current) }
     }
 
     override fun onCleared() { folder?.close() }

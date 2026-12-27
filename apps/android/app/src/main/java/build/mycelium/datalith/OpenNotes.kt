@@ -19,7 +19,7 @@ fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = dismiss, sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        containerColor = colors.surfaceSidebar, contentColor = colors.text, scrimColor = colors.scrim,
+        containerColor = colors.surfaceBar, contentColor = colors.text, scrimColor = colors.scrim,
     ) {
         Box(Modifier.fillMaxSize()) {
             val scroll = rememberLazyListState(tabs.all.indexOf(tabs.current))
@@ -44,7 +44,7 @@ fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
 private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: () -> Unit) {
     val title = page?.entry?.title ?: "Empty Tab"
     val line = if (active) BorderStroke(Tokens.focusWidth, colors.accent) else BorderStroke(Tokens.borderWidth, colors.border)
-    Column(Modifier.fillMaxWidth().heightIn(min = 190.dp).background(colors.surfaceRaised)
+    Column(Modifier.fillMaxWidth().heightIn(min = 190.dp).background(colors.surfaceControl)
         .border(line).semantics { selected = active }.clickable(onClick = select).padding(start = Tokens.fib13)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(page?.entry?.icon ?: "plus")
@@ -55,7 +55,7 @@ private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: ()
         if (page?.image != null) {
             Image(page.image, title, Modifier.height(125.dp))
         } else {
-            val excerpt = remember(page) {
+            val excerpt = remember(page, page?.text) {
                 page?.text?.take(600) ?: page?.note?.paragraphs.orEmpty().filter { it.heading == 0u }
                     .take(8).joinToString("\n") { p -> p.runs.joinToString("") { it.value } }
             }

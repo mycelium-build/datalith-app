@@ -3,7 +3,6 @@ package build.mycelium.datalith
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -25,20 +24,32 @@ class Bars : NestedScrollConnection {
 
 @Composable
 fun BoxScope.NavigationBars(
-    tabs: NoteTabs, bars: Bars, navigate: (Entry, Visit) -> Unit, openTabs: () -> Unit,
+    folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, search: () -> Unit, openTabs: () -> Unit,
 ) {
+    val tabs = folder.ui.tabs
     val tab = tabs.current
     val scroll = tab.scroll
     val scrolled by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
     val page = tab.page
     androidx.compose.animation.AnimatedVisibility(
-        visible = bars.visible && scrolled && page != null, modifier = Modifier.align(Alignment.TopCenter),
+        visible = bars.visible && scrolled && page != null && page.entry.icon != "base", modifier = Modifier.align(Alignment.TopCenter),
         enter = slideInVertically(), exit = slideOutVertically(),
     ) {
         if (page != null) Box(Modifier.fillMaxWidth().background(colors.surfaceSidebar)
             .statusBarsPadding().heightIn(min = Tokens.barAndroid).padding(horizontal = Tokens.marginAndroid),
             contentAlignment = Alignment.CenterStart) {
-            FileTitle(page.entry, navigate, compact = true)
+            Box(Modifier.padding(end = Tokens.barAndroid)) { FileTitle(page.entry, compact = true) }
+        }
+    }
+    if (page?.note != null && folder.writable) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
+            enter = slideInVertically(), exit = slideOutVertically(),
+        ) {
+            IconButton(onClick = { folder.ui.editing.begin(page, 0) },
+                Modifier.statusBarsPadding().padding(top = Tokens.fib5, end = Tokens.fib8)) {
+                PixelIcon("pen", "Edit note")
+            }
         }
     }
     androidx.compose.animation.AnimatedVisibility(
@@ -55,23 +66,24 @@ fun BoxScope.NavigationBars(
             }
             Spacer(Modifier.weight(1f))
             Island {
+                IconButton(search) { PixelIcon("search", "Search vault") }
                 IconButton(onClick = openTabs, Modifier.semantics { contentDescription = "Open notes" }) {
                     Box(Modifier.size(Tokens.iconMd).border(Tokens.focusWidth, colors.text), Alignment.Center) {
                         Text(tabs.all.size.toString(), style = Styles.caption)
                     }
                 }
             }
-            Spacer(Modifier.width(Tokens.barAndroid + Tokens.fib8))
+            Spacer(Modifier.width(Tokens.fib8))
+            Box(Modifier.size(Tokens.barAndroid)) { CreateButton(false) }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Island(content: @Composable RowScope.() -> Unit) {
-    Surface(shape = CircleShape, color = colors.surfaceControl, contentColor = colors.text, shadowElevation = 4.dp) {
-        Row(Modifier.heightIn(min = Tokens.barAndroid).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, content = content)
-    }
+    HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+        toolbarContainerColor = colors.surfaceControl, toolbarContentColor = colors.text), content = content)
 }
 
 @Composable
@@ -82,7 +94,7 @@ private fun Arrow(icon: String, label: String, entry: Entry?, pick: (Entry) -> U
 }
 
 @Composable
-fun FileTitle(entry: Entry, navigate: (Entry, Visit) -> Unit, compact: Boolean = false) {
+fun FileTitle(entry: Entry, compact: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.heightIn(min = Tokens.rowAndroid).clickable { menu = true },
@@ -92,16 +104,6 @@ fun FileTitle(entry: Entry, navigate: (Entry, Visit) -> Unit, compact: Boolean =
             Spacer(Modifier.width(Tokens.fib8))
             PixelIcon("chevron-down", "File menu", colors.textMuted, small = true)
         }
-        FileMenu(menu, { menu = false }) { navigate(entry, Visit.NewTab) }
-    }
-}
-
-@Composable
-fun FileMenu(open: Boolean, dismiss: () -> Unit, newTab: () -> Unit) {
-    DropdownMenu(expanded = open, onDismissRequest = dismiss, containerColor = colors.surfaceControl) {
-        DropdownMenuItem(
-            text = { Text("Open in a new tab") }, leadingIcon = { PixelIcon("plus") },
-            onClick = { dismiss(); newTab() },
-        )
+        FileMenu(entry, menu) { menu = false }
     }
 }

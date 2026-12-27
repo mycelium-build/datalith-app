@@ -10,6 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -37,6 +40,7 @@ fun Panels(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth - Tokens.barAndroid
         val pixels = with(LocalDensity.current) { width.toPx() }
+        val density = LocalDensity.current.density
         val gestures = Modifier.pointerInput(panel, hasOutline, pixels) {
             val speed = VelocityTracker()
             detectHorizontalDragGestures(
@@ -54,7 +58,27 @@ fun Panels(
                 drag = (position() + distance / pixels).coerceIn(min, max)
             }
         }
-        Box(Modifier.fillMaxSize().then(gestures)) {
+        val overflow = remember(panel, pixels) {
+            object : NestedScrollConnection {
+                private var handedOff = false
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (panel != Panel.Closed || source != NestedScrollSource.UserInput || available.x == 0f)
+                        return Offset.Zero
+                    if (!handedOff && (available.x < 0 || consumed.x != 0f)) return Offset.Zero
+                    handedOff = true
+                    drag = (position() + available.x / pixels).coerceIn(0f, 1f)
+                    return Offset(available.x, 0f)
+                }
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (!handedOff) return Velocity.Zero
+                    handedOff = false
+                    latest(destination(panel, position(), available.x / density, false))
+                    drag = null
+                    return Velocity(available.x, 0f)
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().nestedScroll(overflow).then(gestures)) {
             val accessibility = if (panel == Panel.Closed) Modifier.semantics {
                 customActions = buildList {
                     add(CustomAccessibilityAction("Files") { change(Panel.Files); true })

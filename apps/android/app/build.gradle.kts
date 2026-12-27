@@ -33,6 +33,9 @@ android {
         res.directories.add(layout.buildDirectory.dir("generated/brand/res").get().asFile.path)
     }
     buildFeatures { compose = true }
+    if (providers.gradleProperty("localRelease").isPresent) {
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("debug")
+    }
     // build-core.sh already stripped the library's debug info.
     packaging.jniLibs.keepDebugSymbols += "**/libdatalith_mobile.so"
     lint {

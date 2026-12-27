@@ -1,0 +1,218 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.*
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
+
+@Composable
+fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
+    val data = actions.data
+    val table = data.view.kind == BaseKind.TABLE
+    val horizontal = rememberScrollState()
+    val cols = data.names.indices.filter { it !in options.hidden && it != data.first }
+    if (table) TableLine(actions, null, cols, horizontal)
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = Tokens.barAndroid * 2)) {
+        sections.forEach { section ->
+            if (section.name.isNotEmpty()) item { GroupRow(section, options) }
+            if (section.name !in options.collapsed) items(section.rows) { row ->
+                if (table) TableLine(actions, row, cols, horizontal)
+                else NumberedRow(actions, row, cols)
+                HorizontalDivider(color = colors.hairline)
+            }
+        }
+        if (data.info.summaries.isNotEmpty() && sections.sumOf { it.rows.size } == data.rows.size)
+            item { SummaryRow(data.info.summaries) }
+    }
+}
+
+@Composable
+private fun GroupRow(section: Section, options: BaseOptions) {
+    val folded = section.name in options.collapsed
+    Column(Modifier.fillMaxWidth().background(colors.surfaceControl).clickable {
+        if (folded) options.collapsed.remove(section.name) else options.collapsed.add(section.name)
+    }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PixelIcon(if (folded) "chevron-right" else "chevron-down", small = true)
+            Text(section.name, style = Styles.uiStrong)
+            Text(section.rows.size.toString(), color = colors.textMuted, style = Styles.caption)
+        }
+        if (!folded && section.summaries.isNotEmpty()) SummaryRow(section.summaries)
+    }
+}
+
+@Composable
+private fun SummaryRow(summary: List<BaseSummary>) {
+    FlowRow(Modifier.padding(horizontal = Tokens.fib13, vertical = Tokens.fib5),
+        horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        summary.forEach { item ->
+            val symbol = when (item.title.lowercase()) {
+                "average", "mean" -> "x̄"
+                "sum" -> "Σ"
+                else -> item.title
+            }
+            Text("$symbol ${item.label}  ${item.text.ifEmpty { "–" }}", style = Styles.uiSecondary)
+        }
+    }
+}
+
+@Composable
+private fun TableLine(actions: BaseActions, row: BaseRecord?, columns: List<Int>, horizontal: ScrollState) {
+    val first = actions.data.first
+    if (actions.data.names.isEmpty()) return
+    @Composable fun field(i: Int) {
+        Box(Modifier.width(144.dp).heightIn(min = Tokens.rowAndroid), contentAlignment = Alignment.CenterStart) {
+            if (row == null) Text(actions.data.names[i], Modifier.padding(horizontal = Tokens.fib13),
+                color = colors.textMuted, style = Styles.uiSecondary)
+            else Cell(actions, row, i)
+        }
+    }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        field(first)
+        VerticalDivider(color = colors.hairline)
+        Row(Modifier.weight(1f).horizontalScroll(horizontal), verticalAlignment = Alignment.CenterVertically) {
+            columns.forEach { field(it) }
+        }
+    }
+    if (row == null) HorizontalDivider(color = colors.hairline)
+}
+
+@Composable
+private fun NumberedRow(actions: BaseActions, row: BaseRecord, columns: List<Int>) {
+    Row(Modifier.padding(Tokens.fib13)) {
+        Text("${row.index + 1u}.", color = colors.textMuted)
+        Column {
+            Cell(actions, row, actions.data.first)
+            columns.forEach { index ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(actions.data.names[index], Modifier.width(110.dp).padding(start = Tokens.fib13),
+                        style = Styles.uiSecondary, color = colors.textMuted)
+                    Cell(actions, row, index)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
+    val cell = row.cells[index]
+    val uri = LocalUriHandler.current
+    val selected = SelectedCell(row, index)
+    val border = if (actions.selected == selected) Modifier.border(Tokens.focusWidth, colors.accent) else Modifier
+    val modifier = Modifier.fillMaxWidth().then(border).combinedClickable(
+        onClick = {
+            if (cell.links.isNotEmpty()) actions.open(row.path) else actions.cell(row, index)
+        },
+        onLongClick = { if (cell.editable) actions.cell(row, index) else actions.open(row.path) },
+    ).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
+    if (cell.links.isEmpty()) Text(cell.text.ifEmpty { "–" }, modifier, style = Styles.uiSecondary)
+    else FlowRow(modifier) {
+        cell.links.forEach { link ->
+            Text(link.label, Modifier.clickable {
+                when (val target = link.destination) {
+                    is Destination.Local -> actions.open(target.path)
+                    is Destination.External -> runCatching { uri.openUri(target.url) }
+                        .onFailure { actions.commands.notifyUser("Link unavailable.") }
+                    else -> actions.commands.notifyUser("Link unavailable.")
+                }
+            }.padding(end = Tokens.fib5), style = Styles.uiSecondary, color = colors.textLink)
+        }
+    }
+}
+
+@Composable
+fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
+    LazyColumn(Modifier.fillMaxSize(), state = scroll,
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        sections.forEach { section ->
+            if (section.name.isNotEmpty()) item { GroupRow(section, options) }
+            if (section.name !in options.collapsed) items(section.rows.chunked(2)) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { row ->
+                        Box(Modifier.weight(1f)) { RecordCard(actions, row, options) }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
+    LazyRow(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Tokens.fib13),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+        items(sections) { section ->
+            val column = section.board?.toUInt()
+            val board = column?.let { actions.data.request.boardColumn(it) }
+            Column(Modifier.width(281.dp).fillMaxHeight().background(colors.surfaceSunken).padding(10.dp)) {
+                Text(section.name + "  " + section.rows.size, Modifier.padding(bottom = 10.dp), style = Styles.uiStrong)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 112.dp)) {
+                    items(section.rows) { row -> RecordCard(actions, row, options, section) }
+                    if (column != null && board != null && board.createReason == null && actions.writable) item {
+                        TextButton({ actions.commands.newCard(actions, column) }, enabled = !actions.commands.busy) {
+                            PixelIcon("plus", small = true)
+                            Text("  New")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptions, section: Section? = null) {
+    val data = actions.data
+    Card(onClick = { actions.open(row.path) }, colors = CardDefaults.cardColors(containerColor = colors.surfaceControl)) {
+        val path = (row.image as? Destination.Local)?.path
+        if (path != null) Cover(actions, path)
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(row.cells.getOrNull(data.first)?.text.orEmpty().ifEmpty { row.path.substringAfterLast('/') },
+                style = Styles.uiStrong, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            row.cells.forEachIndexed { index, cell ->
+                if (index != data.first && index !in options.hidden && cell.text.isNotBlank())
+                    Text(cell.text, Modifier.clickable { actions.cell(row, index) }.padding(vertical = Tokens.fib3),
+                        color = colors.textMuted, style = Styles.uiSecondary)
+            }
+            if (section != null && actions.writable) MoveCard(actions, row)
+        }
+    }
+}
+
+@Composable
+private fun MoveCard(actions: BaseActions, row: BaseRecord) {
+    val data = actions.data
+    val destinations = remember(data, row) {
+        data.groups.indices.filter { data.request.moveCardError(row.index, it.toUInt()) == null }
+            .associateWith { data.groups[it].label.ifBlank { "None" } }
+    }
+    if (destinations.isNotEmpty()) ChoiceMenu("Move", destinations) { index ->
+        actions.commands.applyEdit(actions, row.path) { source ->
+            data.request.moveCard(row.index, index.toUInt(), source)
+        }
+    }
+}
+
+@Composable
+private fun Cover(actions: BaseActions, path: String) {
+    val layout = actions.data.layout
+    val image by produceState<ImageBitmap?>(null, path) {
+        value = runCatching { actions.commands.folder.image(path) }.getOrNull()
+    }
+    image?.let {
+        Image(it, path, Modifier.fillMaxWidth().aspectRatio(layout?.aspectRatio?.takeIf { ratio -> ratio > 0 } ?: 1.4f),
+            contentScale = if (layout?.contain == true) ContentScale.Fit else ContentScale.Crop)
+    }
+}
