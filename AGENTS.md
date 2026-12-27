@@ -5,10 +5,10 @@ Desktop work follows [CONTRIBUTING.md](CONTRIBUTING.md).
 What the app should be, function by function: `~/DEV/datalith-mobile-handbook/duo/direction.md`.
 
 ## The cycle
-- One small function at a time: one sentence, one verb. An "and also" makes it two.
-- Look at the reference, let Luca judge it, write the direction, then build on iPhone only, normal path first.
-- Luca tries it on the iPhone Duo and says keep, change or drop. Three rounds at most.
-- A dropped try is deleted, not repaired. A kept one is cleaned up, gets one test, one commit, and is not reopened.
+- Build each of the four blocks in one pass on iPhone, starting with the normal path. No approval or trial between parts.
+- Follow the agreed direction and mockups. Reuse suitable pieces of Datalith Native from `feat/native-ios` without importing its app model.
+- Luca tries the whole block once on the Duo and gives feedback together. Include any choices left open by the references in that trial, then make one correction pass.
+- Once accepted, keep one commit per function and only a few focused tests. Delete dropped work and leave accepted functions closed.
 - Android waits. The Rust core is frozen: touch it only when a function needs it.
 
 ## Proof
