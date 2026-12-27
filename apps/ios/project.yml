@@ -33,10 +33,21 @@ targets:
       properties:
         CFBundleDisplayName: Datalith Duo
         UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.duo
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CORE_LIB_DIR)"]
         SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]

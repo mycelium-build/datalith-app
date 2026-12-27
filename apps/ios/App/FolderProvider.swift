@@ -1,42 +1,119 @@
 import Foundation
 
-/// Gives the core read access to the folder the user picked. It never writes.
+/// File coordination and security-scoped access stay on the Apple side.
 final class FolderProvider: DocumentProvider {
   private let root: URL
   let inICloud: Bool
+  private let scoped: Bool
 
   init(root: URL) throws {
-    guard root.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
+    scoped = root.startAccessingSecurityScopedResource()
+    let home = URL(filePath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"
+    guard scoped || root.resolvingSymlinksInPath().path.hasPrefix(home) else { throw VaultError.Unavailable }
     self.root = root
     inICloud = FileManager.default.isUbiquitousItem(at: root)
   }
 
-  deinit { root.stopAccessingSecurityScopedResource() }
+  deinit { if scoped { root.stopAccessingSecurityScopedResource() } }
 
   func list() throws -> [DocumentInfo] {
     try coordinatedRead(root) { try self.documents(in: $0, prefix: "") }
   }
 
   func read(path: String) throws -> Data {
-    try coordinatedRead(root.appending(path: path)) { try Data(contentsOf: $0) }
+    try coordinatedRead(location(path)) { try Data(contentsOf: $0) }
   }
 
-  func write(path: String, expected: Data, data: Data) throws { throw VaultError.ReadOnly }
-  func create(path: String, folder: Bool, data: Data) throws { throw VaultError.ReadOnly }
-  func rename(from: String, to: String) throws { throw VaultError.ReadOnly }
-  func delete(path: String, expected: Data?) throws { throw VaultError.ReadOnly }
+  func write(path: String, expected: Data, data: Data) throws {
+    try change(path, options: .forReplacing) { file in
+      guard try Data(contentsOf: file) == expected else { throw VaultError.Conflict }
+      try data.write(to: file, options: .atomic)
+    }
+  }
+
+  func create(path: String, folder: Bool, data: Data) throws {
+    try change(path, options: []) { file in
+      if folder {
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+      } else {
+        try data.write(to: file, options: .withoutOverwriting)
+      }
+    }
+  }
+
+  func rename(from: String, to: String) throws {
+    let source = try location(from)
+    let target = try location(to)
+    let coordinator = NSFileCoordinator()
+    try coordinate { error, result in
+      coordinator.coordinate(
+        writingItemAt: source, options: .forMoving, writingItemAt: target, options: [], error: &error
+      ) { old, new in
+        result = Result {
+          try FileManager.default.moveItem(at: old, to: new)
+          coordinator.item(at: old, didMoveTo: new)
+        }
+      }
+    }
+  }
+
+  func delete(path: String, expected: Data?) throws {
+    try change(path, options: .forDeleting) { file in
+      if let expected {
+        guard try Data(contentsOf: file) == expected else { throw VaultError.Conflict }
+        guard unlink(file.path) == 0 else { throw VaultError.Unavailable }
+      } else {
+        guard rmdir(file.path) == 0 else { throw VaultError.UnlistedChildren }
+      }
+    }
+  }
+
+  private func location(_ path: String) throws -> URL {
+    var url = root
+    for part in path.split(separator: "/", omittingEmptySubsequences: false) {
+      guard !part.isEmpty, !part.hasPrefix("."), !part.contains("\\") else { throw VaultError.Unavailable }
+      url.append(path: String(part))
+      if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+        throw VaultError.Unavailable
+      }
+    }
+    return url
+  }
+
+  private func change(
+    _ path: String, options: NSFileCoordinator.WritingOptions, apply: (URL) throws -> Void
+  ) throws {
+    let url = try location(path)
+    try coordinate { error, result in
+      NSFileCoordinator().coordinate(writingItemAt: url, options: options, error: &error) { file in
+        result = Result { try apply(file) }
+      }
+    }
+  }
+
+  private func coordinate(_ execute: (inout NSError?, inout Result<Void, Error>?) -> Void) throws {
+    var failure: NSError?
+    var result: Result<Void, Error>?
+    execute(&failure, &result)
+    guard failure == nil, let result else { throw VaultError.Unavailable }
+    do { try result.get() }
+    catch { throw error as? VaultError ?? VaultError.Unavailable }
+  }
 
   private func documents(in directory: URL, prefix: String) throws -> [DocumentInfo] {
     let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
     var found: [DocumentInfo] = []
     for child in try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+      at: directory, includingPropertiesForKeys: Array(keys), options: [])
     {
       // Listing a folder that is still in iCloud can take minutes.
       try Task.checkCancellation()
       let values = try child.resourceValues(forKeys: keys)
-      if values.isSymbolicLink == true { continue }
       let path = prefix + child.lastPathComponent
+      if values.isSymbolicLink == true || child.lastPathComponent.hasPrefix(".") {
+        found.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
+        continue
+      }
       let folder = values.isDirectory == true
       found.append(DocumentInfo(path: path, folder: folder))
       if folder { found += try documents(in: child, prefix: path + "/") }

@@ -2,10 +2,14 @@ import SwiftUI
 
 /// Picks a folder and lists its notes.
 struct FolderScreen: View {
+  let start: WindowNote?
+
   private struct OpenFolder {
     let provider: FolderProvider
     let vault: MobileVault
     let children: [String: [Entry]]
+    let files: [String: Entry]
+    let root: URL
   }
 
   private struct Loading {
@@ -23,6 +27,13 @@ struct FolderScreen: View {
     content
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Colors.surface)
+      .task {
+        guard let start, folder == nil else { return }
+        var stale = false
+        await open(Result {
+          try URL(resolvingBookmarkData: start.folder, bookmarkDataIsStale: &stale)
+        })
+      }
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
         Task { await open(result) }
       }
@@ -32,7 +43,7 @@ struct FolderScreen: View {
     if let loading {
       ProgressView(loading.message)
     } else if let folder {
-      FolderContents(folder: folder) { picking = true }
+      FolderContents(folder: folder, initialFile: start?.path) { picking = true }
     } else {
       ContentUnavailableView {
         Label {
@@ -76,7 +87,8 @@ struct FolderScreen: View {
       let vault = MobileVault(provider: provider, readOnly: true)
       let entries = try vault.entries().filter { $0.folder || $0.readable || $0.icon == "image" }
       let children = Dictionary(grouping: entries, by: \.parent)
-      return OpenFolder(provider: provider, vault: vault, children: children)
+      let files = Dictionary(entries.filter { !$0.folder }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+      return OpenFolder(provider: provider, vault: vault, children: children, files: files, root: url)
     }
     return Loading(
       message: inICloud ? "Loading “\(name)” from iCloud…" : "Loading “\(name)”…", task: task)
@@ -84,6 +96,9 @@ struct FolderScreen: View {
 
   private struct FolderContents: View {
     let folder: OpenFolder
+    let initialFile: String?
+    @Environment(\.openWindow) private var openWindow
+    @State private var barsHidden = false
     let openFolder: () -> Void
     @State private var requested: NoteTabs.Action?
     @State private var tabs = NoteTabs()
@@ -100,7 +115,8 @@ struct FolderScreen: View {
       let rows = FileTree.rows(in: folder.children, expanded: expanded)
       NavigationStack {
         GeometryReader { proxy in
-          let layout = PanelLayout(insets: proxy.safeAreaInsets, size: proxy.size)
+          let layout = PanelLayout(proxy: proxy)
+          let actions = tabActions(layout)
           SidePanels(layout: layout, panel: $panel, hasOutline: document?.headings != nil) {
             FileTree(
               rows: rows, expanded: $expanded, selected: document?.entry.path,
@@ -109,6 +125,14 @@ struct FolderScreen: View {
               openFolder: openFolder)
           } reader: {
             reader(layout)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .overlay(alignment: .top) {
+                if layout.stackedTabs(panel) {
+                  TabletTabs(tabs: tabs, actions: actions)
+                    .padding(.horizontal, Tokens.fib13)
+                    .padding(.top, layout.insets.top)
+                }
+              }
           } outline: {
             if let headings = document?.headings {
               NoteOutline(headings: headings, position: $position) {
@@ -118,28 +142,17 @@ struct FolderScreen: View {
           }
           .ignoresSafeArea(.container)
           .toolbar {
-            NoteToolbar(layout: layout, panel: $panel, tabs: tabs, navigate: { navigate($0, layout) }) {
-              showingTabs = true
-            }
+            NoteToolbar(layout: layout, panel: $panel, tabs: tabs, actions: actions,
+              navigate: { navigate($0, layout) }, showTabs: { showingTabs = true })
           }
+          .toolbarVisibility(layout.phone && barsHidden ? .hidden : .automatic, for: .bottomBar)
           .sheet(isPresented: $showingTabs) {
-            OpenNotes(tabs: tabs, select: { index in
-              if index != tabs.selected {
-                tabs.save(place)
-                tabs.select(index)
-                restore(layout)
-              }
-              showingTabs = false
-            }, close: { index in
-              let active = index == tabs.selected
-              tabs.close(index)
-              if active { restore(layout) }
-            }, add: {
-              tabs.save(place)
-              tabs.add()
-              restore(layout)
-              showingTabs = false
-            })
+            OpenNotes(tabs: tabs, select: actions.select, close: actions.close, add: actions.add)
+          }
+          .onAppear {
+            if let initialFile, let file = folder.files[initialFile], document == nil {
+              navigate(.open(file), layout)
+            }
           }
           .task(id: requested) {
             if let requested { await load(requested, layout) }
@@ -150,6 +163,31 @@ struct FolderScreen: View {
         .tint(Colors.text)
       }
       .alert("This File Could Not Be Opened", isPresented: $failed) {}
+    }
+
+    private func tabActions(_ layout: PanelLayout) -> TabActions {
+      TabActions(select: { index in
+        if index != tabs.selected {
+          tabs.save(place)
+          tabs.select(index)
+          restore(layout)
+        }
+        showingTabs = false
+      }, close: { index in
+        let active = index == tabs.selected
+        tabs.close(index)
+        if active { restore(layout) }
+      }, add: {
+        tabs.save(place)
+        tabs.add()
+        restore(layout)
+        showingTabs = false
+      }, newWindow: { path in
+        do {
+          let data = try folder.root.bookmarkData(options: .minimalBookmark)
+          openWindow(value: WindowNote(folder: data, path: path))
+        } catch { failed = true }
+      })
     }
 
     private func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
@@ -164,7 +202,7 @@ struct FolderScreen: View {
       }
       do {
         let next = try await Task.detached { [folder] in
-          try OpenDocument(entry: entry, vault: folder.vault, provider: folder.provider)
+          try OpenDocument(entry: entry, vault: folder.vault, provider: folder.provider, files: folder.files.keys)
         }.value
         guard !Task.isCancelled else { return }
         tabs.save(place)
@@ -179,7 +217,9 @@ struct FolderScreen: View {
 
     private func restore(_ layout: PanelLayout) {
       requested = nil
-      if !layout.split || (panel == .outline && document?.headings == nil) { panel = nil }
+      barsHidden = false
+      if !layout.split { panel = nil }
+      if document?.headings == nil { panel = panel?.removing(.outline) }
       place = tabs.current.place
       position = ScrollPosition(idType: Int.self)
     }
@@ -188,7 +228,20 @@ struct FolderScreen: View {
       if let document {
         NoteScreen(
           document: document, layout: layout, initial: tabs.current.place, position: position,
-          onScroll: { position = $0 }, onPlace: { place = $0 })
+          tabRow: layout.stackedTabs(panel), onScroll: { position = $0 },
+          onPlace: { place = $0 }, hideBars: { hidden in
+            if layout.phone && barsHidden != hidden {
+              withAnimation(.snappy) { barsHidden = hidden }
+            }
+          })
+          .environment(\.noteProvider, folder.provider)
+          .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "datalith-reader" else { return .systemAction }
+            let path = String(url.path(percentEncoded: false).dropFirst())
+            guard let target = folder.files[path] else { return .discarded }
+            navigate(.open(target), layout)
+            return .handled
+          })
           .id(document.entry.path)
           .id(tabs.current.id)
       } else if requested != nil {

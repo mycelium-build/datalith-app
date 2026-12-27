@@ -120,3 +120,95 @@ struct EmptyTab: View {
     .accessibilityLabel("Empty Tab")
   }
 }
+
+struct TabActions {
+  let select: (Int) -> Void
+  let close: (Int) -> Void
+  let add: () -> Void
+  let newWindow: (String) -> Void
+}
+
+struct TabletTabs: View {
+  let tabs: NoteTabs
+  let actions: TabActions
+  @Environment(\.supportsMultipleWindows) private var windows
+  @State private var moreLeft = false
+  @State private var moreRight = false
+
+  var body: some View {
+    HStack(spacing: Tokens.fib8) {
+      GeometryReader { proxy in
+        let width = max(120, (proxy.size.width - 4) / CGFloat(tabs.tabs.count))
+        ScrollViewReader { reader in
+          ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+              ForEach(tabs.tabs.enumerated(), id: \.element.id) { index, tab in
+                tabView(tab, index: index).frame(width: width).id(tab.id)
+              }
+            }
+            .padding(Tokens.fib2)
+          }
+          .scrollIndicators(.hidden)
+          .onScrollGeometryChange(for: [Bool].self) { geometry in
+            [geometry.contentOffset.x > 1, geometry.visibleRect.maxX + 1 < geometry.contentSize.width]
+          } action: { _, edges in
+            moreLeft = edges[0]
+            moreRight = edges[1]
+          }
+          .mask {
+            HStack(spacing: 0) {
+              if moreLeft { fade }
+              Color.black
+              if moreRight { fade.rotationEffect(.degrees(180)) }
+            }
+          }
+          .onChange(of: tabs.current.id, initial: true) { _, id in reader.scrollTo(id) }
+          .onChange(of: proxy.size.width) { reader.scrollTo(tabs.current.id) }
+        }
+        .background(Colors.surfaceControl, in: Capsule())
+      }.frame(height: Tokens.fib34)
+      Button(action: actions.add) {
+        PixelIcon(.plus, size: Tokens.iconSm)
+          .frame(width: Tokens.fib34, height: Tokens.fib34)
+          .background(Colors.surfaceControl, in: Circle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("New Tab")
+    }.frame(height: Tokens.rowIos)
+  }
+
+  private var fade: some View {
+    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+      .frame(width: Tokens.fib21)
+  }
+
+  private func tabView(_ tab: NoteTabs.Tab, index: Int) -> some View {
+    let active = index == tabs.selected
+    let title = tab.document?.entry.title ?? "Empty Tab"
+    return Button { actions.select(index) } label: {
+      Text(title).textStyle(.uiSecondary).lineLimit(1).truncationMode(.middle)
+        .padding(.horizontal, Tokens.fib34)
+        .frame(maxWidth: .infinity, minHeight: Tokens.fib34 - 4)
+        .contentShape(Capsule())
+    }
+    .buttonStyle(.plain)
+    .foregroundStyle(active ? Colors.text : Colors.textMuted)
+    .background(active ? Colors.surfaceBar : .clear, in: Capsule())
+    .accessibilityAddTraits(active ? .isSelected : [])
+    .overlay(alignment: .leading) {
+      if active {
+        Button { actions.close(index) } label: {
+          PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.fib34, height: Tokens.fib34 - 4)
+        }
+        .accessibilityLabel("Close \(title)")
+        .buttonStyle(.plain)
+      }
+    }
+    .contextMenu {
+      if windows, let path = tab.document?.entry.path {
+        Button("Open in New Window") { actions.newWindow(path) }
+      }
+      Button("Close Tab") { actions.close(index) }
+    }
+  }
+}
