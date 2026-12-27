@@ -91,6 +91,8 @@ pub struct DatalithView {
     pub(crate) purpose_edit: Option<ai::PurposeEdit>,
     pub(crate) batch_sort: Option<ai::BatchSortState>,
     pub(crate) pending_batch_confirm: Option<ai::BatchSortConfirm>,
+    pub(crate) vector_sync: Option<crate::app::vectors::VectorSyncState>,
+    pub(crate) vector_debounce_task: Task<()>,
     pub(crate) drag_drop_target: Option<sidebar::DragDropTarget>,
     pub(crate) expanded_tree_ids: Vec<SharedString>,
     pub(crate) focus_sidebar_requested: bool,
@@ -176,6 +178,8 @@ impl DatalithView {
             purpose_edit: None,
             batch_sort: None,
             pending_batch_confirm: None,
+            vector_sync: None,
+            vector_debounce_task: Task::ready(()),
             drag_drop_target: None,
             expanded_tree_ids: Vec::new(),
             focus_sidebar_requested: false,
@@ -250,9 +254,12 @@ impl DatalithView {
         self.catalog_updates = Some(catalog.events());
         self.vault_catalog = Some(catalog);
         self.start_catalog_polling(cx);
+        let catalog_ref = self.vault_catalog.clone();
+        self.palette
+            .refresh_vector_availability(catalog_ref.as_ref());
         if self.palette.open {
             self.palette
-                .refresh(self.vault_catalog.as_ref(), &self.tabs.open_paths());
+                .refresh(catalog_ref.as_ref(), &self.tabs.open_paths(), cx);
         }
         self.pending_notifications
             .push(notifications::catalog_loading());
@@ -280,8 +287,8 @@ impl DatalithView {
         self.apply_catalog_changes(changed_paths, structure_changed, cx);
         if catalog_changed && self.palette.open {
             let open_files = self.tabs.open_paths();
-            self.palette
-                .refresh(self.vault_catalog.as_ref(), &open_files);
+            let catalog_ref = self.vault_catalog.clone();
+            self.palette.refresh(catalog_ref.as_ref(), &open_files, cx);
         }
     }
 
@@ -343,6 +350,7 @@ impl DatalithView {
             self.vault_db_ready_notified = true;
             self.pending_notifications
                 .push(notifications::vault_db_ready());
+            crate::app::vectors::startup_vector_sync(self, cx);
         }
         self.refresh_tree(cx);
         *structure_changed = false;
@@ -372,11 +380,23 @@ impl DatalithView {
         if changed_paths.is_empty() {
             return;
         }
-        for removed in changed_paths
-            .iter()
-            .filter(|path| !datalith_vault::source::exists(path))
-        {
-            self.close_tabs_under(removed, cx);
+        let mut removed_paths = Vec::new();
+        let mut has_live_changes = false;
+        for path in &changed_paths {
+            if datalith_vault::source::exists(path) {
+                has_live_changes = true;
+            } else {
+                removed_paths.push(path.clone());
+                self.close_tabs_under(path, cx);
+            }
+        }
+        if let Some(catalog) = self.vault_catalog.clone() {
+            if !removed_paths.is_empty() {
+                crate::app::vectors::prune_removed_paths(&catalog, removed_paths, cx);
+            }
+            if has_live_changes {
+                crate::app::vectors::schedule_debounced_sync(self, cx);
+            }
         }
         self.pending_external_updates.extend(changed_paths);
         if structure_changed {
