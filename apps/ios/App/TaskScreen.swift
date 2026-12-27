@@ -5,6 +5,7 @@ struct TaskScreen: View {
   let source: String
   let folder: OpenFolder
   let layout: PanelLayout
+  let tabletToolbar: NoteToolbar?
   let top: CGFloat
   let hideBars: (Bool) -> Void
   let updated: (OpenDocument) -> Void
@@ -60,7 +61,10 @@ struct TaskScreen: View {
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars) { finding = true })
     .safeAreaInset(edge: .bottom) { bottom }
-    .toolbar { tools }
+    .toolbar {
+      tools
+      if let tabletToolbar { tabletToolbar }
+    }
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
         TaskEditSheet(fields: TaskFields(row: row, source: current), save: edit) {

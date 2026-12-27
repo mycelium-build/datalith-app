@@ -5,6 +5,7 @@ struct BaseScreen: View {
   let source: String
   let folder: OpenFolder
   let layout: PanelLayout
+  let tabletToolbar: NoteToolbar?
   let top: CGFloat
   let opened: Set<String>
   let hideBars: (Bool) -> Void
@@ -38,7 +39,10 @@ struct BaseScreen: View {
       }
     }
     .foregroundStyle(Colors.text)
-    .toolbar { tools }
+    .toolbar {
+      tools
+      if let tabletToolbar { tabletToolbar }
+    }
     .task(id: Request(source: source, name: viewName, revision: folder.revision)) { await load() }
     .sheet(isPresented: $filtering) {
       if let data { BaseFilterSheet(data: data, options: $options) }

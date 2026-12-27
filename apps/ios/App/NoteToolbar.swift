@@ -40,10 +40,11 @@ struct NoteToolbar: ToolbarContent {
     editTools
     if #available(iOS 27.1, *) {
       tabCount.axisBehavior(.verticalPreferred)
+      create(.bottomBar).axisBehavior(.verticalPreferred)
     } else {
       tabCount
+      create(.bottomBar)
     }
-    create(.bottomBar)
     if !column && layout.split && panel == .outline {
       panelSpace
     }

@@ -76,9 +76,7 @@ struct FolderContents: View {
     }
     .ignoresSafeArea(.container)
     .toolbar {
-      NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions,
-        navigate: { navigate($0, layout) }, showTabs: navigation.showTabs, search: { searching = true },
-        edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
+      if !layout.tablet || !hasViewTools { toolbar(layout) }
     }
     .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
@@ -98,6 +96,17 @@ struct FolderContents: View {
     .task(id: navigation.requested) {
       if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
     }
+  }
+
+  private var hasViewTools: Bool {
+    if case .text = navigation.document?.content { return true }
+    return false
+  }
+
+  private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
+    NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
+        navigate: { navigate($0, layout) }, showTabs: navigation.showTabs, search: { searching = true },
+        edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
   }
 
   private func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
@@ -201,11 +210,12 @@ struct FolderContents: View {
   @ViewBuilder private func content(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
     if case .text(let source) = document.content {
       let top = layout.insets.top + Tokens.fib13 + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
+      let trailing = layout.tablet ? toolbar(layout) : nil
       if document.entry.icon == "todo" {
-        TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout,
+        TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
           top: top, hideBars: navigation.hideBars, updated: navigation.update)
       } else {
-        BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout,
+        BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
           top: top, opened: navigation.tabs.opened, hideBars: navigation.hideBars,
           open: { path in
             if let entry = folder.files[path] { navigate(.open(entry), layout) }
