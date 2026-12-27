@@ -6,6 +6,7 @@ struct NoteEditor: View {
   @Environment(\.scenePhase) private var phase
   @State private var controls: EditorControls
   @State private var attachment: AttachmentKind?
+  @State private var conflict = false
   @State private var finding = false
   @State private var matches = TextMatches()
   let wide: Bool
@@ -29,8 +30,12 @@ struct NoteEditor: View {
         VStack(alignment: .leading, spacing: Tokens.fib8) {
           Text(error == .Conflict ? "Changed elsewhere. Your draft is still here." : "Couldn’t save. Your draft is still here.")
           HStack {
-            Button("Save a Copy") { finish(copy: true) }
-            Button("Try Again") { finish() }
+            if error == .Conflict {
+              Button("Resolve") { conflict = true }
+            } else {
+              Button("Save a Copy") { finish(copy: true) }
+              Button("Try Again") { finish() }
+            }
           }.buttonStyle(.bordered)
         }
         .textStyle(.uiSecondary)
@@ -62,6 +67,14 @@ struct NoteEditor: View {
     .modifier(AttachmentPicker(kind: $attachment, draft: draft, controls: controls))
     .onChange(of: phase) { _, value in
       if value != .active { draft.flush() }
+    }
+    .onChange(of: draft.error) { _, error in conflict = error == .Conflict }
+    .alert("“\(draft.entry.title)” changed elsewhere", isPresented: $conflict) {
+      Button("Keep Both") { finish(copy: true) }
+      Button("Use the Other Version", role: .destructive) { draft.useOtherVersion(done: finished) }
+      Button("Keep Writing", role: .cancel) {}
+    } message: {
+      Text("Another device changed this note while you were writing. Which version do you want to keep?")
     }
     .onDisappear { draft.flush() }
   }

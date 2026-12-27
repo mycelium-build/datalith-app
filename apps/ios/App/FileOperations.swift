@@ -77,8 +77,8 @@ struct FileOperations: ViewModifier {
     case .copyPath(let entry): copy(entry.path)
     case .copyLink(let entry):
       if let link = datalithLink(vault: folder.root.lastPathComponent, path: entry.path) { copy(link) }
-    default:
-      afterEditing { run(command) }
+    case .share: afterEditing { run(command) }
+    default: run(command)
     }
   }
 
@@ -101,6 +101,10 @@ struct FileOperations: ViewModifier {
   }
 
   private func execute(_ operation: FileChange) {
+    afterEditing { commit(operation) }
+  }
+
+  private func commit(_ operation: FileChange) {
     guard !busy else { return }
     busy = true
     notice = nil

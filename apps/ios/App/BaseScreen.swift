@@ -20,7 +20,6 @@ struct BaseScreen: View {
   @State private var yaml = false
   @State private var finding = false
   @State private var saving = false
-  @State private var revision = 0
   @State private var fit = 0
   @State private var findingNode = false
 
@@ -40,7 +39,7 @@ struct BaseScreen: View {
     }
     .foregroundStyle(Colors.text)
     .toolbar { tools }
-    .task(id: Request(source: source, name: viewName, revision: revision)) { await load() }
+    .task(id: Request(source: source, name: viewName, revision: folder.revision)) { await load() }
     .sheet(isPresented: $filtering) {
       if let data { BaseFilterSheet(data: data, options: $options) }
     }
@@ -128,7 +127,7 @@ struct BaseScreen: View {
   private struct Request: Equatable {
     let source: String
     let name: String?
-    let revision: Int
+    let revision: UUID
   }
 
   private func load() async {
@@ -161,7 +160,6 @@ struct BaseScreen: View {
         }.value
         if case .definition = change { viewName = nil; options = BaseOptions(); yaml = false }
         selected = nil
-        revision += 1
         changed(result)
         failure = result.warning
       } catch {
