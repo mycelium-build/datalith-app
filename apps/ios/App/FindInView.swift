@@ -9,8 +9,9 @@ struct FindInView: View {
 
   var body: some View {
     HStack(spacing: 0) {
+      PixelIcon(.search, size: Tokens.iconSm).foregroundStyle(Colors.textMuted)
+        .padding(.horizontal, Tokens.fib8)
       TextField("Find", text: $query)
-        .padding(.leading, Tokens.fib13)
         .focused($focused)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)

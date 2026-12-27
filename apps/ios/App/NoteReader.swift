@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReadingBlock: View {
+  @Environment(\.readingMarks) private var marks
   let paragraph: ReadingRow
   var edit: ((Int, Int) -> Void)?
 
@@ -44,7 +45,7 @@ struct ReadingBlock: View {
   private func codeBlock(_ source: String) -> some View {
     return HStack(alignment: .top, spacing: 0) {
       ScrollView(.horizontal) {
-        Text(source.hasSuffix("\n") ? String(source.dropLast()) : source)
+        Text(marks.text(source.hasSuffix("\n") ? String(source.dropLast()) : source))
           .textStyle(.code)
           .padding(Tokens.fib13)
           .textSelection(.enabled)
@@ -70,7 +71,10 @@ struct ReadingBlock: View {
 }
 
 struct NoteText: View {
+  @Environment(\.readingMarks) private var marks
   let runs: [NoteSpan]
+  var row = 0
+  var column = 0
   let style: TypeStyle
   var edit: ((Int, Int) -> Void)?
   @Environment(\.dynamicTypeSize) private var textSize
@@ -124,7 +128,8 @@ struct NoteText: View {
       }
       string += part
     }
-    let body = Text(content).textStyle(style)
+    let offset = runs[..<slice.startIndex].visibleText.utf16.count
+    let body = Text(marks.marked(content, row: row, column: column, offset: offset)).textStyle(style)
     if let edit {
       body.modifier(SourcePosition(runs: slice, edit: edit))
     } else {
@@ -143,7 +148,7 @@ private struct MarkdownTable: View {
         ForEach(rows.indices, id: \.self) { row in
           GridRow {
             ForEach(rows[row].indices, id: \.self) { column in
-              NoteText(runs: rows[row][column], style: .ui)
+              NoteText(runs: rows[row][column], row: row, column: column, style: .ui)
                 .foregroundStyle(row == 0 ? Colors.textMuted : Colors.text)
                 .padding(.vertical, Tokens.fib8)
                 .accessibilityAddTraits(row == 0 ? .isHeader : [])
@@ -157,6 +162,7 @@ private struct MarkdownTable: View {
 }
 
 struct PropertyCard: View {
+  @Environment(\.readingMarks) private var marks
   let properties: [NoteProperty]
 
   var body: some View {
@@ -167,9 +173,9 @@ struct PropertyCard: View {
           Colors.hairline.frame(height: Tokens.borderWidth).gridCellUnsizedAxes(.horizontal)
         }
         GridRow {
-          Text(property.name).foregroundStyle(Colors.textMuted)
+          Text(marks.text(property.name, row: index, column: -1)).foregroundStyle(Colors.textMuted)
             .frame(maxWidth: 130, alignment: .leading)
-          values(property).frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
+          values(property, row: index).frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
         }
       }
     }
@@ -179,37 +185,37 @@ struct PropertyCard: View {
     .background(Colors.surfaceSunken)
   }
 
-  @ViewBuilder private func values(_ property: NoteProperty) -> some View {
+  @ViewBuilder private func values(_ property: NoteProperty, row: Int) -> some View {
     if property.name.lowercased() == "tags" {
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: Tokens.fib5) { tags(property) }.fixedSize()
-        VStack(alignment: .leading, spacing: Tokens.fib5) { tags(property) }
+        HStack(spacing: Tokens.fib5) { tags(property, row: row) }.fixedSize()
+        VStack(alignment: .leading, spacing: Tokens.fib5) { tags(property, row: row) }
       }
     } else {
       VStack(alignment: .leading, spacing: Tokens.fib3) {
         ForEach(property.values.indices, id: \.self) { i in
-          value(property.values[i])
+          value(property.values[i], row: row, column: i)
         }
       }
     }
   }
 
-  @ViewBuilder private func value(_ item: NoteValue) -> some View {
-    switch item {
-    case .text(let value), .numeric(let value): Text(value)
-    case .flag(let value): Text(verbatim: value ? "true" : "false")
-    case .link(let label, let destination):
+  @ViewBuilder private func value(_ item: NoteValue, row: Int, column: Int) -> some View {
+    let label = Text(marks.text(item.displayText, row: row, column: column))
+    if case .link(_, let destination) = item {
       if let url = destination.url(target: nil) {
-        Link(destination: url) { Text(label).underline().foregroundStyle(Colors.textLink) }
+        Link(destination: url) { label.underline().foregroundStyle(Colors.textLink) }
       } else {
-        Text(label).underline(pattern: .dot).foregroundStyle(Colors.textMuted)
+        label.underline(pattern: .dot).foregroundStyle(Colors.textMuted)
       }
+    } else {
+      label
     }
   }
 
-  private func tags(_ property: NoteProperty) -> some View {
+  private func tags(_ property: NoteProperty, row: Int) -> some View {
     ForEach(property.values.indices, id: \.self) { i in
-      value(property.values[i])
+      value(property.values[i], row: row, column: i)
         .padding(.horizontal, Tokens.fib5).padding(.vertical, Tokens.fib2)
         .background(Colors.hairline)
     }

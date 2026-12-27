@@ -24,6 +24,8 @@ extension EnvironmentValues {
 struct FileTitle: View {
   let entry: Entry
 
+  @Environment(\.readingMarks) private var marks
+
   private var title: String {
     switch entry.icon {
     case "base", "todo": (entry.title as NSString).deletingPathExtension
@@ -36,7 +38,7 @@ struct FileTitle: View {
       FileMenu(entry: entry)
     } label: {
       HStack(spacing: Tokens.fib8) {
-        Text(title).textStyle(.noteTitle).multilineTextAlignment(.leading)
+        Text(marks.text(title)).textStyle(.noteTitle).multilineTextAlignment(.leading)
         PixelIcon(.chevronDown, size: Tokens.iconSm).foregroundStyle(Colors.textMuted)
       }
       .foregroundStyle(Colors.text)

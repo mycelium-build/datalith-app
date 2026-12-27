@@ -1,0 +1,109 @@
+import SwiftUI
+
+struct ReadingMatches {
+  static let title = -2
+  static let properties = -1
+
+  struct Match {
+    let paragraph: Int
+    let row: Int
+    let column: Int
+    let range: NSRange
+  }
+
+  private var results: [Match] = []
+  private var current = 0
+
+  init() {}
+
+  init(_ query: String, document: OpenDocument) {
+    guard !query.isEmpty, case .note(let note) = document.content else { return }
+    func collect(_ text: String, _ paragraph: Int, _ row: Int = 0, _ column: Int = 0) {
+      for range in TextMatches(query, in: text, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
+        results.append(Match(paragraph: paragraph, row: row, column: column, range: range))
+      }
+    }
+    collect(document.entry.title, Self.title)
+    for (row, property) in note.properties.enumerated() {
+      collect(property.name, Self.properties, row, -1)
+      for (column, item) in property.values.enumerated() {
+        collect(item.displayText, Self.properties, row, column)
+      }
+    }
+    for (index, paragraph) in note.paragraphs.enumerated() {
+      switch paragraph.block.content {
+      case .code(_, let value): collect(value, index)
+      case .table(let headers, let rows):
+        for (row, cells) in ([headers] + rows).enumerated() {
+          for (column, cell) in cells.enumerated() {
+            collect(cell.visibleText, index, row, column)
+          }
+        }
+      default: collect(paragraph.runs.visibleText, index)
+      }
+    }
+  }
+
+  var count: String { results.isEmpty ? "0/0" : "\(current + 1)/\(results.count)" }
+  var selected: Match? { results.indices.contains(current) ? results[current] : nil }
+
+  mutating func move(_ step: Int) {
+    guard !results.isEmpty else { return }
+    current = (current + results.count + step) % results.count
+  }
+
+  func marks(_ paragraph: Int) -> ReadingMarks {
+    ReadingMarks(matches: results.filter { $0.paragraph == paragraph },
+      selected: selected?.paragraph == paragraph ? selected : nil)
+  }
+}
+
+struct ReadingMarks {
+  var matches: [ReadingMatches.Match] = []
+  var selected: ReadingMatches.Match?
+
+  func text(_ source: String, row: Int = 0, column: Int = 0) -> AttributedString {
+    marked(AttributedString(source), row: row, column: column)
+  }
+
+  func marked(_ source: AttributedString, row: Int = 0, column: Int = 0, offset: Int = 0) -> AttributedString {
+    var result = source
+    for match in matches where match.row == row && match.column == column {
+      let range = NSRange(location: match.range.location - offset, length: match.range.length)
+      let active = selected?.row == row && selected?.column == column && selected?.range == match.range
+      result.highlight(range, active: active)
+    }
+    return result
+  }
+}
+
+extension AttributedString {
+  mutating func highlight(_ range: NSRange, active: Bool = false) {
+    guard range.location >= 0, range.length > 0, let bounds = Range(range, in: self) else { return }
+    self[bounds].backgroundColor = active ? Colors.warning : Colors.highlight
+    if active { self[bounds].foregroundColor = .black }
+  }
+}
+
+extension NoteValue {
+  var displayText: String {
+    switch self {
+    case .text(let value), .numeric(let value), .link(let value, _): value
+    case .flag(let value): value ? "true" : "false"
+    }
+  }
+}
+
+extension Collection where Element == NoteSpan {
+  var visibleText: String {
+    map { span in
+      if span.media != nil { return "\n" }
+      if case .external = span.link { return span.value + "↗" }
+      return span.value
+    }.joined()
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var readingMarks = ReadingMarks()
+}
