@@ -20,14 +20,24 @@
 )]
 
 pub mod common;
+pub mod search;
 pub mod sorting;
 
-pub use common::client::{AiClient, DECISION_TIMEOUT};
+pub use common::client::{AiClient, DECISION_TIMEOUT, EMBEDDING_TIMEOUT};
 pub use common::config::{
-    ApiKind, Capability, GlobalConfig, Model, Overrides, Provider, ResolvedModel, SortConfig,
-    SortingTable, VaultSortingConfig, keys,
+    ApiKind, AutoUpdateMode, Capability, DEFAULT_CHUNK_SIZE, DEFAULT_DEBOUNCE_SECS,
+    DEFAULT_HYBRID_WEIGHT, DEFAULT_SEARCH_LIMIT, GlobalConfig, MAX_CHUNK_SIZE, MAX_DEBOUNCE_SECS,
+    MAX_HYBRID_WEIGHT, MAX_SEARCH_LIMIT, MAX_VECTOR_DIMS, MIN_CHUNK_SIZE, MIN_DEBOUNCE_SECS,
+    MIN_HYBRID_WEIGHT, MIN_SEARCH_LIMIT, MIN_VECTOR_DIMS, Model, Overrides, Provider,
+    ResolvedModel, SearchConfig, SearchOverrides, SearchSettings, SearchTable, SortConfig,
+    SortingTable, VaultSearchConfig, VaultSortingConfig, keys,
 };
 pub use common::decision::{Choice, ChoiceOption, DecisionModel, Question};
+pub use common::embedding::EmbeddingModel;
+pub use search::{
+    active_store_id, active_store_info, default_store_config, regen_vault_vectors, search_vault,
+    search_vault_with_embedder, sync_vault_vectors,
+};
 pub use sorting::apply::apply;
 pub use sorting::purposes::{PurposeEntry, Purposes};
 pub use sorting::walk::{
