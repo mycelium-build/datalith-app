@@ -7,14 +7,7 @@ struct ReadingBlock: View {
   var body: some View {
     HStack(alignment: .top, spacing: Tokens.fib8) {
       if let checked = paragraph.checkbox?.checked {
-        Rectangle()
-          .fill(checked ? Colors.accent : .clear)
-          .frame(width: Tokens.checkbox, height: Tokens.checkbox)
-          .overlay { Rectangle().strokeBorder(Colors.textMuted, lineWidth: Tokens.checkboxBorder) }
-          .overlay {
-            if checked { PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent) }
-          }
-          .accessibilityLabel(checked ? "Checked" : "Unchecked")
+        CheckMark(checked: checked)
       } else if !paragraph.prefix.isEmpty {
         Text(paragraph.prefix.trimmingCharacters(in: .whitespaces)).textStyle(.body)
       }
@@ -220,5 +213,19 @@ struct PropertyCard: View {
         .padding(.horizontal, Tokens.fib5).padding(.vertical, Tokens.fib2)
         .background(Colors.hairline)
     }
+  }
+}
+
+struct CheckMark: View {
+  let checked: Bool
+  var body: some View {
+    Rectangle()
+      .fill(checked ? Colors.accent : .clear)
+      .frame(width: Tokens.checkbox, height: Tokens.checkbox)
+      .overlay { Rectangle().strokeBorder(Colors.textMuted, lineWidth: Tokens.checkboxBorder) }
+      .overlay {
+        if checked { PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent) }
+      }
+      .accessibilityLabel(checked ? "Checked" : "Unchecked")
   }
 }
