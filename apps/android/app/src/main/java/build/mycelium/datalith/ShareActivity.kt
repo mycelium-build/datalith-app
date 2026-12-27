@@ -106,7 +106,7 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
     }
     var saving by remember { mutableStateOf(false) }
     val dismiss = { if (!saving) close() }
-    ModalBottomSheet(dismiss, sheetState = expandedSheet(), containerColor = colors.surfaceSidebar) {
+    ModalBottomSheet(dismiss, sheetState = expandedSheet(), containerColor = colors.surface) {
         Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.marginAndroid)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(dismiss, enabled = !saving) { PixelIcon("close", "Cancel") }
@@ -152,12 +152,16 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title") })
+        Text("Title", style = styles.ui)
+        TextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true,
+            shape = MaterialTheme.shapes.medium, colors = findColors())
         SharedPreview(item)
         HorizontalDivider()
         ShareDestination(recent.all, tree, { tree = it; parent = "" }, { choose.launch(null) })
-        if (children.isNotEmpty()) ChoiceMenu("Folder · " + parent.ifEmpty { "Root" },
+        HorizontalDivider()
+        if (children.isNotEmpty()) MenuChoice("Folder", parent.ifEmpty { "Root" },
             children.associateWith { it.ifEmpty { "Root" } }) { parent = it }
+        HorizontalDivider()
         problem?.let { Text(it, color = colors.danger) }
     }
     Button({
@@ -200,15 +204,22 @@ private fun SharedPreview(item: SharedContent) {
     }
     image?.let { Image(it, item.filename, Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
     item.filename?.let { Text(it, color = colors.textMuted) }
-    if (item.body.isNotBlank()) Text(item.body, maxLines = 12, color = colors.textMuted)
+    if (item.body.isNotBlank()) Row(Modifier.padding(vertical = Tokens.fib8),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib13), verticalAlignment = Alignment.CenterVertically) {
+        if (item.body.startsWith("https://") || item.body.startsWith("http://")) PixelIcon("link", tint = colors.textMuted)
+        Text(item.body, maxLines = 12, color = colors.textMuted)
+    }
 }
 
 @Composable
 private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Unit, choose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        TextButton({ menu = true }) {
-            Text("Vault · " + (all.find { it.uri == tree }?.name ?: "Choose a vault"))
+        Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = Tokens.rowAndroid),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+            Text("Vault", Modifier.weight(1f))
+            Text(all.find { it.uri == tree }?.name ?: "Choose a vault", Modifier.widthIn(max = 190.dp),
+                color = colors.textMuted, maxLines = 1)
             PixelIcon("chevron-down", small = true)
         }
         DropdownMenu(menu, { menu = false }) {
