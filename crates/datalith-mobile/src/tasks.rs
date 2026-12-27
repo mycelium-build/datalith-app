@@ -11,6 +11,7 @@ pub struct TaskRow {
     pub done: bool,
     pub priority: String,
     pub date: String,
+    pub due: String,
     pub description: String,
     pub tags: String,
 }
@@ -77,6 +78,10 @@ pub fn tasks_collapsed(
             .description
             .split_whitespace()
             .partition(|w| w.starts_with(['+', '@']) && w.len() > 1);
+        let due = words
+            .iter()
+            .find_map(|word| due::date(word))
+            .unwrap_or_default();
         let row = TaskRow {
             line,
             depth: 0,
@@ -85,7 +90,12 @@ pub fn tasks_collapsed(
             done: task.completed,
             priority: letter,
             date: task.creation_date.map_or_default(|d| d.to_string()),
-            description: words.join(" "),
+            due: due.to_owned(),
+            description: words
+                .into_iter()
+                .filter(|word| due::date(word) != Some(due))
+                .collect::<Vec<_>>()
+                .join(" "),
             tags: tags.join(" "),
         };
         rows.push(row);
@@ -452,3 +462,6 @@ pub fn add_subtask(source: &str, line: u64, today: &str, description: &str) -> O
 
 mod deletion;
 pub use deletion::*;
+
+mod due;
+pub use due::set_task_due;

@@ -119,19 +119,14 @@ private fun DateDialog(date: String, close: () -> Unit, select: (String) -> Unit
 private fun revised(source: String, row: TaskRow, text: String, priority: String, due: String): String? {
     val changed = setTaskDescription(source, row.line, text) ?: return null
     val next = if (priority == row.priority) changed else setTaskPriority(changed, row.line, priority) ?: return null
-    if (due == row.due) return next
-    val raw = next.lines()[row.line.toInt()]
-    val token = Regex("""(?<!\S)due:\d{4}-\d{2}-\d{2}(?!\S)""")
-    val value = if (due.isEmpty()) "" else "due:$due"
-    val updated = if (token.containsMatchIn(raw)) token.replaceFirst(raw, value) else "$raw $value"
-    return editTask(next, row.line, updated)
+    return if (due == row.due) next else setTaskDue(next, row.line, due)
 }
 
 @Composable
 fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
     val commands = LocalFiles.current
     val source = remember { page.text.orEmpty() }
-    var text by remember { mutableStateOf(taskDescription(source, row.line) ?: row.titleText) }
+    var text by remember { mutableStateOf(taskDescription(source, row.line) ?: row.description) }
     var priority by remember { mutableStateOf(row.priority) }
     var due by remember { mutableStateOf(row.due) }
     var child by remember { mutableStateOf<String?>(null) }
