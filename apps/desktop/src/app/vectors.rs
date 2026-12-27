@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use gpui_kit::{App, Context, Task};
+use gpui_kit::{App, Context, Entity, Task};
 
 use datalith_ai::{
     AutoUpdateMode, Capability, GlobalConfig, ResolvedModel, SearchConfig, SearchOverrides,
@@ -31,6 +31,7 @@ pub struct VectorSyncState {
     pub total: usize,
     pub is_regen: bool,
     pub cancel: Arc<AtomicBool>,
+    toast: Option<Entity<notifications::LiveNotificationMessage>>,
 }
 
 /// Whether the active embedding model has a ready vector DB (with indexed chunks) in `vault_root`.
@@ -230,6 +231,8 @@ fn start_vector_job(
     let sync_id = rand::random::<u64>();
     let store_id = active_store_id(&model);
     let cancel = Arc::new(AtomicBool::new(false));
+    let toast = notify_when_empty
+        .then(|| show_progress_toast(sync_id, &store_id, is_regen, 0, 0, cx));
     view.vector_sync = Some(VectorSyncState {
         id: sync_id,
         store_id: store_id.clone(),
@@ -237,12 +240,9 @@ fn start_vector_job(
         total: 0,
         is_regen,
         cancel: Arc::clone(&cancel),
+        toast,
     });
     cx.notify();
-
-    if notify_when_empty {
-        push_progress_toast(sync_id, &store_id, is_regen, 0, 0, cx);
-    }
 
     let (progress_tx, progress_rx) = mpsc::channel::<SyncProgress>();
     let cancel_worker = Arc::clone(&cancel);
@@ -323,7 +323,19 @@ fn apply_progress(
     state.done = progress.done;
     state.total = progress.total;
     if progress.total > 0 {
-        push_progress_toast(sync_id, store_id, is_regen, progress.done, progress.total, cx);
+        if let Some(toast) = state.toast.as_ref() {
+            let title = progress_toast_title(store_id, is_regen, progress.done, progress.total);
+            notifications::LiveNotificationMessage::set_text(toast, title, cx);
+        } else {
+            state.toast = Some(show_progress_toast(
+                sync_id,
+                store_id,
+                is_regen,
+                progress.done,
+                progress.total,
+                cx,
+            ));
+        }
     }
     cx.notify();
 }
@@ -373,25 +385,29 @@ fn finish_vector_job(
     cx.notify();
 }
 
-fn push_progress_toast(
+fn progress_toast_title(store_id: &str, is_regen: bool, done: usize, total: usize) -> String {
+    let verb = if is_regen {
+        "Regenerating"
+    } else {
+        "Updating"
+    };
+    if total > 0 {
+        format!("{verb} vector DB \"{store_id}\" ({done}/{total})…")
+    } else {
+        format!("{verb} vector DB \"{store_id}\"…")
+    }
+}
+
+fn show_progress_toast(
     sync_id: u64,
     store_id: &str,
     is_regen: bool,
     done: usize,
     total: usize,
     cx: &mut App,
-) {
-    let verb = if is_regen {
-        "Regenerating"
-    } else {
-        "Updating"
-    };
-    let title = if total > 0 {
-        format!("{verb} vector DB \"{store_id}\" ({done}/{total})…")
-    } else {
-        format!("{verb} vector DB \"{store_id}\"…")
-    };
-    notifications::replace_vector_sync_notification(
+) -> Entity<notifications::LiveNotificationMessage> {
+    let title = progress_toast_title(store_id, is_regen, done, total);
+    notifications::push_vector_sync_notification(
         sync_id,
         title,
         move |_, cx| {
@@ -408,5 +424,5 @@ fn push_progress_toast(
             }
         },
         cx,
-    );
+    )
 }

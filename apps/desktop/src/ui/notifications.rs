@@ -1,11 +1,49 @@
 use std::{path::Path, rc::Rc};
 
 use gpui_kit::component::{
-    Sizable as _, WindowExt as _, button::Button, notification::Notification,
+    Sizable as _, WindowExt as _,
+    button::Button,
+    notification::{Notification, NotificationType},
 };
-use gpui_kit::{App, SharedString, Window};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Window, div, rems,
+};
 
 use datalith_ai::UndecidedReason;
+
+/// Reactive text body mounted inside a persistent progress notification so counter
+/// ticks update in place instead of removing and re-pushing the toast 
+/// (which replays its slide-in animation on every tick).
+pub struct LiveNotificationMessage {
+    text: SharedString,
+}
+
+impl LiveNotificationMessage {
+    #[must_use]
+    pub fn new(text: impl Into<SharedString>, cx: &mut App) -> Entity<Self> {
+        cx.new(|_| Self { text: text.into() })
+    }
+
+    pub fn set_text(entity: &Entity<Self>, text: impl Into<SharedString>, cx: &mut App) {
+        let text = text.into();
+        entity.update(cx, |state, cx| {
+            if state.text != text {
+                state.text = text;
+                cx.notify();
+            }
+        });
+    }
+}
+
+impl Render for LiveNotificationMessage {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .text_sm()
+            .line_height(rems(1.25))
+            .child(self.text.clone())
+    }
+}
 
 struct FileDeletion;
 struct ThemeDeletion;
@@ -196,6 +234,34 @@ pub fn batch_sort_notification(
                 })
         })
         .autohide(false)
+}
+
+pub fn push_batch_sort_notification(
+    batch_id: u64,
+    title: impl Into<SharedString>,
+    button_label: &'static str,
+    on_open: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &mut App,
+) -> Entity<LiveNotificationMessage> {
+    let message = LiveNotificationMessage::new(title, cx);
+    let body = message.clone();
+    let on_open = Rc::new(on_open);
+    let notification = Notification::new()
+        .with_type(NotificationType::Info)
+        .id1::<BatchSortStatus>(("batch-sort", batch_id))
+        .content(move |_, _, _| body.clone().into_any_element())
+        .action(move |_, _, _| {
+            let on_open = Rc::clone(&on_open);
+            Button::new(("batch-sort-open", batch_id))
+                .small()
+                .label(button_label)
+                .on_click(move |_, window, cx| {
+                    on_open(window, cx);
+                })
+        })
+        .autohide(false);
+    push_window_notification(cx, notification);
+    message
 }
 
 pub fn replace_batch_sort_notification(
@@ -507,15 +573,19 @@ pub fn update_download_failed() -> Notification {
     Notification::error("Couldn't download the update")
 }
 
-pub fn replace_vector_sync_notification(
+pub fn push_vector_sync_notification(
     sync_id: u64,
     title: impl Into<SharedString>,
     on_cancel: impl Fn(&mut Window, &mut App) + 'static,
     cx: &mut App,
-) {
+) -> Entity<LiveNotificationMessage> {
+    let message = LiveNotificationMessage::new(title, cx);
+    let body = message.clone();
     let on_cancel = Rc::new(on_cancel);
-    let notification = Notification::info(title)
+    let notification = Notification::new()
+        .with_type(NotificationType::Info)
         .id1::<VectorSyncStatus>(("vector-sync", sync_id))
+        .content(move |_, _, _| body.clone().into_any_element())
         .action(move |_, _, _| {
             let on_cancel = Rc::clone(&on_cancel);
             Button::new(("vector-sync-cancel", sync_id))
@@ -526,16 +596,8 @@ pub fn replace_vector_sync_notification(
                 })
         })
         .autohide(false);
-    cx.defer(move |cx| {
-        if let Some(window) = cx.windows().first().copied()
-            && let Err(error) = window.update(cx, |_, window, cx| {
-                window.remove_notification1::<VectorSyncStatus>(("vector-sync", sync_id), cx);
-                window.push_notification(notification, cx);
-            })
-        {
-            eprintln!("Failed to update vector sync notification: {error}");
-        }
-    });
+    push_window_notification(cx, notification);
+    message
 }
 
 pub fn remove_vector_sync_notification(sync_id: u64, cx: &mut App) {
