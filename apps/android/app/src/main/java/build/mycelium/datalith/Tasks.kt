@@ -68,7 +68,13 @@ fun TaskPage(page: Page, scroll: LazyListState) {
     val options = remember { TaskOptions() }
     val commands = LocalFiles.current
     val writable = commands.folder.writable && !commands.busy
-    val parsed by remember(source) { derivedStateOf { options.rows(source, "", false) } }
+    val find = LocalFind.current
+    val parsed by remember(source) { derivedStateOf { options.rows(source, find.query, false) } }
+    LaunchedEffect(find.flash) {
+        val term = find.flash?.query ?: return@LaunchedEffect
+        val index = parsed.rows.indexOfFirst { it.description.contains(term, true) || it.tags.contains(term, true) }
+        scroll.scrollToItem(index + 1)
+    }
     var selected by remember { mutableStateOf<TaskRow?>(null) }
     var adding by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(false) }
@@ -76,6 +82,7 @@ fun TaskPage(page: Page, scroll: LazyListState) {
         contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib8)
     ) {
         item {
+            FindField(find)
             ViewTitle(page) {
                 FilterButton(options.filters.isNotEmpty()) { filter = true }
                 if (commands.folder.writable) IconButton({ adding = true }, enabled = writable) {
@@ -147,7 +154,7 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
         if (row.priority.isNotEmpty()) Text(row.priority, Modifier.padding(top = 12.dp, end = 7.dp),
             color = priorityColor(row.priority), style = Styles.uiStrong)
         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            Text(row.titleText, color = if (row.done) colors.textMuted else colors.text,
+            Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.titleText)), color = if (row.done) colors.textMuted else colors.text,
                 textDecoration = if (row.done) TextDecoration.LineThrough else null)
             if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = Styles.uiSecondary)
         }

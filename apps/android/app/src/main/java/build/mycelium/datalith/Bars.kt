@@ -24,7 +24,7 @@ class Bars : NestedScrollConnection {
 
 @Composable
 fun BoxScope.NavigationBars(
-    folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, openTabs: () -> Unit,
+    folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, search: () -> Unit, openTabs: () -> Unit,
 ) {
     val tabs = folder.ui.tabs
     val tab = tabs.current
@@ -66,6 +66,7 @@ fun BoxScope.NavigationBars(
             }
             Spacer(Modifier.weight(1f))
             Island {
+                IconButton(search) { PixelIcon("search", "Search vault") }
                 IconButton(onClick = openTabs, Modifier.semantics { contentDescription = "Open notes" }) {
                     Box(Modifier.size(Tokens.iconMd).border(Tokens.focusWidth, colors.text), Alignment.Center) {
                         Text(tabs.all.size.toString(), style = Styles.caption)

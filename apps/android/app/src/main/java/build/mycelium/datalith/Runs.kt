@@ -68,7 +68,7 @@ fun RichText(reader: Reader, runs: List<Run>, style: TextStyle, ink: Color, modi
             }
         }
     }
-    Text(text, modifier.then(tap).drawBehind {
+    Text(highlighted(text), modifier.then(tap).drawBehind {
         layout?.let { result ->
             text.getStringAnnotations("missing", 0, text.length).forEach { range ->
                 val first = result.getLineForOffset(range.start)

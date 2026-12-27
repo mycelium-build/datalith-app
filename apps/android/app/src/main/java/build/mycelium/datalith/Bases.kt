@@ -120,8 +120,10 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
     var menu by remember { mutableStateOf(false) }
     val options = remember(data.view.name) { BaseOptions() }
     val graph = remember(data) { GraphControls() }
-    val sections by remember(data, options) { derivedStateOf { data.sections(options, "") } }
+    val find = LocalFind.current
+    val sections by remember(data, options) { derivedStateOf { data.sections(options, find.query) } }
     Column(Modifier.padding(horizontal = Tokens.fib13)) {
+        if (data.view.kind != BaseKind.GRAPH) FindField(find)
         ViewTitle(page) {
             if (data.view.kind == BaseKind.GRAPH) IconButton({ graph.fitting++ }) { PixelIcon("fit", "Fit") }
             FilterButton(options.active) { menu = true }

@@ -34,6 +34,7 @@ fun Library(folder: Folder, choose: () -> Unit) {
 
 @Composable
 private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
+    var searching by rememberSaveable { mutableStateOf(false) }
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
     val commands = LocalFiles.current
@@ -62,7 +63,11 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         },
     ) {
         val bars = remember(tab, page) { Bars() }
-        Box(Modifier.fillMaxSize().nestedScroll(bars)) {
+        val find = remember(tab, page) { ViewFind(page) }
+        LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
+        HighlightPassage(tab, find)
+        CompositionLocalProvider(LocalFind provides find) {
+        Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
             if (page != null) key(page) {
                 when (page.entry.icon) {
                     "base" -> BasePage(page, tab.scroll) { path ->
@@ -74,9 +79,15 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
                 }
             }
             else EmptyTab()
-            NavigationBars(folder, bars, navigate) { cards = true }
+            if (!find.visible) NavigationBars(folder, bars, navigate, { searching = true }) { cards = true }
             if (requested != null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
+        }
+    }
+    if (searching) Search(folder, { searching = false }) { entry, passage ->
+        searching = false
+        tab.passage = passage
+        navigate(entry, Visit.Open)
     }
     if (cards) OpenNotes(tabs) { cards = false }
 }

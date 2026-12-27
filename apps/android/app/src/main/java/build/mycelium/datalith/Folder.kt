@@ -13,6 +13,12 @@ class LibraryState(folder: Folder) {
     val expanded = mutableStateSetOf<String>()
     val treeScroll = androidx.compose.foundation.lazy.LazyListState()
     val tabs = NoteTabs()
+    val recent = mutableStateListOf<String>()
+    fun record(entry: Entry) {
+        recent.remove(entry.path)
+        recent.add(0, entry.path)
+        if (recent.size > 30) recent.removeAt(recent.lastIndex)
+    }
     val editing = Editing(folder)
     val aspectRatios = mutableMapOf<String, Float>()
 }

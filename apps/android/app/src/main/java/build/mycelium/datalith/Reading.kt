@@ -77,7 +77,9 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             tab.anchor = null
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        FindField(LocalFind.current)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
         val hasHeadings = note?.paragraphs?.any { it.heading > 0u } == true
         val bottom = if (hasHeadings) maxHeight - Tokens.barAndroid else Tokens.barAndroid + Tokens.fib34
         LazyColumn(Modifier.fillMaxSize(), state = scroll,
@@ -95,7 +97,10 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             page.text?.let { source ->
                 item { Text(source, Modifier.padding(horizontal = Tokens.marginAndroid), style = Styles.body) }
             }
-            items(note?.paragraphs.orEmpty()) { paragraph -> ParagraphView(reader, paragraph) }
+            itemsIndexed(note?.paragraphs.orEmpty()) { index, paragraph ->
+                CompositionLocalProvider(LocalItem provides index + 1) { ParagraphView(reader, paragraph) }
+            }
+        }
         }
     }
 }
@@ -147,7 +152,7 @@ private fun ParagraphView(reader: Reader, p: Paragraph) {
         when {
             p.rule -> HorizontalDivider()
             p.table.isNotEmpty() -> ReadingTable(reader, p.table)
-            p.code -> Text(p.runs.joinToString("") { it.value }.trimEnd('\n'),
+            p.code -> Text(highlighted(androidx.compose.ui.text.AnnotatedString(p.runs.joinToString("") { it.value }.trimEnd('\n'))),
                 Modifier.fillMaxWidth().background(colors.codeSurface).horizontalScroll(rememberScrollState())
                     .padding(Tokens.fib13), style = Styles.code.copy(fontFeatureSettings = "liga off"))
             else -> FormattedParagraph(reader, p, ink)
