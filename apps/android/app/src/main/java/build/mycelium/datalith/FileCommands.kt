@@ -23,6 +23,7 @@ class FileCommands(
     private val closePanel: () -> Unit,
 ) {
     var dialog by mutableStateOf<FileCommand?>(null)
+    val bases = BaseWriter(folder, scope)
     val messages = folder.ui.notices
     var busy by mutableStateOf(false)
         private set
@@ -70,39 +71,6 @@ class FileCommands(
         folder.ui.tabs.show(page, Visit.Open)
         closePanel()
         if (page.note != null) folder.ui.editing.begin(page, 0)
-    }
-
-    fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit) = perform {
-        withContext(Dispatchers.IO) {
-            folder.vault.editBase(page.entry.path, expected, next).use { it.save() }
-        }
-        folder.ui.tabs.all.mapNotNull { it.page }.filter { it.entry == page.entry }.forEach { it.text = next }
-        done()
-    }
-
-    fun applyEdit(actions: BaseActions, path: String, prepare: (String) -> BaseEdit) = perform {
-        val edit = withContext(Dispatchers.IO) {
-            prepare(folder.vault.readText(path)).also { it.save() }
-        }
-        actions.selected = null
-        val destination = edit.path()
-        if (destination != path) folder.reconcile(path, destination)
-        else {
-            val tabs = folder.ui.tabs.all.filter { it.page?.entry?.path == path }
-            if (tabs.isNotEmpty()) {
-                val next = folder.read(folder.files.getValue(path))
-                tabs.forEach { it.reload(next) }
-            }
-        }
-        actions.generation++
-        edit.close()
-    }
-
-    fun newCard(actions: BaseActions, column: UInt) = perform {
-        val path = withContext(Dispatchers.IO) { actions.data.request.createCard(column) }
-        folder.refresh()
-        actions.generation++
-        actions.open(path)
     }
 
     fun duplicate(entry: Entry) = perform {
@@ -153,7 +121,7 @@ class FileCommands(
     }
 }
 
-private suspend fun Folder.reconcile(old: String, next: String?) {
+suspend fun Folder.reconcile(old: String, next: String?) {
     refresh()
     fun moved(path: String): String? {
         if (path != old && !path.startsWith("$old/")) return path

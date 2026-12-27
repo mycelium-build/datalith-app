@@ -43,12 +43,12 @@ fun CellEditor(actions: BaseActions, input: SelectedCell) {
             actions.selected = null
         }
     }
-    val ready = expected != null && issue == null && !actions.commands.busy
+    val ready = expected != null && issue == null && !actions.commands.bases.busy
     fun finish() {
         if (!ready) return
         val before = expected ?: return
         val replacement = value.text
-        actions.commands.applyEdit(actions, input.row.path) {
+        actions.commands.bases.applyEdit(actions, input.row.path) {
             data.request.editCell(input.row.index, input.column.toUInt(), before, replacement)
         }
     }
@@ -88,8 +88,8 @@ fun YamlEditor(page: Page, close: () -> Unit) {
                     Text(page.entry.title, Modifier.weight(1f), style = styles.uiStrong)
                     FilledIconButton({
                         if (validateBase(draft.source) == null)
-                            commands.saveYaml(page, original, draft.source, close)
-                    }, enabled = issue == null && !commands.busy) { PixelIcon("check", "Save YAML") }
+                            commands.bases.saveYaml(page, original, draft.source, close)
+                    }, enabled = issue == null && !commands.bases.busy) { PixelIcon("check", "Save YAML") }
                 }
                 AndroidView({ field.apply { post { keyboard(true) } } },
                     Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = { it.style(palette) })
