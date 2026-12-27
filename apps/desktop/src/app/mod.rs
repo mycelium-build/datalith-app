@@ -16,6 +16,7 @@ mod state;
 pub mod system;
 pub mod themes;
 pub mod update;
+pub mod vectors;
 pub mod version;
 pub mod workspace;
 
