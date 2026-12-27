@@ -5,9 +5,13 @@
 pub mod model;
 pub mod provider;
 pub mod purpose;
+pub mod search;
 pub mod sort;
+pub mod vectors;
 
 pub use model::ModelArgs;
 pub use provider::ProviderArgs;
 pub use purpose::PurposeArgs;
+pub use search::SearchArgs;
 pub use sort::SortArgs;
+pub use vectors::VectorsArgs;
