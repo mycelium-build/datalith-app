@@ -40,7 +40,7 @@ pub enum VectorsAction {
     Regen {
         /// Vector DB id to regenerate (defaults to the currently configured embedding model).
         id: Option<String>,
-        /// Vector dimensions (`auto` or positive integer, e.g. `512`).
+        /// Vector dimensions when creating a new DB (`auto` or positive integer, e.g. `512`).
         #[arg(long)]
         dims: Option<String>,
         /// Chunk size in characters (`200..=32000`).
@@ -178,6 +178,16 @@ fn run_regen(
     let catalog = vault::open_catalog(&vault_root)?;
     let search_config = SearchConfig::load(Some(&vault_root), &SearchOverrides::default())?;
     let (model, existing_info) = resolve_target_model(&vault_root, id, &search_config)?;
+
+    if let Some(info) = &existing_info
+        && dims.is_some()
+    {
+        bail!(
+            "vector dimensions are fixed after creation ({}); delete the database first with `datalith vectors delete {}` and rebuild",
+            info.store_id,
+            info.store_id
+        );
+    }
 
     let mut store_config = existing_info.map_or_else(
         || default_store_config(&search_config.settings),
