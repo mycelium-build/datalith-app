@@ -205,7 +205,7 @@ private struct TaskLine: View {
         HStack(alignment: .top, spacing: Tokens.fib8) {
           if !row.priority.isEmpty { Text(row.priority).textStyle(.uiStrong).foregroundStyle(ink) }
           VStack(alignment: .leading, spacing: Tokens.fib3) {
-            Text(row.title).textStyle(.body).strikethrough(row.done)
+            Text(row.description).textStyle(.body).strikethrough(row.done)
               .foregroundStyle(row.done ? Colors.textMuted : Colors.text)
             if !row.tags.isEmpty { Text(row.tags).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted) }
           }

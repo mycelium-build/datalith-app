@@ -471,3 +471,17 @@ fn undo_keeps_new_checks_and_restores_the_right_occurrence() {
         "First\r\nRepeat\r\n Child\r\nx 2026-03-08 Repeat\r\n"
     );
 }
+
+#[test]
+fn task_due_preserves_the_surrounding_source() {
+    use datalith_mobile::set_task_due;
+    let original = "\t(A) Water  +home id:17  \r\nNext";
+    let dated = set_task_due(original, 0, "2024-02-29").unwrap();
+    let list = tasks(&dated, TextKey::All, "", TextKey::FileOrder, false, "");
+    assert_eq!(list.rows.first().unwrap().due, "2024-02-29");
+    assert_eq!(list.rows.first().unwrap().description, "Water id:17");
+    let changed = set_task_due(&dated, 0, "2026-03-08").unwrap();
+    assert_eq!(changed, "\t(A) Water  +home id:17 due:2026-03-08  \r\nNext");
+    assert_eq!(set_task_due(&changed, 0, "").unwrap(), original);
+    assert!(set_task_due(original, 0, "2026-02-29").is_none());
+}

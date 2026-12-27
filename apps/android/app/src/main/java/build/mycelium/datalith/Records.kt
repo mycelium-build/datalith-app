@@ -152,7 +152,7 @@ fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions
 
 @Composable
 fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
-    LazyRow(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Tokens.fib13),
+    LazyRow(Modifier.fillMaxSize(), state = options.boardScroll, contentPadding = PaddingValues(horizontal = Tokens.fib13),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
         items(sections) { section ->
             val column = section.board?.toUInt()
@@ -162,7 +162,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 112.dp)) {
                     items(section.rows) { row -> RecordCard(actions, row, options, section) }
                     if (column != null && board != null && board.createReason == null && actions.writable) item {
-                        TextButton({ actions.commands.newCard(actions, column) }, enabled = !actions.commands.busy) {
+                        TextButton({ actions.commands.bases.newCard(actions, column) }, enabled = !actions.commands.bases.busy) {
                             PixelIcon("plus", small = true)
                             Text("  New")
                         }
@@ -202,7 +202,7 @@ private fun MoveCard(actions: BaseActions, row: BaseRecord) {
             .associateWith { data.groups[it].label.ifBlank { "None" } }
     }
     if (destinations.isNotEmpty()) ChoiceMenu("Move", destinations) { index ->
-        actions.commands.applyEdit(actions, row.path) { source ->
+        actions.commands.bases.applyEdit(actions, row.path) { source ->
             data.request.moveCard(row.index, index.toUInt(), source)
         }
     }

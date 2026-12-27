@@ -14,20 +14,6 @@ enum TaskDate {
   }
 }
 
-extension TaskRow {
-  var due: String {
-    description.split(separator: " ").first { token in
-      token.hasPrefix("due:") && TaskDate.parse(String(token.dropFirst(4))) != nil
-    }.map { String($0.dropFirst(4)) } ?? ""
-  }
-
-  var title: String {
-    let date = due
-    guard !date.isEmpty else { return description }
-    return description.split(separator: " ").filter { $0 != "due:" + date }.joined(separator: " ")
-  }
-}
-
 struct TaskFields {
   let row: TaskRow
   var text: String
@@ -36,7 +22,7 @@ struct TaskFields {
 
   init(row: TaskRow, source: String) {
     self.row = row
-    text = taskDescription(source: source, line: row.line) ?? row.title
+    text = taskDescription(source: source, line: row.line) ?? row.description
     priority = row.priority
     due = row.due
   }
@@ -48,22 +34,7 @@ struct TaskFields {
       result = changed
     }
     guard due != row.due else { return result }
-    let raw = result as NSString
-    var range = NSRange(location: 0, length: 0)
-    for _ in 0...row.line {
-      guard NSMaxRange(range) < raw.length else { return nil }
-      range = raw.lineRange(for: NSRange(location: NSMaxRange(range), length: 0))
-    }
-    var line = raw.substring(with: range).trimmingCharacters(in: .newlines)
-    let token = due.isEmpty ? "" : "due:" + due
-    if row.due.isEmpty {
-      line += " " + token
-    } else {
-      guard let match = line.range(of: #"(?<!\S)due:"# + row.due + #"(?!\S)"#, options: .regularExpression)
-      else { return nil }
-      line.replaceSubrange(match, with: token)
-    }
-    return editTask(source: result, line: row.line, input: line)
+    return setTaskDue(source: result, line: row.line, due: due)
   }
 }
 

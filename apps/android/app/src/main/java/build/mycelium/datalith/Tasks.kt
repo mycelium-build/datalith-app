@@ -13,9 +13,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-private val deadline = Regex("""(?<!\S)due:(\d{4}-\d{2}-\d{2})(?!\S)""")
-val TaskRow.due get() = deadline.find(description)?.groupValues?.get(1).orEmpty()
-val TaskRow.titleText get() = description.replace(deadline, "").trim()
 fun shortDate(value: String): String = runCatching {
     val date = LocalDate.parse(value)
     when (date) {
@@ -155,7 +152,7 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
         if (row.priority.isNotEmpty()) Text(row.priority, Modifier.padding(top = 12.dp, end = 7.dp),
             color = priorityColor(row.priority), style = styles.uiStrong)
         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.titleText)), color = if (row.done) colors.textMuted else colors.text,
+            Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.description)), color = if (row.done) colors.textMuted else colors.text,
                 textDecoration = if (row.done) TextDecoration.LineThrough else null)
             if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = styles.uiSecondary)
         }

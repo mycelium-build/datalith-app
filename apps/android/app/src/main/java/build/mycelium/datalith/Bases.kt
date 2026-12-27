@@ -50,6 +50,7 @@ class BaseOptions {
     var descending by mutableStateOf(false)
     val hidden = mutableStateSetOf<Int>()
     val collapsed = mutableStateSetOf<String>()
+    val boardScroll = LazyListState()
     val active get() = filter >= 0 || sort >= 0 || group != -1 || hidden.isNotEmpty()
 
     fun apply(rows: List<BaseRecord>, query: String): List<BaseRecord> {
@@ -87,14 +88,20 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
     var yaml by remember { mutableStateOf(false) }
     val source = page.text.orEmpty()
     val request = remember(name, source, revision) { commands.folder.catalog.graphView(source, name) }
-    DisposableEffect(request) { onDispose { request.cancel() } }
-    var data by remember(request) { mutableStateOf<BaseData?>(null) }
+    var data by remember(name, source) { mutableStateOf<BaseData?>(null) }
+    val options = remember(source) { mutableMapOf<String, BaseOptions>() }
     var issue by remember(request) { mutableStateOf<String?>(null) }
     LaunchedEffect(request) {
-        while (request.state() == BaseState.LOADING) delay(40)
-        data = withContext(Dispatchers.Default) { request.info()?.let { BaseData(request, it) } }
-        if (data == null) issue = request.issue()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
+        try {
+            while (request.state() == BaseState.LOADING) delay(40)
+            data = withContext(Dispatchers.Default) { request.info()?.let { BaseData(request, it) } }
+            if (data == null) issue = request.issue()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
+        } finally {
+            if (data?.request !== request) request.cancel()
+        }
     }
+    val visible = data?.request
+    DisposableEffect(visible) { onDispose { visible?.cancel() } }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top = Tokens.fib8)) {
         val loaded = data
         if (loaded == null) {
@@ -108,17 +115,17 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
         } else {
             val actions = remember(loaded) { BaseActions(loaded, commands, open) }
             LaunchedEffect(actions.generation) { if (actions.generation > 0) revision++ }
-            BaseContent(page, scroll, actions, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
+            val settings = options.getOrPut(loaded.view.name) { BaseOptions() }
+            BaseContent(page, scroll, actions, settings, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
         }
     }
     if (yaml) YamlEditor(page) { yaml = false; name = null }
 }
 
 @Composable
-private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions, choose: (String) -> Unit, yaml: () -> Unit) {
+private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions, options: BaseOptions, choose: (String) -> Unit, yaml: () -> Unit) {
     val data = actions.data
     var menu by remember { mutableStateOf(false) }
-    val options = remember(data.view.name) { BaseOptions() }
     val graph = remember(data) { GraphControls() }
     val find = LocalFind.current
     val sections by remember(data, options) { derivedStateOf { data.sections(options, find.query) } }
