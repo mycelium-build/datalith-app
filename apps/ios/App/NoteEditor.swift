@@ -4,12 +4,22 @@ struct NoteEditor: View {
   let draft: NoteDraft
   let finished: (String) -> Void
   @Environment(\.scenePhase) private var phase
-  @State private var controls = EditorControls()
+  @State private var controls: EditorControls
+  @State private var finding = false
+  @State private var matches = TextMatches()
+  let wide: Bool
+
+  init(draft: NoteDraft, catalog: MobileCatalog, wide: Bool, finished: @escaping (String) -> Void) {
+    self.draft = draft
+    self.finished = finished
+    self.wide = wide
+    _controls = State(initialValue: EditorControls(path: draft.entry.path, catalog: catalog))
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Tokens.fib8) {
       Text(draft.entry.title).textStyle(.noteTitle).padding(.horizontal, Tokens.marginIos)
-      SourceEditor(draft: draft, controls: controls)
+      SourceEditor(draft: draft, controls: controls, matches: matches)
         .task {
           await Task.yield()
           if !Task.isCancelled { controls.focus() }
@@ -25,21 +35,26 @@ struct NoteEditor: View {
         .textStyle(.uiSecondary)
         .padding(.horizontal, Tokens.marginIos)
       }
-      HStack {
-        Spacer()
-        Button { finish() } label: {
-          PixelIcon(.check).frame(width: Tokens.iconMd, height: Tokens.iconMd)
+      Group {
+        if finding {
+          EditorFind(draft: draft, controls: controls, matches: $matches) {
+            matches = TextMatches()
+            finding = false
+            controls.focus()
+          }
+        } else {
+          EditorBar(controls: controls, find: {
+            if controls.pad { controls.togglePad() }
+            finding = true
+          }, done: { finish() })
         }
-        .buttonStyle(.glassProminent)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .tint(Colors.accent)
-        .accessibilityLabel("Done")
       }
       .padding(.horizontal, Tokens.fib13)
       .padding(.bottom, Tokens.fib5)
+      if controls.pad {
+        FormattingPad(controls: controls, wide: wide)
+      }
     }
-    .frame(maxWidth: Tokens.measure)
     .padding(.top, Tokens.fib13)
     .background(Colors.surface.ignoresSafeArea())
     .disabled(draft.finishing)
@@ -55,27 +70,14 @@ struct NoteEditor: View {
   }
 }
 
-@MainActor
-final class EditorControls {
-  private weak var editor: UITextView?
-
-  func connect(_ editor: UITextView) { self.editor = editor }
-  func focus() {
-    guard let editor else { return }
-    editor.becomeFirstResponder()
-    editor.scrollRangeToVisible(editor.selectedRange)
-  }
-
-  func resign() { editor?.resignFirstResponder() }
-}
-
 struct SourceEditor: UIViewRepresentable {
   let draft: NoteDraft
   let controls: EditorControls
+  let matches: TextMatches
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.colorScheme) private var scheme
 
-  func makeCoordinator() -> Coordinator { Coordinator(draft: draft) }
+  func makeCoordinator() -> Coordinator { Coordinator(draft: draft, controls: controls) }
 
   func makeUIView(context: Context) -> CaretTextView {
     let view = CaretTextView(usingTextLayoutManager: true)
@@ -97,9 +99,10 @@ struct SourceEditor: UIViewRepresentable {
 
   func updateUIView(_ view: CaretTextView, context: Context) {
     let coordinator = context.coordinator
-    guard coordinator.size != size || coordinator.scheme != scheme else { return }
+    guard coordinator.size != size || coordinator.scheme != scheme || coordinator.matches != matches else { return }
     coordinator.size = size
     coordinator.scheme = scheme
+    coordinator.matches = matches
     coordinator.style(view)
   }
 
@@ -108,10 +111,25 @@ struct SourceEditor: UIViewRepresentable {
     var size: DynamicTypeSize?
     var scheme: ColorScheme?
 
-    init(draft: NoteDraft) { self.draft = draft }
+    var matches = TextMatches()
+    let controls: EditorControls
+
+    init(draft: NoteDraft, controls: EditorControls) {
+      self.draft = draft
+      self.controls = controls
+    }
+
+    func textViewDidChangeSelection(_ textView: UITextView) {
+      DispatchQueue.main.async { [weak self] in self?.controls.refresh() }
+    }
+
+    func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+      text != "\n" || !controls.continueItem(range)
+    }
 
     func textViewDidChange(_ view: UITextView) {
       draft.edited(view.text)
+      controls.refresh()
       if view.markedTextRange == nil { style(view) }
     }
 
@@ -139,6 +157,11 @@ struct SourceEditor: UIViewRepresentable {
           let range = NSRange(match.1.startIndex..<match.1.endIndex, in: text)
           storage.addAttribute(.foregroundColor, value: UIColor(Colors.success), range: range)
         }
+      }
+      for range in matches.ranges where NSMaxRange(range) <= storage.length {
+        let color = range == matches.selected ? UIColor.systemYellow : UIColor(Colors.highlight)
+        storage.addAttribute(.backgroundColor, value: color, range: range)
+        if range == matches.selected { storage.addAttribute(.foregroundColor, value: UIColor.black, range: range) }
       }
       storage.endEditing()
       view.typingAttributes = ink

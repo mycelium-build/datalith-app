@@ -20,7 +20,7 @@ struct FolderContents: View {
       GeometryReader { proxy in
         let layout = PanelLayout(proxy: proxy)
         if let draft {
-          NoteEditor(draft: draft) { path in
+          NoteEditor(draft: draft, catalog: folder.catalog, wide: layout.size.width >= 500) { path in
             Task { await finishEditing(draft, path: path, layout: layout) }
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
