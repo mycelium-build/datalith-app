@@ -70,6 +70,27 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
         }
     }
 
+    suspend fun reloadNotes() {
+        if (ui.editing.draft != null) return
+        val opened = ui.tabs.all.mapNotNull { it.page }.filter { it.note != null }.groupBy { it.entry }
+        for ((entry, pages) in opened) {
+            if (entry.path !in files) continue
+            val updated = try {
+                read(entry)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ui.notices.add(Notice("Could not reload " + entry.title, true))
+                continue
+            }
+            if (ui.editing.draft != null) return
+            ui.tabs.all.forEach { tab ->
+                val page = tab.page
+                if (page in pages && page?.source != updated.source) tab.reload(updated)
+            }
+        }
+    }
+
     suspend fun prepareAnchor(page: Page, index: Int) {
         val lines = page.note?.paragraphs ?: return
         val paths = lines.take(index - 1).takeLast(2).flatMap { it.runs }
