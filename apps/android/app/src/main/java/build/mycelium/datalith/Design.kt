@@ -55,6 +55,7 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         primaryContainer = c.tintSoft.compositeOver(c.surface), onPrimaryContainer = c.textLink,
         background = c.surface, onBackground = c.text, surface = c.surface, onSurface = c.text,
         surfaceContainer = c.surfaceControl, surfaceContainerHigh = c.surfaceControl,
+        surfaceContainerHighest = c.surfaceControl, surfaceContainerLowest = c.surface,
         surfaceContainerLow = c.surfaceSidebar, surfaceVariant = c.surfaceSunken,
         onSurfaceVariant = c.textMuted, outline = c.border, outlineVariant = c.hairline,
         secondaryContainer = c.selection, onSecondaryContainer = c.textSelected,

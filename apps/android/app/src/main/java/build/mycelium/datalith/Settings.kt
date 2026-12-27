@@ -30,7 +30,7 @@ fun Settings(close: () -> Unit) {
             else -> close()
         }
     }
-    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceSidebar) {
+    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surface) {
         BackHandler { back() }
         Column(Modifier.fillMaxSize().padding(horizontal = Tokens.marginAndroid)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -64,7 +64,9 @@ private fun MainSettings(prefs: Preferences, go: (SettingsPage) -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PixelIcon("todo")
             Text("  Done tasks at the bottom", Modifier.weight(1f))
-            Switch(prefs.doneLast, { prefs.set("doneLast", it.toString()) })
+            Switch(prefs.doneLast, { prefs.set("doneLast", it.toString()) },
+                colors = SwitchDefaults.colors(uncheckedTrackColor = colors.textFaint, uncheckedThumbColor = colors.surface,
+                    uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent))
         }
         SectionTitle("Appearance")
         Segments(listOf("System", "Light", "Dark"), prefs.appearance.mode.ordinal) {

@@ -119,7 +119,7 @@ private fun OpenFolderButton(choose: () -> Unit) {
 @Composable
 fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
     val close = { picker.switcher = false }
-    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceSidebar) {
+    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surface) {
         Column(Modifier.fillMaxSize().padding(horizontal = Tokens.marginAndroid)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { PixelIcon("close", "Close") }
