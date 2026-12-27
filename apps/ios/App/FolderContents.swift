@@ -155,7 +155,7 @@ struct FolderContents: View {
     do {
       let (updated, documents) = try await Task.detached { [folder, original = draft.entry.path] in
         var updated = folder
-        if original != path { try updated.refresh() }
+        try updated.refresh()
         let documents = try Set([original, path]).compactMap { key in
           try updated.files[key].map { try OpenDocument(entry: $0, folder: updated) }
         }
