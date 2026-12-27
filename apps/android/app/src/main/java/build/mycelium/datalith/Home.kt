@@ -124,11 +124,11 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { PixelIcon("close", "Close") }
                 Text("Vaults", Modifier.weight(1f), style = styles.uiSection)
-                TextButton(picker::home) { Text("Home") }
+                TextButton(picker::home) { Text("Home", color = colors.text) }
             }
             Row(Modifier.fillMaxWidth().clickable { picker.open(null) }.heightIn(min = Tokens.rowRecent),
                 verticalAlignment = Alignment.CenterVertically) {
-                PixelIcon("book")
+                PixelIcon("book", large = true)
                 Text("  Documentation", Modifier.weight(1f), style = styles.uiStrong)
                 if (picker.folder?.documentation == true) PixelIcon("check", "Current", colors.accent)
             }
@@ -147,7 +147,7 @@ private fun RecentList(picker: FolderPicker, modifier: Modifier) {
         items(all, key = { it.uri.toString() }) { item ->
             Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowRecent).clickable { picker.open(item.uri) },
                 verticalAlignment = Alignment.CenterVertically) {
-                PixelIcon("folder")
+                PixelIcon("folder", large = true)
                 Column(Modifier.weight(1f).padding(horizontal = Tokens.fib13)) {
                     Text(item.name, style = styles.uiStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(item.location, color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
@@ -177,7 +177,7 @@ fun OpeningFolder(picker: FolderPicker, choose: () -> Unit) {
                 Button(choose) { Text("Find the folder") }
                 TextButton({ picker.remove(uri) }) { Text("Remove from the list") }
             }
-            TextButton(picker::home) { Text("Home") }
+            TextButton(picker::home) { Text("Home", color = colors.text) }
         }
     }
 }

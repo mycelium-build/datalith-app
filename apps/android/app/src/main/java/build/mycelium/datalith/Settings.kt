@@ -10,7 +10,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 
@@ -77,7 +76,7 @@ private fun MainSettings(prefs: Preferences, go: (SettingsPage) -> Unit) {
         }
         SettingsRow("Fonts", "type") { go(SettingsPage.Fonts) }
         SectionTitle("App")
-        SettingsRow("About", "book") { go(SettingsPage.About) }
+        SettingsRow("About", "note") { go(SettingsPage.About) }
     }
 }
 
@@ -88,17 +87,16 @@ fun SectionTitle(title: String) {
 
 @Composable
 fun Segments(labels: List<String>, index: Int, select: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8).background(colors.surfaceSunken, CircleShape)
-        .padding(3.dp)) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8)) {
         labels.forEachIndexed { i, label ->
-            val selected = i == index
-            Surface(onClick = { select(i) }, modifier = Modifier.weight(1f), shape = CircleShape,
-                color = if (selected) colors.surface else androidx.compose.ui.graphics.Color.Transparent,
-                contentColor = colors.text) {
-                Box(Modifier.heightIn(min = Tokens.rowAndroid), contentAlignment = Alignment.Center) {
-                    Text(label, style = if (selected) styles.uiStrong else styles.ui)
-                }
-            }
+            SegmentedButton(selected = i == index, onClick = { select(i) },
+                shape = SegmentedButtonDefaults.itemShape(i, labels.size),
+                modifier = Modifier.heightIn(min = Tokens.rowAndroid),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = colors.surface, activeContentColor = colors.text, activeBorderColor = colors.border,
+                    inactiveContainerColor = colors.surfaceSunken, inactiveContentColor = colors.text,
+                    inactiveBorderColor = colors.surfaceSunken),
+                icon = {}, label = { Text(label, style = if (i == index) styles.uiStrong else styles.ui) })
         }
     }
 }
