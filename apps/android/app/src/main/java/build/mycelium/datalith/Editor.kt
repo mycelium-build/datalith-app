@@ -23,7 +23,10 @@ fun Editor(folder: Folder, draft: Draft) {
         field.keyboard(false)
         scope.launch { folder.editing.finish() }
     }
-    BackHandler { done() }
+    var pad by remember { mutableStateOf(false) }
+    var find by remember { mutableStateOf(false) }
+    val keyboard = { pad = false; find = false; field.keyboard(true) }
+    BackHandler { if (pad || find) keyboard() else done() }
     LaunchedEffect(draft) {
         snapshotFlow { draft.source }.collect {
             delay(300)
@@ -39,8 +42,16 @@ fun Editor(folder: Folder, draft: Draft) {
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.marginAndroid),
             update = { it.style(ink); it.isEnabled = !draft.finishing },
         )
-        Suggestions(folder, draft, field)
-        EditorBar(field, done)
+        if (find) {
+            FindReplace(field, draft.source, keyboard)
+        } else {
+            Suggestions(folder, draft, field)
+            EditorBar(field, pad, {
+                pad = !pad
+                field.keyboard(!pad)
+            }, { pad = false; find = true }, done)
+            if (pad) Gamepad(field, draft)
+        }
     }
     draft.error?.let { message ->
         AlertDialog(onDismissRequest = { draft.error = null }, text = { Text(message) },
@@ -75,7 +86,7 @@ private fun Suggestions(folder: Folder, draft: Draft, field: SourceField) {
 }
 
 @Composable
-private fun EditorBar(field: SourceField, done: () -> Unit) {
+private fun EditorBar(field: SourceField, pad: Boolean, toggle: () -> Unit, find: () -> Unit, done: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
         Surface(Modifier.weight(1f), shape = CircleShape, color = colors.surfaceControl) {
@@ -85,6 +96,8 @@ private fun EditorBar(field: SourceField, done: () -> Unit) {
                 Key("link", "Link") { field.action(NoteAction.WIKI_LINK) }
                 Key("undo", "Undo") { field.onTextContextMenuItem(android.R.id.undo) }
                 Key("redo", "Redo") { field.onTextContextMenuItem(android.R.id.redo) }
+                Key("search", "Find and replace", find)
+                Key(if (pad) "keyboard" else "gamepad", if (pad) "Keyboard" else "Formatting", toggle)
             }
         }
         FilledIconButton(onClick = done, modifier = Modifier.size(Tokens.barAndroid)) { PixelIcon("check", "Done") }
