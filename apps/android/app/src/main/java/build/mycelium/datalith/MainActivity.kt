@@ -45,48 +45,77 @@ class MainActivity : ComponentActivity() {
 }
 
 class FolderPicker(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("folder", 0)
-    private val resolver = app.contentResolver
+    val recents = RecentFolders(app)
     var folder by mutableStateOf<Folder?>(null)
         private set
     var loading by mutableStateOf(false)
         private set
     var failure by mutableStateOf<String?>(null)
         private set
+    var selected by mutableStateOf<Uri?>(null)
+        private set
+    var switcher by mutableStateOf(false)
+    private var opening: Job? = null
 
     init {
-        prefs.getString("tree", null)?.let { open(Uri.parse(it)) }
+        recents.last?.let { open(it) }
     }
 
-    fun open(uri: Uri) {
+    fun home() {
+        opening?.cancel()
+        loading = false
+        failure = null
+        switcher = false
+        folder?.close()
+        folder = null
+        selected = null
+        recents.last = null
+    }
+
+    fun remove(uri: Uri) {
+        if (selected == uri) home()
+        recents.forget(uri)
+    }
+
+    fun open(uri: Uri?, grant: Boolean = false) {
+        switcher = false
+        if (folder != null && selected == uri && failure == null) return
+        selected = uri
         loading = true
         failure = null
-        viewModelScope.launch {
+        opening?.cancel()
+        opening = viewModelScope.launch {
+            var pending: Folder? = null
             try {
-                val next = withContext(Dispatchers.IO) {
-                    val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    try {
-                        resolver.takePersistableUriPermission(uri, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    } catch (_: SecurityException) {
-                        resolver.takePersistableUriPermission(uri, read)
+                withContext(Dispatchers.IO) {
+                    if (grant && uri != null) recents.grant(uri)
+                    val next = Folder(uri?.let { SafProvider(getApplication(), it) })
+                    pending = next
+                    if (next.documentation) {
+                        val page = next.read(next.files.getValue("Welcome.md"))
+                        next.ui.tabs.show(page, Visit.Open)
                     }
-                    Folder(SafProvider(getApplication(), uri))
                 }
+                val next = checkNotNull(pending)
+                if (uri != null) recents.remember(uri, next.name)
                 folder?.close()
                 folder = next
-                prefs.edit().putString("tree", uri.toString()).apply()
+                pending = null
+                recents.last = uri
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                failure = "This folder could not be opened."
+                failure = if (uri == null) "Documentation could not be opened." else "This folder could not be found."
             } finally {
-                loading = false
+                pending?.close()
+                if (isActive) loading = false
             }
         }
     }
 
     fun refresh() {
         val current = folder ?: return
+        if (current.documentation || loading) return
         viewModelScope.launch {
             try {
                 current.refresh()
@@ -110,25 +139,19 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
 
 @Composable
 private fun FolderScreen(picker: FolderPicker) {
-    val launcher = rememberLauncherForActivityResult(OpenDocumentTree()) { it?.let(picker::open) }
-    val choose = { launcher.launch(null) }
-    val folder = picker.folder
-    if (folder != null && !picker.loading && picker.failure == null) {
-        key(folder) { Library(folder, choose) }
-    }
-    if (picker.loading || folder == null || picker.failure != null) {
-        Column(
-            Modifier.fillMaxSize().safeDrawingPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Tokens.fib13, Alignment.CenterVertically),
-        ) {
-            if (picker.loading) {
-                CircularProgressIndicator()
-            } else {
-                PixelIcon("folder", tint = colors.textMuted)
-                Text(picker.failure ?: "No Folder Open", style = Styles.uiSection)
-                Button(onClick = choose) { Text("Open Folder") }
-            }
+    val launcher = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val replaced = if (picker.failure != null) picker.selected else null
+            picker.open(uri, true)
+            if (replaced != null && replaced != uri) picker.recents.forget(replaced)
         }
     }
+    val choose = { picker.switcher = false; launcher.launch(null) }
+    val folder = picker.folder
+    when {
+        picker.loading || picker.failure != null -> OpeningFolder(picker, choose)
+        folder == null -> Home(picker, choose)
+        else -> key(folder) { Library(folder) { picker.switcher = true } }
+    }
+    if (picker.switcher) VaultSwitcher(picker, choose)
 }

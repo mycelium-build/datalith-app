@@ -137,11 +137,6 @@ private class Scene(val graph: MobileGraph, val model: GraphModel, path: String?
     }
 }
 
-private fun rgba(value: UInt): Color {
-    fun channel(shift: Int) = (value shr shift and 0xFFu).toInt()
-    return Color(channel(24), channel(16), channel(8), channel(0))
-}
-
 class GraphControls {
     var fitting by mutableIntStateOf(0)
     var finding by mutableStateOf(false)
@@ -232,10 +227,10 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
             model.legend.forEach { item ->
                 Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(10.dp)) { drawCircle(item.color?.let(::rgba) ?: palette.accent) }
-                    Text(item.name, Modifier.padding(start = 8.dp), style = Styles.uiSecondary)
+                    Text(item.name, Modifier.padding(start = 8.dp), style = styles.uiSecondary)
                 }
             }
-            model.summaries.forEach { Text(it, color = colors.textMuted, style = Styles.caption) }
+            model.summaries.forEach { Text(it, color = colors.textMuted, style = styles.caption) }
         }
     }
 }

@@ -67,7 +67,7 @@ val bundleBrand by tasks.registering(Sync::class) {
         into("assets")
     }
     from(workspace.resolve("assets/fonts")) {
-        include("Pixeloid/*.ttf", "IBMPlexSans/*.ttf", "JetBrainsMono/*.ttf")
+        include("*/*.ttf")
         eachFile { path = "res/font/" + name.lowercase().replace('-', '_') }
         includeEmptyDirs = false
     }

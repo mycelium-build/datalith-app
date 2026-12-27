@@ -36,7 +36,7 @@ fun EmbeddedImage(reader: Reader, run: Inline) {
     val bitmap = image
     when {
         failed || path == null -> Text("Image unavailable · " + run.value.ifEmpty { run.image.orEmpty() },
-            color = colors.textMuted, style = Styles.uiSecondary)
+            color = colors.textMuted, style = styles.uiSecondary)
         bitmap == null -> {
             val ratio = ratios[path]
             if (ratio == null) LinearProgressIndicator()
@@ -47,9 +47,9 @@ fun EmbeddedImage(reader: Reader, run: Inline) {
                 Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height)
                     .clickable(onClickLabel = "Open image") { reader.follow(path) },
                 contentScale = ContentScale.Fit)
-            if (run.value.isNotBlank()) Text(run.value, color = colors.textMuted, style = Styles.uiSecondary)
         }
     }
+    if (!failed && path != null && run.value.isNotBlank()) Text(run.value, color = colors.textMuted, style = styles.uiSecondary)
 }
 
 @Composable

@@ -56,7 +56,7 @@ fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
         if (!entry.folder) {
             MenuRow("Open in a new tab", "plus") { dismiss(); files.openNew(entry) }
         } else if (writable) {
-            Text("Create here", Modifier.padding(Tokens.fib13), style = Styles.caption, color = colors.textMuted)
+            Text("Create here", Modifier.padding(Tokens.fib13), style = styles.caption, color = colors.textMuted)
             CreateOptions(entry.path, true, dismiss)
             HorizontalDivider()
         }
@@ -64,7 +64,7 @@ fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
         datalithLink(files.folder.name, entry.path)?.let { link ->
             MenuRow("Copy Datalith link", "link") { dismiss(); files.copy(context, link) }
         }
-        if (!entry.folder) MenuRow("Share", "share") { dismiss(); files.share(context, entry) }
+        if (!entry.folder && !files.folder.documentation) MenuRow("Share", "share") { dismiss(); files.share(context, entry) }
         if (writable) {
             HorizontalDivider()
             MenuRow("Delete", "trash") { dismiss(); files.dialog = FileCommand.Delete(entry) }
@@ -77,14 +77,14 @@ private fun MenuAction(label: String, icon: String, click: () -> Unit) {
     TextButton(onClick = click) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             PixelIcon(icon, tint = colors.text)
-            Text(label, style = Styles.uiSecondary, color = colors.text)
+            Text(label, style = styles.uiSecondary, color = colors.text)
         }
     }
 }
 
 @Composable
 fun MenuRow(label: String, icon: String, click: () -> Unit) {
-    DropdownMenuItem(text = { Text(label, style = Styles.ui) }, onClick = click,
+    DropdownMenuItem(text = { Text(label, style = styles.ui) }, onClick = click,
         leadingIcon = { PixelIcon(icon, tint = if (icon == "trash") colors.danger else colors.text) })
 }
 
@@ -107,15 +107,17 @@ fun FileDialog(files: FileCommands) {
 
 @Composable
 private fun NameDialog(title: String, before: String, close: () -> Unit, submit: (String) -> Unit) {
-    var name by remember { mutableStateOf(before) }
+    var input by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(before,
+        selection = androidx.compose.ui.text.TextRange(0, before.length))) }
+    val name = input.text
     val focus = remember { FocusRequester() }
     val error = invalidNameText(name)
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         LaunchedEffect(Unit) { focus.requestFocus() }
         Column {
-            OutlinedTextField(name, { name = it }, Modifier.focusRequester(focus), singleLine = true,
+            OutlinedTextField(input, { input = it }, Modifier.focusRequester(focus), singleLine = true,
                 label = { Text("Name") })
-            if (name.isNotEmpty() && error != null) Text(error, style = Styles.caption, color = colors.danger)
+            if (name.isNotEmpty() && error != null) Text(error, style = styles.caption, color = colors.danger)
         }
     }, confirmButton = {
         IconButton(onClick = { submit(name) }, enabled = error == null && name != before) {

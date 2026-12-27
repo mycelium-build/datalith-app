@@ -46,7 +46,7 @@ fun BoxScope.NavigationBars(
             visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
             enter = slideInVertically(), exit = slideOutVertically(),
         ) {
-            IconButton(onClick = { folder.ui.editing.begin(page, 0) },
+            IconButton(onClick = { folder.ui.editing.begin(page, bodyStart(page.source)) },
                 Modifier.statusBarsPadding().padding(top = Tokens.fib5, end = Tokens.fib8)) {
                 PixelIcon("pen", "Edit note")
             }
@@ -69,7 +69,7 @@ fun BoxScope.NavigationBars(
                 IconButton(search) { PixelIcon("search", "Search vault") }
                 IconButton(onClick = openTabs, Modifier.semantics { contentDescription = "Open notes" }) {
                     Box(Modifier.size(Tokens.iconMd).border(Tokens.focusWidth, colors.text), Alignment.Center) {
-                        Text(tabs.all.size.toString(), style = Styles.caption)
+                        Text(tabs.all.size.toString(), style = styles.caption)
                     }
                 }
             }
@@ -100,7 +100,7 @@ fun FileTitle(entry: Entry, compact: Boolean = false) {
         Row(Modifier.heightIn(min = Tokens.rowAndroid).clickable { menu = true },
             verticalAlignment = Alignment.CenterVertically) {
             Text(entry.title, Modifier.weight(1f, fill = false).semantics { heading() },
-                style = if (compact) Styles.h1 else Styles.noteTitle)
+                style = if (compact) styles.h1 else styles.noteTitle)
             Spacer(Modifier.width(Tokens.fib8))
             PixelIcon("chevron-down", "File menu", colors.textMuted, small = true)
         }

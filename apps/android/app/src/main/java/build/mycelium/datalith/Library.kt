@@ -19,15 +19,14 @@ import kotlinx.coroutines.*
 
 @Composable
 fun Library(folder: Folder, choose: () -> Unit) {
-    var panel by rememberSaveable { mutableStateOf(Panel.Files) }
+    var panel by rememberSaveable { mutableStateOf(if (folder.documentation) Panel.Closed else Panel.Files) }
     val scope = rememberCoroutineScope()
     val files = remember { FileCommands(folder, scope) { panel = Panel.Closed } }
     CompositionLocalProvider(LocalFiles provides files) {
         Box(Modifier.fillMaxSize()) {
             LibraryBody(folder, choose, panel) { panel = it }
             FileDialog(files)
-            SnackbarHost(files.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
-                .padding(bottom = Tokens.barAndroid + Tokens.fib34))
+            Messages(files)
         }
     }
 }
@@ -37,7 +36,6 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
     var searching by rememberSaveable { mutableStateOf(false) }
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
-    val commands = LocalFiles.current
     val tabs = folder.ui.tabs
     val draft = folder.ui.editing.draft
     if (draft != null) {
@@ -52,37 +50,22 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
     LibraryBack(panel, tabs.current, navigate, { setPanel(Panel.Closed) })
     val tab = tabs.current
     val page = tab.page
+    val scope = rememberCoroutineScope()
     val toolbar = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
     Panels(panel, page?.note != null, setPanel,
         files = { FileTree(folder, page?.entry?.path, choose, navigate) },
         outline = {
             if (page?.note != null) Outline(page, tab.scroll, toolbar) {
-                tab.scroll.requestScrollToItem(it, if (it == 0) 0 else -toolbar)
+                scope.launch {
+                    if (it > 0) folder.prepareAnchor(page, it)
+                    tab.scroll.scrollToItem(it, if (it == 0) 0 else -toolbar)
+                }
                 setPanel(Panel.Closed)
             }
         },
     ) {
-        val bars = remember(tab, page) { Bars() }
-        val find = remember(tab, page) { ViewFind(page) }
-        LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
-        HighlightPassage(tab, find)
-        CompositionLocalProvider(LocalFind provides find) {
-        Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
-            if (page != null) key(page) {
-                when (page.entry.icon) {
-                    "base" -> BasePage(page, tab.scroll) { path ->
-                        folder.files[path]?.let { navigate(it, Visit.Open) }
-                            ?: commands.notifyUser("The linked file is unavailable.")
-                    }
-                    "todo" -> TaskPage(page, tab.scroll)
-                    else -> NoteScreen(folder, page, tab.scroll, navigate)
-                }
-            }
-            else EmptyTab()
-            if (!find.visible) NavigationBars(folder, bars, navigate, { searching = true }) { cards = true }
-            if (requested != null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-        }
-        }
+        PageContent(folder, tab, requested != null, navigate, { searching = true }, { cards = true })
+
     }
     if (searching) Search(folder, { searching = false }) { entry, passage ->
         searching = false
@@ -94,23 +77,27 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
 
 @Composable
 private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> Unit) {
-    var failed by remember { mutableStateOf(false) }
+    val preference = LocalPreferences.current.opening.mode
+    val commands = LocalFiles.current
     LaunchedEffect(request) {
         val (entry, visit) = request ?: return@LaunchedEffect
         try {
-            folder.ui.tabs.show(folder.read(entry), visit)
+            val next = folder.read(entry)
+            val anchor = folder.ui.tabs.current.anchor
+            if (anchor?.first == entry.path) {
+                next.anchorIndex(anchor.second)?.let { folder.prepareAnchor(next, it) }
+            }
+            folder.ui.tabs.show(next, visit)
+            if (visit == Visit.Open && anchor == null && folder.ui.tabs.current.passage == null) {
+                folder.openPreferred(next, preference)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            failed = true
+            commands.notifyUser("This file could not be opened.")
         }
         clear()
     }
-    if (failed) AlertDialog(
-        onDismissRequest = { failed = false },
-        text = { Text("This file could not be opened.") },
-        confirmButton = { TextButton({ failed = false }) { Text("Close") } },
-    )
 }
 
 @Composable
@@ -127,6 +114,35 @@ private fun LibraryBack(panel: Panel, tab: Tab, navigate: (Entry, Visit) -> Unit
                 last = SystemClock.elapsedRealtime()
                 Toast.makeText(activity, "Press Back again to exit.", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+}
+
+
+@Composable
+private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (Entry, Visit) -> Unit,
+    search: () -> Unit, openTabs: () -> Unit) {
+    val page = tab.page
+    val commands = LocalFiles.current
+    val bars = remember(tab, page) { Bars() }
+    val find = remember(tab, page) { ViewFind(page) }
+    LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
+    HighlightPassage(tab, find)
+    CompositionLocalProvider(LocalFind provides find) {
+        Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
+            if (page != null) key(page) {
+                when (page.entry.icon) {
+                    "base" -> BasePage(page, tab.scroll) { path ->
+                        folder.files[path]?.let { navigate(it, Visit.Open) }
+                            ?: commands.notifyUser("The linked file is unavailable.")
+                    }
+                    "todo" -> TaskPage(page, tab.scroll)
+                    else -> NoteScreen(folder, page, tab.scroll, navigate)
+                }
+            }
+            else EmptyTab()
+            if (!find.visible) NavigationBars(folder, bars, navigate, search) { openTabs() }
+            if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
 }

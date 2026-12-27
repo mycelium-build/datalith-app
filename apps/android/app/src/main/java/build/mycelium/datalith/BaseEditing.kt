@@ -56,7 +56,8 @@ fun YamlEditor(page: Page, close: () -> Unit) {
     val original = remember { page.text.orEmpty() }
     val draft = remember { Draft(Page(page.entry, source = original), 0) }
     val context = LocalContext.current
-    val field = remember { SourceField(context, draft, yaml = true) }
+    val mono = styles.codeResource
+    val field = remember { SourceField(context, draft, yaml = true).apply { typeface = resources.getFont(mono) } }
     var discard by remember { mutableStateOf(false) }
     val cancel: () -> Unit = { if (draft.source == original) close() else discard = true }
     val issue by produceState<BaseIssue?>(null, draft.source) {
@@ -69,7 +70,7 @@ fun YamlEditor(page: Page, close: () -> Unit) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(cancel) { PixelIcon("close", "Cancel") }
-                    Text(page.entry.title, Modifier.weight(1f), style = Styles.uiStrong)
+                    Text(page.entry.title, Modifier.weight(1f), style = styles.uiStrong)
                     FilledIconButton({
                         if (validateBase(draft.source) == null)
                             commands.saveYaml(page, original, draft.source, close)
@@ -98,10 +99,10 @@ private fun YamlBar(field: SourceField) {
         Key("indent", "Indent") { field.indentYaml(true) }
         Key("outdent", "Outdent") { field.indentYaml(false) }
         listOf(":", "-").forEach { symbol ->
-            TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = Styles.code) }
+            TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = styles.code) }
         }
         Key("undo", "Undo") { field.onTextContextMenuItem(android.R.id.undo) }
-        Key("redo", "Redo") { field.onTextContextMenuItem(android.R.id.redo) }
+        Key("redo", "Redo", enabled = field.canRedo) { field.onTextContextMenuItem(android.R.id.redo) }
     }
 }
 

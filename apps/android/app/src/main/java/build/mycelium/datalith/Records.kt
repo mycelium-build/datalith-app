@@ -43,8 +43,8 @@ private fun GroupRow(section: Section, options: BaseOptions) {
     }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(if (folded) "chevron-right" else "chevron-down", small = true)
-            Text(section.name, style = Styles.uiStrong)
-            Text(section.rows.size.toString(), color = colors.textMuted, style = Styles.caption)
+            Text(section.name, style = styles.uiStrong)
+            Text(section.rows.size.toString(), color = colors.textMuted, style = styles.caption)
         }
         if (!folded && section.summaries.isNotEmpty()) SummaryRow(section.summaries)
     }
@@ -60,7 +60,7 @@ private fun SummaryRow(summary: List<BaseSummary>) {
                 "sum" -> "Σ"
                 else -> item.title
             }
-            Text("$symbol ${item.label}  ${item.text.ifEmpty { "–" }}", style = Styles.uiSecondary)
+            Text("$symbol ${item.label}  ${item.text.ifEmpty { "–" }}", style = styles.uiSecondary)
         }
     }
 }
@@ -72,7 +72,7 @@ private fun TableLine(actions: BaseActions, row: BaseRecord?, columns: List<Int>
     @Composable fun field(i: Int) {
         Box(Modifier.width(144.dp).heightIn(min = Tokens.rowAndroid), contentAlignment = Alignment.CenterStart) {
             if (row == null) Text(actions.data.names[i], Modifier.padding(horizontal = Tokens.fib13),
-                color = colors.textMuted, style = Styles.uiSecondary)
+                color = colors.textMuted, style = styles.uiSecondary)
             else Cell(actions, row, i)
         }
     }
@@ -95,7 +95,7 @@ private fun NumberedRow(actions: BaseActions, row: BaseRecord, columns: List<Int
             columns.forEach { index ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(actions.data.names[index], Modifier.width(110.dp).padding(start = Tokens.fib13),
-                        style = Styles.uiSecondary, color = colors.textMuted)
+                        style = styles.uiSecondary, color = colors.textMuted)
                     Cell(actions, row, index)
                 }
             }
@@ -115,7 +115,7 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
         },
         onLongClick = { if (cell.editable) actions.cell(row, index) else actions.open(row.path) },
     ).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
-    if (cell.links.isEmpty()) Text(cell.text.ifEmpty { "–" }, modifier, style = Styles.uiSecondary)
+    if (cell.links.isEmpty()) Text(cell.text.ifEmpty { "–" }, modifier, style = styles.uiSecondary)
     else FlowRow(modifier) {
         cell.links.forEach { link ->
             Text(link.label, Modifier.clickable {
@@ -125,7 +125,7 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
                         .onFailure { actions.commands.notifyUser("Link unavailable.") }
                     else -> actions.commands.notifyUser("Link unavailable.")
                 }
-            }.padding(end = Tokens.fib5), style = Styles.uiSecondary, color = colors.textLink)
+            }.padding(end = Tokens.fib5), style = styles.uiSecondary, color = colors.textLink)
         }
     }
 }
@@ -157,7 +157,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
             val column = section.board?.toUInt()
             val board = column?.let { actions.data.request.boardColumn(it) }
             Column(Modifier.width(281.dp).fillMaxHeight().background(colors.surfaceSunken).padding(10.dp)) {
-                Text(section.name + "  " + section.rows.size, Modifier.padding(bottom = 10.dp), style = Styles.uiStrong)
+                Text(section.name + "  " + section.rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 112.dp)) {
                     items(section.rows) { row -> RecordCard(actions, row, options, section) }
                     if (column != null && board != null && board.createReason == null && actions.writable) item {
@@ -180,11 +180,11 @@ private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptio
         if (path != null) Cover(actions, path)
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text(row.cells.getOrNull(data.first)?.text.orEmpty().ifEmpty { row.path.substringAfterLast('/') },
-                style = Styles.uiStrong, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                style = styles.uiStrong, maxLines = 3, overflow = TextOverflow.Ellipsis)
             row.cells.forEachIndexed { index, cell ->
                 if (index != data.first && index !in options.hidden && cell.text.isNotBlank())
                     Text(cell.text, Modifier.clickable { actions.cell(row, index) }.padding(vertical = Tokens.fib3),
-                        color = colors.textMuted, style = Styles.uiSecondary)
+                        color = colors.textMuted, style = styles.uiSecondary)
             }
             if (section != null && actions.writable) MoveCard(actions, row)
         }

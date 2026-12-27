@@ -22,6 +22,10 @@ fun Page.headings(): List<Heading> = buildList {
     }
 }
 
+fun Page.anchorIndex(title: String) = headings().drop(1).firstOrNull {
+    it.title.equals(title, true) || it.title.replace(' ', '-').equals(title, true)
+}?.index
+
 @Composable
 fun Outline(page: Page, scroll: LazyListState, toolbar: Int, jump: (Int) -> Unit) {
     val headings = remember(page) { page.headings() }

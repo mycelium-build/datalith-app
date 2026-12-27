@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
@@ -24,7 +23,7 @@ class FileCommands(
     private val closePanel: () -> Unit,
 ) {
     var dialog by mutableStateOf<FileCommand?>(null)
-    val messages = SnackbarHostState()
+    val messages = mutableStateListOf<Notice>()
     var busy by mutableStateOf(false)
         private set
 
@@ -49,12 +48,14 @@ class FileCommands(
         }
     }
 
-    fun notifyUser(message: String) {
-        scope.launch { messages.showSnackbar(message, withDismissAction = true) }
+    fun notifyUser(message: String, error: Boolean = true) {
+        messages.add(Notice(message, error))
     }
 
     fun openNew(entry: Entry) = perform {
-        folder.ui.tabs.show(folder.read(entry), Visit.NewTab)
+        val next = folder.read(entry)
+        folder.ui.tabs.show(next, Visit.NewTab)
+        folder.openPreferred(next, openingPreference().mode)
         closePanel()
     }
 
@@ -74,14 +75,11 @@ class FileCommands(
         val path = page.entry.path
         withContext(Dispatchers.IO) { folder.vault.save(path, before, after) }
         folder.ui.tabs.all.mapNotNull { it.page }.filter { it.entry.path == path }.forEach { it.text = after }
-        if (deletion != null) scope.launch {
-            val result = messages.showSnackbar("Task deleted", "Undo", duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) {
-                val restored = undoTaskDeletion(page.text.orEmpty(), deletion)
-                if (restored != null) updateList(page, after, restored)
-                else notifyUser("The list changed after this deletion.")
-            }
-        }
+        if (deletion != null) messages.add(Notice("Task deleted", false) {
+            val restored = undoTaskDeletion(page.text.orEmpty(), deletion)
+            if (restored != null) updateList(page, after, restored)
+            else notifyUser("The list changed after this deletion.")
+        })
     }
 
     fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit) = perform {
@@ -120,7 +118,7 @@ class FileCommands(
     fun duplicate(entry: Entry) = perform {
         val path = withContext(Dispatchers.IO) { folder.catalog.duplicate(entry.path) }
         folder.refresh()
-        notifyUser("Created " + path.substringAfterLast('/'))
+        notifyUser("Created " + path.substringAfterLast('/'), error = false)
     }
 
     fun relocate(entry: Entry, name: String? = null, parent: String = "") = perform {
@@ -140,11 +138,7 @@ class FileCommands(
         }
         dialog = null
         folder.reconcile(entry.path, null)
-        scope.launch {
-            val result = messages.showSnackbar("Deleted " + entry.title, if (id == null) null else "Undo",
-                withDismissAction = true, duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed && id != null) restore(id)
-        }
+        messages.add(Notice("Deleted " + entry.title, false, id?.let { { restore(it) } }))
     }
 
     private fun restore(id: String) = perform {
@@ -158,7 +152,7 @@ class FileCommands(
     }
 
     fun share(context: Context, entry: Entry) = perform {
-        val uri = folder.provider.uri(entry.path)
+        val uri = requireNotNull(folder.provider).uri(entry.path)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = context.contentResolver.getType(uri) ?: "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)

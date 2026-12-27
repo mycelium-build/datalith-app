@@ -240,7 +240,13 @@ def kotlin_tokens() -> str:
     for name, value, px, _ in tokens():
         if not re.match(r"space-|radius-(?!none)|.*(desktop|ios|ipad)|row-drawer", name):
             lines.append(f"    val {camel(name)} = {value:g}" + (".dp" if px else "f"))
-    lines += ["}", "", "class Colors(dark: Boolean) {"]
+    lines += ["}", "", "class Colors(val dark: Boolean, palette: build.mycelium.datalith.core.Palette? = null) {"]
+    overrides = {name: name for name in (
+        "surface surfaceSunken surfaceBar text textMuted textOnAccent textLink border hairline accent "
+        "selection pressed warning highlight danger prioAInk prioBInk prioCInk prioDInk prioEInk"
+    ).split()}
+    overrides.update(surfaceControl="surfaceSunken", surfaceSidebar="surfaceBar", surfaceRaised="surfaceBar",
+                     borderInput="border", textSelected="textLink", textSelection="selection", focus="accent")
     for token in DATA["color"]["tokens"]:
         value = token["value"]
         if isinstance(value, str):
@@ -250,7 +256,32 @@ def kotlin_tokens() -> str:
                 rgba = value["datalith-" + mode].removeprefix("#").ljust(8, "f")
                 return "Color(0x" + rgba[6:] + rgba[:6] + ")"
             color = f"if (dark) {argb('dark')} else {argb('light')}"
-        lines.append(f"    val {camel(token['name'])}: Color = {color}")
+        name = camel(token["name"])
+        if name in overrides:
+            color = f"palette?.{overrides[name]}?.let(::rgba) ?: {color}"
+        lines.append(f"    val {name}: Color = {color}")
+    return kotlin(*lines, "}")
+
+
+def kotlin_fonts() -> str:
+    roles = DATA["meta"]["fontRoles"]
+    lines = ["import androidx.compose.ui.text.font.*", "", "object FontCatalog {"]
+    groups = {"interfaceFonts": roles["interface"]["options"], "codeFonts": roles["code"]["options"],
+              "serifs": roles["reading"]["groups"]["Serif"]}
+    for name, options in groups.items():
+        labels = ", ".join(f'"{item["label"]}"' for item in options)
+        lines.append(f"    val {name} = listOf({labels})")
+    lines.append("    val families = mapOf(")
+    regular = []
+    for family, faces in font_files().items():
+        lines.append(f'        "{family}" to FontFamily(')
+        for weight, (path, _) in sorted(faces.items()):
+            font = Path(path).stem.lower().replace("-", "_")
+            lines.append(f"            Font(R.font.{font}, FontWeight({weight})),")
+            if weight == 400:
+                regular.append(f'        "{family}" to R.font.{font},')
+        lines.append("        ),")
+    lines += ["    )", "    val regular = mapOf(", *regular, "    )"]
     return kotlin(*lines, "}")
 
 
@@ -290,6 +321,7 @@ SWIFT = "apps/ios/App/Design/Generated"
 OUTPUTS = {
     f"{KOTLIN}/Tokens.kt": kotlin_tokens,
     f"{KOTLIN}/Styles.kt": kotlin_styles,
+    f"{KOTLIN}/FontCatalog.kt": kotlin_fonts,
     f"{KOTLIN}/Icons.kt": kotlin_icons,
     "crates/datalith-ui/src/design_tokens.rs": rust,
     f"{SWIFT}/Tokens.swift": swift_measures,

@@ -20,44 +20,65 @@ class LibraryState(folder: Folder) {
         if (recent.size > 30) recent.removeAt(recent.lastIndex)
     }
     val editing = Editing(folder)
-    val aspectRatios = mutableMapOf<String, Float>()
+    val aspectRatios = mutableStateMapOf<String, Float>()
 }
 
-class Folder(val provider: SafProvider) : AutoCloseable {
-    val writable = provider.writable
-    val vault = MobileVault(provider, readOnly = !writable)
-    val name = provider.name
+class Folder(val provider: SafProvider?) : AutoCloseable {
+    val writable = provider?.writable == true
+    val documentation get() = provider == null
+    private val storage = provider?.let { MobileVault(it, readOnly = !writable) }
+    val vault get() = checkNotNull(storage)
+    val name = provider?.name ?: "Documentation"
     val ui = LibraryState(this)
-    private fun listing() = vault.entries().filter { it.folder || it.readable || it.supportedImage() }
+    private fun listing() = (storage?.entries() ?: fileTree(documentationPaths(), emptyList())).filter { it.folder || it.readable || it.supportedImage() }
     var entries by mutableStateOf(try {
         listing()
     } catch (e: Exception) {
-        vault.close()
+        storage?.close()
         throw e
     })
         private set
     val children by derivedStateOf { entries.groupBy { it.parent } }
     val files by derivedStateOf { entries.filterNot { it.folder }.associateBy { it.path } }
-    val catalog = vault.openCatalog(provider.tree.toString())
+    val catalog = try { provider?.let { vault.openCatalog(it.tree.toString()) } ?: documentationCatalog() }
+        catch (e: Exception) { storage?.close(); throw e }
 
     suspend fun refresh() {
         entries = withContext(Dispatchers.IO) { listing() }
     }
 
+    private fun source(path: String) = storage?.readText(path) ?: requireNotNull(documentationFile(path))
+
     suspend fun read(entry: Entry): Page = withContext(Dispatchers.IO) {
         when (entry.icon) {
             "image" -> Page(entry, image = image(entry.path))
             "note" -> {
-                val source = vault.readText(entry.path)
+                val source = source(entry.path)
                 while (catalog.state() == IndexState.LOADING) delay(40)
                 Page(entry, note = NoteLayout(catalog.reader(entry.path, source)), source = source)
             }
-            else -> Page(entry, text = vault.readText(entry.path))
+            else -> Page(entry, text = source(entry.path))
+        }
+    }
+
+    suspend fun prepareAnchor(page: Page, index: Int) {
+        val lines = page.note?.paragraphs ?: return
+        val paths = lines.take(index - 1).takeLast(2).flatMap { it.runs }
+            .filter { it.media }.mapNotNull { it.path }
+        for (path in paths) {
+            if (path in ui.aspectRatios) continue
+            val bounds = withContext(Dispatchers.IO) {
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val bytes = runCatching { catalog.imageBytes(path) }.getOrNull() ?: return@withContext null
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                options
+            } ?: continue
+            if (bounds.outHeight > 0) ui.aspectRatios[path] = bounds.outWidth.toFloat() / bounds.outHeight
         }
     }
 
     suspend fun image(path: String): ImageBitmap = withContext(Dispatchers.IO) {
-        val source = ImageDecoder.createSource(ByteBuffer.wrap(provider.read(path)))
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(catalog.imageBytes(path)))
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val edge = maxOf(info.size.width, info.size.height)
             decoder.setTargetSampleSize((edge / 2048).coerceAtLeast(1))
@@ -66,7 +87,7 @@ class Folder(val provider: SafProvider) : AutoCloseable {
 
     override fun close() {
         catalog.close()
-        vault.close()
+        storage?.close()
     }
 }
 

@@ -1,0 +1,183 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.*
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Recent(val uri: Uri, val name: String) {
+    val location: String get() {
+        val path = DocumentsContract.getTreeDocumentId(uri).substringAfter(':')
+        return path.substringBeforeLast('/', "On this device")
+    }
+}
+
+class RecentFolders(context: Context) {
+    private val prefs = context.getSharedPreferences("folder", 0)
+    private val resolver = context.contentResolver
+    var last: Uri?
+        get() = prefs.getString("tree", null)?.let(Uri::parse)
+        set(value) { prefs.edit().putString("tree", value?.toString()).apply() }
+    var all by mutableStateOf(read())
+        private set
+
+    private fun read(): List<Recent> {
+        val items = JSONArray(prefs.getString("recents", "[]"))
+        return List(items.length()) { index ->
+            val item = items.getJSONObject(index)
+            Recent(Uri.parse(item.getString("uri")), item.getString("name"))
+        }
+    }
+
+    private fun store(items: List<Recent>) {
+        val array = JSONArray()
+        items.forEach { array.put(JSONObject().put("uri", it.uri.toString()).put("name", it.name)) }
+        prefs.edit().putString("recents", array.toString()).apply()
+        all = items
+    }
+
+    fun grant(uri: Uri) {
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try {
+            resolver.takePersistableUriPermission(uri, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            resolver.takePersistableUriPermission(uri, read)
+        }
+    }
+
+    fun remember(uri: Uri, name: String) {
+        store(listOf(Recent(uri, name)) + read().filterNot { it.uri == uri })
+    }
+
+    fun forget(uri: Uri) {
+        store(read().filterNot { it.uri == uri })
+        if (last == uri) last = null
+        resolver.persistedUriPermissions.firstOrNull { it.uri == uri }?.let {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                (if (it.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+            runCatching { resolver.releasePersistableUriPermission(uri, flags) }
+        }
+    }
+}
+
+@Composable
+fun Home(picker: FolderPicker, choose: () -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.marginAndroid),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(Tokens.fib21))
+        Brand()
+        Text("Datalith", Modifier.padding(vertical = Tokens.fib13), style = styles.brandHero)
+        RecentList(picker, Modifier.weight(1f))
+        OpenFolderButton(choose)
+        TextButton({ picker.open(null) }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
+            PixelIcon("book", tint = colors.text)
+            Text("  Open documentation", color = colors.text, style = styles.uiStrong)
+        }
+    }
+}
+
+@Composable
+fun Brand() {
+    val context = LocalContext.current
+    val rows = remember { context.assets.open("logo/datalith.txt").bufferedReader().use { it.readLines() } }
+    val inks = mapOf('M' to colors.accent, '1' to Color(0xff83b5e1), '2' to Color(0xffd5e0ed),
+        '0' to Color.White, 'I' to Color.White)
+    Canvas(Modifier.size(96.dp)) {
+        val step = size.width / rows.size
+        rows.forEachIndexed { y, row ->
+            row.forEachIndexed { x, pixel ->
+                inks[pixel]?.let { drawRect(it, Offset(x * step, y * step), Size(step, step)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenFolderButton(choose: () -> Unit) {
+    Button(choose, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
+        PixelIcon("folder")
+        Text("  Open a folder", style = styles.uiStrong)
+    }
+}
+
+@Composable
+fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
+    val close = { picker.switcher = false }
+    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceSidebar) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Tokens.marginAndroid)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(close) { PixelIcon("close", "Close") }
+                Text("Vaults", Modifier.weight(1f), style = styles.uiSection)
+                TextButton(picker::home) { Text("Home") }
+            }
+            Row(Modifier.fillMaxWidth().clickable { picker.open(null) }.heightIn(min = Tokens.rowRecent),
+                verticalAlignment = Alignment.CenterVertically) {
+                PixelIcon("book")
+                Text("  Documentation", Modifier.weight(1f), style = styles.uiStrong)
+                if (picker.folder?.documentation == true) PixelIcon("check", "Current", colors.accent)
+            }
+            RecentList(picker, Modifier.weight(1f))
+            OpenFolderButton(choose)
+            Spacer(Modifier.height(Tokens.fib13))
+        }
+    }
+}
+
+@Composable
+private fun RecentList(picker: FolderPicker, modifier: Modifier) {
+    val all = picker.recents.all
+    LazyColumn(modifier.fillMaxWidth()) {
+        if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(vertical = Tokens.fib8), style = styles.uiSection) }
+        items(all, key = { it.uri.toString() }) { item ->
+            Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowRecent).clickable { picker.open(item.uri) },
+                verticalAlignment = Alignment.CenterVertically) {
+                PixelIcon("folder")
+                Column(Modifier.weight(1f).padding(horizontal = Tokens.fib13)) {
+                    Text(item.name, style = styles.uiStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.location, color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
+                }
+                if (item.uri == picker.selected) PixelIcon("check", "Current", colors.accent, small = true)
+                IconButton({ picker.remove(item.uri) }) { PixelIcon("close", "Remove " + item.name, small = true) }
+            }
+            HorizontalDivider(color = colors.hairline)
+        }
+    }
+}
+
+@Composable
+fun OpeningFolder(picker: FolderPicker, choose: () -> Unit) {
+    BackHandler { picker.home() }
+    val uri = picker.selected
+    val name = picker.recents.all.firstOrNull { it.uri == uri }?.name
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(Tokens.marginAndroid),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(name ?: "Datalith", style = styles.noteTitle)
+        if (picker.loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Tokens.fib21))
+            TextButton(picker::home) { Text("Cancel") }
+        } else {
+            Text(picker.failure.orEmpty(), Modifier.padding(vertical = Tokens.fib13))
+            if (uri != null) {
+                Button(choose) { Text("Find the folder") }
+                TextButton({ picker.remove(uri) }) { Text("Remove from the list") }
+            }
+            TextButton(picker::home) { Text("Home") }
+        }
+    }
+}

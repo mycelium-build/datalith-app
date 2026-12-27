@@ -27,7 +27,12 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
     val expanded = folder.ui.expanded.toSet()
     val rows = remember(expanded, folder.entries) { folder.rows(expanded) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
-        PanelTitle("Files")
+        var settings by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { PanelTitle("Files") }
+            IconButton({ settings = true }) { PixelIcon("gear", "Settings") }
+        }
+        if (settings) Settings { settings = false }
         LazyColumn(Modifier.weight(1f), state = folder.ui.treeScroll) {
             items(rows, key = { it.path }) { entry ->
                 val isOpen = entry.path in expanded
@@ -50,7 +55,7 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
             colors = ButtonDefaults.buttonColors(colors.surfaceBar, colors.text)) {
             PixelIcon("folder")
             Spacer(Modifier.width(Tokens.fib13))
-            Text(folder.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = Styles.ui)
+            Text(folder.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = styles.ui)
             Spacer(Modifier.width(Tokens.fib13))
             PixelIcon("chevron-down", small = true)
         }
@@ -60,7 +65,7 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
 @Composable
 fun PanelTitle(title: String) {
     Text(title, Modifier.padding(horizontal = Tokens.fib8, vertical = Tokens.fib13).semantics { heading() },
-        style = Styles.noteTitle)
+        style = styles.noteTitle)
 }
 
 @Composable
@@ -77,6 +82,6 @@ private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, hold: () -
     ) {
         val tint = if (active) colors.textSelected else colors.text
         PixelIcon(if (expanded) "folder-open" else entry.icon, tint = tint)
-        Text(entry.title, style = Styles.ui, color = tint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Text(entry.title, style = styles.ui, color = tint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     }
 }

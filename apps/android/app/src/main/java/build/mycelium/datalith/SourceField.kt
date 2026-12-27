@@ -1,12 +1,17 @@
 package build.mycelium.datalith
 
 import android.content.Context
+import androidx.compose.runtime.*
 import android.graphics.Typeface
 import android.text.*
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.compose.ui.graphics.toArgb
@@ -16,7 +21,9 @@ import kotlin.math.min
 
 /** The system field owns composition, selection, suggestions and undo. */
 class SourceField(context: Context, private val draft: Draft, private val yaml: Boolean = false) : EditText(context) {
-    private var applying = false
+    private var historyCommand = 0
+    private var redos by mutableIntStateOf(0)
+    val canRedo get() = redos > 0
     private var palette: Colors? = null
 
     init {
@@ -32,22 +39,48 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
         setText(draft.source)
         setSelection(draft.start, draft.end)
         addTextChangedListener(object : TextWatcher {
-            private var enter = false
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
-                enter = !applying && count == 1 && before == 0 && s[start] == '\n'
-            }
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable) {
-                val cursor = selectionStart
-                if (!yaml && enter && cursor > 0) {
-                    enter = false
-                    val before = s.toString().removeRange(cursor - 1, cursor)
-                    continueList(before, (cursor - 1).toUInt())?.let { applyChange(it); return }
+                redos = when (historyCommand) {
+                    android.R.id.undo -> redos + 1
+                    android.R.id.redo -> (redos - 1).coerceAtLeast(0)
+                    else -> 0
                 }
                 draft.change(s.toString())
                 palette?.let { highlight(s, it) }
             }
         })
+    }
+
+    // Only an Enter command continues a list. Restoring a newline via undo is a text change.
+    private fun continueAtCursor(input: CharSequence?): Boolean {
+        if (!listEnter(input, selectionStart, selectionEnd, yaml)) return false
+        val change = continueList(text.toString(), selectionStart.toUInt()) ?: return false
+        applyChange(change)
+        return true
+    }
+
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        historyCommand = id
+        return try {
+            super.onTextContextMenuItem(id)
+        } finally {
+            historyCommand = 0
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_ENTER && continueAtCursor("\n")) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val connection = super.onCreateInputConnection(outAttrs) ?: return null
+        return object : InputConnectionWrapper(connection, false) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+                continueAtCursor(text) || super.commitText(text, newCursorPosition)
+        }
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
@@ -81,14 +114,12 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
         val after = change.source
         val left = before.commonPrefixWith(after).length
         val right = before.drop(left).commonSuffixWith(after.drop(left)).length
-        applying = true
         beginBatchEdit()
         try {
             text.replace(left, before.length - right, after, left, after.length - right)
             setSelection(change.start.toInt(), change.end.toInt())
         } finally {
             endBatchEdit()
-            applying = false
         }
     }
 
