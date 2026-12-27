@@ -176,7 +176,15 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
 @Composable
 private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptions, section: Section? = null) {
     val data = actions.data
-    Card(onClick = { actions.open(row.path) }, shape = RectangleShape,
+    var menu by remember(row.path) { mutableStateOf(false) }
+    val destinations = remember(data, row, section != null) {
+        if (section == null || !actions.writable) emptyMap()
+        else data.groups.indices.filter { data.request.moveCardError(row.index, it.toUInt()) == null }
+            .associateWith { data.groups[it].label.ifBlank { "None" } }
+    }
+    val click = Modifier.combinedClickable(onClick = { actions.open(row.path) },
+        onLongClickLabel = "Move card", onLongClick = if (destinations.isEmpty()) null else { { menu = true } })
+    Card(modifier = click, shape = RectangleShape,
         border = BorderStroke(Tokens.borderWidth, colors.hairline),
         colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.text)) {
         val path = (row.image as? Destination.Local)?.path
@@ -189,21 +197,22 @@ private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptio
                     Text(cell.text, Modifier.clickable { actions.cell(row, index) }.padding(vertical = Tokens.fib3),
                         color = colors.textMuted, style = styles.uiSecondary)
             }
-            if (section != null && actions.writable) MoveCard(actions, row)
+            if (menu) MoveCard(actions, row, destinations) { menu = false }
         }
     }
 }
 
 @Composable
-private fun MoveCard(actions: BaseActions, row: BaseRecord) {
-    val data = actions.data
-    val destinations = remember(data, row) {
-        data.groups.indices.filter { data.request.moveCardError(row.index, it.toUInt()) == null }
-            .associateWith { data.groups[it].label.ifBlank { "None" } }
-    }
-    if (destinations.isNotEmpty()) ChoiceMenu("Move", destinations) { index ->
-        actions.commands.bases.applyEdit(actions, row.path) { source ->
-            data.request.moveCard(row.index, index.toUInt(), source)
+private fun MoveCard(actions: BaseActions, row: BaseRecord, destinations: Map<Int, String>, close: () -> Unit) {
+    DropdownMenu(true, close, shape = MaterialTheme.shapes.large) {
+        Text("Move to", Modifier.padding(Tokens.fib13), style = styles.uiSecondary, color = colors.textMuted)
+        destinations.forEach { (index, label) ->
+            DropdownMenuItem({ Text(label) }, {
+                close()
+                actions.commands.bases.applyEdit(actions, row.path) { source ->
+                    actions.data.request.moveCard(row.index, index.toUInt(), source)
+                }
+            }, enabled = !actions.commands.bases.busy)
         }
     }
 }
