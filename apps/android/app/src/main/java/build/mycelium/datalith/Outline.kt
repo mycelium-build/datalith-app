@@ -1,0 +1,54 @@
+package build.mycelium.datalith
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import build.mycelium.datalith.core.Reading
+
+data class Heading(val index: Int, val depth: Int, val title: String)
+
+fun Reading.headings(title: String): List<Heading> = buildList {
+    add(Heading(0, 0, title))
+    val root = paragraphs.map { it.heading }.filter { it > 0u }.minOrNull() ?: return@buildList
+    paragraphs.forEachIndexed { index, p ->
+        if (p.heading > 0u) {
+            add(Heading(index + 1, (p.heading - root).toInt() + 1, p.runs.joinToString("") { it.value }))
+        }
+    }
+}
+
+@Composable
+fun Outline(page: Page, scroll: LazyListState, jump: (Int) -> Unit) {
+    val headings = remember(page) { page.note!!.headings(page.entry.title) }
+    val active by remember(page) {
+        derivedStateOf { headings.indexOfLast { it.index <= scroll.firstVisibleItemIndex } }
+    }
+    val list = rememberLazyListState()
+    LaunchedEffect(active) {
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == active }) list.scrollToItem(active)
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
+        PanelTitle("Outline")
+        LazyColumn(state = list) {
+            itemsIndexed(headings) { i, heading ->
+                val selected = i == active
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
+                        .background(if (selected) colors.selection else Color.Transparent)
+                        .semantics { this.selected = selected }
+                        .clickable { jump(heading.index) }
+                        .padding(start = Tokens.fib13 + Tokens.fib21 * heading.depth, end = Tokens.fib8),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(heading.title, color = if (selected) colors.textSelected else colors.text)
+                }
+            }
+        }
+    }
+}

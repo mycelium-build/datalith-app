@@ -1,0 +1,90 @@
+package build.mycelium.datalith
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlinx.coroutines.flow.collectLatest
+
+enum class Panel(val position: Float) { Files(1f), Closed(0f), Outline(-1f) }
+
+@Composable
+fun Panels(
+    panel: Panel, hasOutline: Boolean, change: (Panel) -> Unit,
+    files: @Composable () -> Unit, outline: @Composable () -> Unit, content: @Composable () -> Unit,
+) {
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val motion = remember { Animatable(panel.position) }
+    LaunchedEffect(panel) {
+        snapshotFlow { drag }.collectLatest { fraction ->
+            if (fraction == null) motion.animateTo(panel.position, spring(stiffness = Spring.StiffnessMedium))
+            else motion.snapTo(fraction)
+        }
+    }
+    val position = { drag ?: motion.value }
+    val latest by rememberUpdatedState(change)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth - Tokens.barAndroid
+        val pixels = with(LocalDensity.current) { width.toPx() }
+        val gestures = Modifier.pointerInput(panel, hasOutline, pixels) {
+            val speed = VelocityTracker()
+            detectHorizontalDragGestures(
+                onDragStart = { speed.resetTracking() },
+                onDragCancel = { drag = null },
+                onDragEnd = {
+                    val velocity = speed.calculateVelocity().x
+                    latest(destination(panel, position(), velocity / density, hasOutline))
+                    drag = null
+                },
+            ) { event, distance ->
+                speed.addPosition(event.uptimeMillis, event.position)
+                val min = if (hasOutline && panel != Panel.Files) -1f else 0f
+                val max = if (panel == Panel.Outline) 0f else 1f
+                drag = (position() + distance / pixels).coerceIn(min, max)
+            }
+        }
+        Box(Modifier.fillMaxSize().then(gestures)) {
+            val accessibility = if (panel == Panel.Closed) Modifier.semantics {
+                customActions = buildList {
+                    add(CustomAccessibilityAction("Files") { change(Panel.Files); true })
+                    if (hasOutline) add(CustomAccessibilityAction("Outline") { change(Panel.Outline); true })
+                }
+            } else Modifier.clearAndSetSemantics {}
+            Box(accessibility) { content() }
+            val side by remember { derivedStateOf { position().compareTo(0f) } }
+            if (side != 0) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = abs(position()) }
+                    .background(colors.scrim).clickable(onClickLabel = "Close panel") { change(Panel.Closed) })
+                val left = side > 0
+                val shape = if (left) RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
+                    else RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+                Surface(
+                    Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
+                        .width(width).fillMaxHeight().graphicsLayer { translationX = (position() - side) * pixels },
+                    shape = shape, color = colors.surfaceSidebar, contentColor = colors.text,
+                ) { if (left) files() else outline() }
+            }
+        }
+    }
+}
+
+private fun destination(start: Panel, position: Float, speed: Float, outline: Boolean): Panel {
+    val projected = if (abs(speed) > 400f) position + speed / 1000 else position
+    val threshold = if (start == Panel.Closed) .4f else .6f
+    return when {
+        projected > threshold && start != Panel.Outline -> Panel.Files
+        projected < -threshold && outline && start != Panel.Files -> Panel.Outline
+        else -> Panel.Closed
+    }
+}
