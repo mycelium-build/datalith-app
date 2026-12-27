@@ -29,6 +29,8 @@ pub struct NoteSpan {
     pub source_end: u32,
     pub value: String,
     pub styles: Vec<InlineStyle>,
+    /// Authored destination, including a heading that the resolved file path omits.
+    pub target: Option<String>,
     pub link: Option<Destination>,
     pub media: Option<Destination>,
     pub embed: bool,
@@ -266,6 +268,14 @@ impl MobileCatalog {
             .filter(|target| !markdown::is_external_url(target))
             .map(|target| {
                 let target = target.clone();
+                if target.starts_with('#') {
+                    return (
+                        target,
+                        Destination::Local {
+                            path: current.to_owned(),
+                        },
+                    );
+                }
                 let path = (state == IndexState::Ready)
                     .then(|| {
                         paths
@@ -430,6 +440,7 @@ impl Builder<'_> {
                         .syntax
                         .next()
                         .is_some_and(|(target, wiki)| wiki && target == url);
+                    span.target = Some(url.clone());
                     span.media = Some(self.destination(url));
                 }
                 Inline::Strong(children) => {
@@ -447,6 +458,7 @@ impl Builder<'_> {
                         .syntax
                         .next()
                         .is_some_and(|(target, wiki)| wiki && target == url);
+                    span.target = Some(url.clone());
                     span.link = Some(self.destination(url));
                     self.append(content, &span, out);
                     continue;

@@ -263,6 +263,14 @@ fn consume_wiki_link(
         .map_or(link_text.as_str(), |(_, display)| display);
     let mut encoded = encode_wiki_target(&link_text);
     if positioned {
+        let target = crate::links::before_alias(&link_text).trim();
+        if !is_image
+            && !is_external_url(target)
+            && let Some((_, heading)) = target.split_once('#')
+        {
+            encoded.push('#');
+            encoded.push_str(&utf8_percent_encode(heading.trim(), ENCODE_IN_URL).to_string());
+        }
         encoded = encoded.replace('(', "%28").replace(')', "%29");
     }
     result.push_str(if is_image { "![" } else { "[" });
