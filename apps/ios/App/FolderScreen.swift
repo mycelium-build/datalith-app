@@ -32,7 +32,7 @@ struct FolderScreen: View {
       }
       .overlay(alignment: .bottom) {
         if let failure {
-          FileMessage(message: failure, dismiss: { self.failure = nil })
+          FileMessage(message: failure, dismiss: { self.failure = nil }, error: true)
             .padding(.bottom, Tokens.fib13)
         }
       }

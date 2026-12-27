@@ -44,7 +44,7 @@ struct ThemeGallery: View {
     }
     .safeAreaInset(edge: .bottom) {
       if let failure {
-        FileMessage(message: failure, dismiss: { self.failure = nil })
+        FileMessage(message: failure, dismiss: { self.failure = nil }, error: true)
       } else if let removed {
         FileMessage(message: "Theme removed", dismiss: { self.removed = nil }, undo: { restore(removed) })
       }

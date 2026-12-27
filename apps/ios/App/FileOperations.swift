@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension EnvironmentValues {
-  @Entry var editingNotice: FileMessage?
+  @Entry var editingNotice: FileMessages?
 }
 
 struct FileOperations: ViewModifier {
@@ -29,17 +29,12 @@ struct FileOperations: ViewModifier {
   @State private var prompt: Prompt?
   @State private var removing: Entry?
   @State private var busy = false
-  @State private var notice: FileNotice?
+  @State private var notices: [FileNotice] = []
 
   func body(content: Content) -> some View {
     content
       .environment(\.fileCommands, FileCommands(readOnly: folder.readOnly, perform: perform))
       .environment(\.editingNotice, editing ? message : nil)
-      .task(id: notice?.id) {
-        guard let notice, notice.undo == nil else { return }
-        try? await Task.sleep(for: .seconds(5))
-        if !Task.isCancelled { self.notice = nil }
-      }
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
       .sheet(item: $prompt, content: dialog)
@@ -57,10 +52,15 @@ struct FileOperations: ViewModifier {
       }
   }
 
-  private var message: FileMessage? {
-    guard let notice else { return nil }
-    return FileMessage(message: notice.text, dismiss: { self.notice = nil },
-      undo: notice.undo.map { option in { execute(.undo(option)) } })
+  private var message: FileMessages? {
+    guard !notices.isEmpty else { return nil }
+    return FileMessages(notices: notices, dismiss: { id in
+      notices.removeAll { $0.id == id }
+    }, undo: { option in execute(.undo(option)) })
+  }
+
+  private func show(_ text: String, undo: UndoOption? = nil, error: Bool = false) {
+    notices.append(FileNotice(text: text, undo: undo, error: error))
   }
 
   @ViewBuilder private func dialog(_ item: Prompt) -> some View {
@@ -94,7 +94,7 @@ struct FileOperations: ViewModifier {
 
   private func copy(_ text: String) {
     UIPasteboard.general.string = text
-    notice = FileNotice(text: "Copied")
+    show("Copied")
   }
 
   private func run(_ command: FileCommand) {
@@ -106,7 +106,7 @@ struct FileOperations: ViewModifier {
     case .newTab(let entry): newTab(entry)
     case .share(let entry): share(entry)
     case .delete(let entry): removing = entry
-    case .readOnly: notice = FileNotice(text: "Documentation is read-only.")
+    case .readOnly: show("Documentation is read-only.")
     case .copyPath, .copyLink: break
     }
   }
@@ -122,7 +122,7 @@ struct FileOperations: ViewModifier {
       let url = directory.appending(path: (entry.path as NSString).lastPathComponent)
       try folder.provider.read(path: entry.path).write(to: url)
       prompt = .share(url)
-    } catch { notice = FileNotice(text: "This file couldn’t be shared.") }
+    } catch { show("This file couldn’t be shared.", error: true) }
   }
 
   private func execute(_ operation: FileChange) {
@@ -132,7 +132,6 @@ struct FileOperations: ViewModifier {
   private func commit(_ operation: FileChange) {
     guard !busy else { return }
     busy = true
-    notice = nil
     Task {
       defer { busy = false }
       do {
@@ -140,43 +139,22 @@ struct FileOperations: ViewModifier {
           try operation.execute(in: folder, opened: opened)
         }.value
         complete(result)
-        if let path = result.removed { notice = FileNotice(text: "Deleted “\(path)”", undo: result.undo) }
+        if case .undo(let restored) = operation {
+          notices.removeAll { $0.undo?.id == restored.id }
+        }
+        if let path = result.removed { show("Deleted “\(path)”", undo: result.undo) }
         if case .rename(let entry, _) = operation, let moved = result.moved {
           let name = (moved.new as NSString).lastPathComponent
           let count = result.linksUpdated
           let detail = count == 1 ? "Links updated in 1 file" : "Links updated in \(count) files"
-          notice = FileNotice(text: "Renamed “\(entry.title)” to “\(name)” · \(detail)")
+          show("Renamed “\(entry.title)” to “\(name)” · \(detail)")
         }
-        if let warning = result.warning { notice = FileNotice(text: warning) }
+        if let warning = result.warning { show(warning, error: true) }
       } catch {
         let issue = error as? VaultError ?? .Unavailable
-        notice = FileNotice(text: issue.message)
+        show(issue.message, error: true)
       }
     }
-  }
-}
-
-private struct FileNotice: Identifiable {
-  let id = UUID()
-  let text: String
-  var undo: UndoOption?
-}
-
-struct FileMessage: View {
-  let message: String
-  let dismiss: () -> Void
-  var undo: (() -> Void)?
-
-  var body: some View {
-    HStack(spacing: Tokens.fib13) {
-      Text(message).textStyle(.uiSecondary).lineLimit(4)
-      if let undo { Button("Undo", action: undo).tint(Colors.accent) }
-      Button(action: dismiss) { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
-    }
-    .padding(Tokens.fib13)
-    .glassEffect(in: .rect(cornerRadius: Tokens.fib21))
-    .padding(.horizontal, Tokens.fib13)
-    .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
   }
 }
 

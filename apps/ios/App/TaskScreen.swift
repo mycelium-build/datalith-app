@@ -19,7 +19,13 @@ struct TaskScreen: View {
   @State private var adding = false
   @State private var writes = TaskWrites()
   private var current: String { writes.pending ?? source }
-  @State private var deleted: TaskDeletion?
+  private struct Removed: Identifiable {
+    let id = UUID()
+    let title: String
+    let change: TaskDeletion
+  }
+
+  @State private var deleted: [Removed] = []
   @State private var failure: String?
   @State private var finding = false
   @State private var query = ""
@@ -41,7 +47,7 @@ struct TaskScreen: View {
         header(list)
         ForEach(list.rows, id: \.line) { row in
           TaskLine(row: row, collapsed: collapsed.contains(row.line),
-            toggle: { persist(toggleTask(source: current, line: row.line, today: TaskDate.today), deletion: deleted) },
+            toggle: { persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
             edit: { editing = row },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
             .disabled(folder.readOnly || adding)
@@ -69,7 +75,8 @@ struct TaskScreen: View {
       if let row = editing {
         TaskEditSheet(fields: TaskFields(row: row, source: current), save: edit) {
           if let change = deleteTask(source: current, line: row.line) {
-            persist(change.source, deletion: change)
+            deleted.append(Removed(title: row.description, change: change))
+            persist(change.source)
           }
         }
         .alert("Task Could Not Be Saved", isPresented: errorAlert) {} message: { Text(failure ?? "") }
@@ -127,14 +134,25 @@ struct TaskScreen: View {
         .background(.regularMaterial)
         .padding(.bottom, layout.insets.bottom)
         .frame(maxWidth: Tokens.measure)
-    } else if let deleted {
-      HStack {
-        Text("Task deleted")
-        Button("Undo") { persist(undoTaskDeletion(source: current, deletion: deleted)) }.tint(Colors.accent)
-        Button { self.deleted = nil } label: { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
+    } else if !deleted.isEmpty {
+      VStack(spacing: Tokens.fib5) {
+        ForEach(deleted) { item in
+          FileMessage(message: "Deleted “\(item.title)”", dismiss: { dismiss(item) }, undo: { restore(item) })
+        }
       }
-      .padding(Tokens.fib13).glassEffect().padding(.bottom, layout.insets.bottom + Tokens.fib8)
+      .padding(.bottom, layout.insets.bottom + Tokens.fib8)
     }
+  }
+
+  private func dismiss(_ item: Removed) { deleted.removeAll { $0.id == item.id } }
+
+  private func restore(_ item: Removed) {
+    guard let next = undoTaskDeletion(source: current, deletion: item.change) else {
+      failure = "The list changed. This task couldn’t be restored."
+      return
+    }
+    dismiss(item)
+    persist(next)
   }
 
   @ViewBuilder private func header(_ list: TaskList) -> some View {
@@ -177,15 +195,14 @@ struct TaskScreen: View {
     persist(next)
   }
 
-  private func persist(_ next: String?, deletion: TaskDeletion? = nil) {
+  private func persist(_ next: String?) {
     guard !folder.readOnly else { return }
     guard let next else { failure = "Check the task text and date."; return }
     if current.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
-    deleted = deletion
     adding = false
     editing = nil
     writes.submit(next, original: source, entry: entry, vault: folder.vault, updated: updated) { error in
-      deleted = nil
+      deleted.removeAll()
       failure = (error as? VaultError)?.message ?? error.localizedDescription
     }
   }

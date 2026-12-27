@@ -49,7 +49,7 @@ struct SettingsView: View {
     .presentationBackground(Colors.surface)
     .preferredColorScheme(settings.scheme)
     .overlay(alignment: .bottom) {
-      if let message = settings.failure { FileMessage(message: message, dismiss: settings.dismissError) }
+      if let message = settings.failure { FileMessage(message: message, dismiss: settings.dismissError, error: true) }
     }
   }
 
