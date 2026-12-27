@@ -159,10 +159,14 @@ pub(super) fn embedding_request(
 /// Read the dense embedding vectors out of an `OpenAI`-compatible `/embeddings` response,
 /// re-sorted by `index` and validated for count, finiteness, and consistent dimensionality.
 ///
+/// When `expected_dims` is smaller than the vector returned by the provider
+/// each vector is truncated to `expected_dims` and L2-normalized client-side.
+///
 /// # Errors
 ///
 /// Returns an error when the response does not match the shape, has the wrong item count,
-/// contains empty or non-finite vectors, or has mismatched dimensions.
+/// contains empty or non-finite vectors, has inconsistent lengths within the batch,
+/// or returns fewer dimensions than `expected_dims`.
 pub(super) fn embedding_vectors(
     body: serde_json::Value,
     expected_len: usize,
@@ -177,8 +181,8 @@ pub(super) fn embedding_vectors(
     );
     response.data.sort_by_key(|item| item.index);
     let mut vectors = Vec::with_capacity(response.data.len());
-    let mut detected_dims = expected_dims;
-    for (position, item) in response.data.into_iter().enumerate() {
+    let mut raw_dims: Option<usize> = None;
+    for (position, mut item) in response.data.into_iter().enumerate() {
         ensure!(
             item.index == position,
             "The embedding response has unexpected index {} at position {position}",
@@ -188,22 +192,46 @@ pub(super) fn embedding_vectors(
             !item.embedding.is_empty(),
             "The embedding response returned an empty vector at index {position}"
         );
-        if let Some(dims) = detected_dims {
+        if let Some(expected_raw) = raw_dims {
             ensure!(
-                item.embedding.len() == dims,
-                "The embedding response returned {}-dimensional vector, expected {dims}",
+                item.embedding.len() == expected_raw,
+                "The embedding response returned {}-dimensional vector, expected {expected_raw}",
                 item.embedding.len()
             );
         } else {
-            detected_dims = Some(item.embedding.len());
+            raw_dims = Some(item.embedding.len());
         }
         ensure!(
             item.embedding.iter().all(|value| value.is_finite()),
             "The embedding response contains a non-finite value at index {position}"
         );
+        if let Some(dims) = expected_dims {
+            ensure!(
+                item.embedding.len() >= dims,
+                "The embedding response returned {}-dimensional vector, fewer than requested {dims}",
+                item.embedding.len()
+            );
+            if item.embedding.len() > dims {
+                truncate_and_normalize(&mut item.embedding, dims);
+            }
+        }
         vectors.push(item.embedding);
     }
     Ok(vectors)
+}
+
+fn truncate_and_normalize(embedding: &mut Vec<f32>, dims: usize) {
+    embedding.truncate(dims);
+    let norm = embedding
+        .iter()
+        .map(|value| value * value)
+        .sum::<f32>()
+        .sqrt();
+    if norm > 0.0 && norm.is_finite() {
+        for value in embedding.iter_mut() {
+            *value /= norm;
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -385,5 +413,21 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn embedding_vectors_truncate_and_normalize_when_provider_ignores_dimensions() {
+        let vectors = embedding_vectors(
+            serde_json::json!({
+                "data": [{ "index": 0, "embedding": [3.0, 4.0, 10.0, 20.0] }]
+            }),
+            1,
+            Some(2),
+        )
+        .unwrap();
+        assert_eq!(vectors.len(), 1);
+        assert_eq!(vectors[0].len(), 2);
+        assert!((vectors[0][0] - 0.6_f32).abs() < 1e-6);
+        assert!((vectors[0][1] - 0.8_f32).abs() < 1e-6);
     }
 }
