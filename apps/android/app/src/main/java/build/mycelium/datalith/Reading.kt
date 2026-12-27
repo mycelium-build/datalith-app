@@ -13,39 +13,13 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
-import build.mycelium.datalith.core.Run
 
 class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, Visit) -> Unit) {
-    private val offsets = java.util.IdentityHashMap<Run, Int>()
-
-    init {
-        val blocks = page.positions?.blocks.orEmpty().filter {
-            it.content !is BlockContent.Items && it.content !is BlockContent.Item && it.content !is BlockContent.Quote
-        }
-        page.note?.paragraphs.orEmpty().zip(blocks).forEach { (paragraph, block) ->
-            when (val body = block.content) {
-                is BlockContent.Heading -> locate(paragraph.runs, body.spans)
-                is BlockContent.Paragraph -> locate(paragraph.runs, body.spans)
-                is BlockContent.Table -> paragraph.table.flatten().zip(body.headers + body.rows.flatten())
-                    .forEach { (runs, spans) -> locate(runs, spans) }
-                else -> Unit
-            }
-        }
-    }
-
-    private fun locate(runs: List<Run>, spans: List<NoteSpan>) {
-        runs.zip(spans).forEach { (run, span) ->
-            val start = span.sourceStart.toInt()
-            val exact = page.source.indexOf(run.value, start)
-            offsets[run] = if (exact in start until span.sourceEnd.toInt()) exact else start
-        }
-    }
-
-    fun edit(runs: List<Run>, offset: Int) {
+    fun edit(runs: List<Inline>, offset: Int) {
         var local = offset
         for (run in runs) {
             if (local < run.value.length) {
-                if (run.link == null) folder.ui.editing.begin(page, (offsets[run] ?: page.source.indexOf(run.value).coerceAtLeast(0)) + local)
+                if (run.link == null && run.start != null) folder.ui.editing.begin(page, run.start + local)
                 return
             }
             local -= run.value.length
@@ -88,6 +62,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             item {
                 Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
                     Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry) }
+                    note?.propertyError?.let { Text(it, color = colors.danger) }
                     if (!note?.properties.isNullOrEmpty()) Properties(reader, note.properties)
                 }
             }
@@ -106,7 +81,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
 }
 
 @Composable
-private fun Properties(reader: Reader, properties: List<Property>) {
+private fun Properties(reader: Reader, properties: List<Field>) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
         .background(colors.surfaceSunken).padding(horizontal = Tokens.fib13)) {
         properties.forEachIndexed { index, property ->
@@ -117,7 +92,7 @@ private fun Properties(reader: Reader, properties: List<Property>) {
                 val tags = property.name.equals("tags", true)
                 FlowRow(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5),
                     verticalArrangement = Arrangement.spacedBy(Tokens.fib3)) {
-                    if (property.items.isEmpty()) Text(property.value)
+                    if (property.items.isEmpty()) Text("–")
                     property.items.forEachIndexed { i, part ->
                         val tag = if (tags) Modifier.background(colors.hairline)
                             .padding(horizontal = Tokens.fib8, vertical = Tokens.fib3) else Modifier
@@ -131,7 +106,7 @@ private fun Properties(reader: Reader, properties: List<Property>) {
 }
 
 @Composable
-private fun ParagraphView(reader: Reader, p: Paragraph) {
+private fun ParagraphView(reader: Reader, p: Line) {
     val margin = Tokens.marginAndroid
     val space = when {
         p.heading > 0u -> Tokens.fib21
@@ -161,7 +136,7 @@ private fun ParagraphView(reader: Reader, p: Paragraph) {
 }
 
 @Composable
-private fun FormattedParagraph(reader: Reader, p: Paragraph, ink: Color) {
+private fun FormattedParagraph(reader: Reader, p: Line, ink: Color) {
     val style = when (p.heading.toInt()) {
         0 -> Styles.body
         1 -> Styles.h1

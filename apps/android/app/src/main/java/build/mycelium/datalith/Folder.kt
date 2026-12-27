@@ -49,8 +49,8 @@ class Folder(val provider: SafProvider) : AutoCloseable {
             "image" -> Page(entry, image = image(entry.path))
             "note" -> {
                 val source = vault.readText(entry.path)
-                Page(entry, note = readNoteInFolder(source, entry.path, files.keys.toList()), source = source,
-                    positions = catalog.reader(entry.path, source))
+                while (catalog.state() == IndexState.LOADING) delay(40)
+                Page(entry, note = NoteLayout(catalog.reader(entry.path, source)), source = source)
             }
             else -> Page(entry, text = vault.readText(entry.path))
         }
@@ -76,7 +76,7 @@ private fun Entry.supportedImage(): Boolean = icon == "image" && when (path.subs
     else -> true
 }
 
-class Page(val entry: Entry, val note: Reading? = null, text: String? = null, val image: ImageBitmap? = null,
-    val source: String = "", val positions: ReaderModel? = null) {
+class Page(val entry: Entry, val note: NoteLayout? = null, text: String? = null, val image: ImageBitmap? = null,
+    val source: String = "") {
     var text by mutableStateOf(text)
 }

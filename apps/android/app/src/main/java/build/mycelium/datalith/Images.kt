@@ -15,11 +15,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
-import build.mycelium.datalith.core.Run
 import kotlinx.coroutines.CancellationException
 
 @Composable
-fun EmbeddedImage(reader: Reader, run: Run) {
+fun EmbeddedImage(reader: Reader, run: Inline) {
     val path = run.path
     val ratios = reader.folder.ui.aspectRatios
     var image by remember(path) { mutableStateOf<ImageBitmap?>(null) }

@@ -17,10 +17,9 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import build.mycelium.datalith.core.Run
 
 @Composable
-fun Runs(reader: Reader, runs: List<Run>, style: TextStyle, ink: Color, modifier: Modifier = Modifier) {
+fun Runs(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier) {
     if (runs.none { it.image != null }) {
         RichText(reader, runs, style, ink, modifier)
         return
@@ -39,7 +38,7 @@ fun Runs(reader: Reader, runs: List<Run>, style: TextStyle, ink: Color, modifier
 }
 
 @Composable
-fun RichText(reader: Reader, runs: List<Run>, style: TextStyle, ink: Color, modifier: Modifier = Modifier) {
+fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier) {
     val palette = colors
     val link = if (isSystemInDarkTheme()) palette.textLink else Color(0xff1666b8)
     val text = remember(reader, runs, palette) {
@@ -85,7 +84,7 @@ fun RichText(reader: Reader, runs: List<Run>, style: TextStyle, ink: Color, modi
     }, color = ink, style = style, onTextLayout = { layout = it })
 }
 
-private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Run, links: TextLinkStyles, muted: Color) {
+private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Inline, links: TextLinkStyles, muted: Color) {
     val link = run.link
     val path = run.path
     when {
@@ -100,7 +99,7 @@ private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Run, links: T
 }
 
 @Composable
-fun ReadingTable(reader: Reader, rows: List<List<List<Run>>>) {
+fun ReadingTable(reader: Reader, rows: List<List<List<Inline>>>) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val widths = remember(rows, density) {

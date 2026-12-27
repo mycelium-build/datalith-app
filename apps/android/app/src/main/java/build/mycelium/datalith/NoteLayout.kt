@@ -1,0 +1,82 @@
+package build.mycelium.datalith
+
+import build.mycelium.datalith.core.*
+
+data class Inline(
+    val value: String, val destination: Destination? = null, val target: String? = null,
+    val styles: List<InlineStyle> = emptyList(), val start: Int? = null, val media: Boolean = false,
+) {
+    val strong get() = InlineStyle.STRONG in styles
+    val code get() = InlineStyle.CODE in styles
+    val emphasis get() = InlineStyle.EMPHASIS in styles
+    val path get() = (destination as? Destination.Local)?.path
+    val link get() = if (media || destination == null) null else (destination as? Destination.External)?.url ?: target.orEmpty()
+    val image get() = if (media) target.orEmpty() else null
+}
+
+private fun NoteSpan.inline() = Inline(value, media ?: link, target, styles, sourceStart.toInt(), media != null)
+private fun NoteValue.inline() = when (this) {
+    is NoteValue.Text -> Inline(value)
+    is NoteValue.Numeric -> Inline(value)
+    is NoteValue.Flag -> Inline(value.toString())
+    is NoteValue.Link -> Inline(label, destination)
+}
+
+data class Field(val name: String, val items: List<Inline>)
+data class Line(
+    val runs: List<Inline> = emptyList(), val heading: UInt = 0u,
+    val table: List<List<List<Inline>>> = emptyList(), val rule: Boolean = false, val code: Boolean = false,
+    val prefix: String = "", val task: Boolean? = null, val listDepth: UInt = 0u, val quoteDepth: UInt = 0u,
+)
+
+class NoteLayout(model: ReaderModel) {
+    val headings = model.headings
+    val properties = model.properties.map { Field(it.name, it.values.map(NoteValue::inline)) }
+    val propertyError = model.propertyError
+    val paragraphs = lines(model.blocks)
+}
+
+private class ListLevel(var number: ULong?) {
+    fun marker(): String {
+        val n = number ?: return "• "
+        number = n + 1u
+        return "$n. "
+    }
+}
+
+private fun lines(blocks: List<NoteBlock>): List<Line> = buildList {
+    val lists = mutableMapOf<UInt, ListLevel>()
+    val quotes = mutableSetOf<UInt>()
+    var prefix = ""
+    var task: Boolean? = null
+    blocks.forEach { block ->
+        val depth = block.depth
+        lists.keys.removeAll { it >= depth }
+        quotes.removeAll { it >= depth }
+        when (val item = block.content) {
+            is BlockContent.Items -> lists[depth] = ListLevel(item.start)
+            is BlockContent.Quote -> quotes.add(depth)
+            is BlockContent.Item -> {
+                task = item.checkbox?.checked
+                prefix = lists[depth - 1u]?.marker().orEmpty()
+            }
+            else -> {
+                add(item.line(block.sourceStart).copy(prefix = prefix, task = task,
+                    listDepth = lists.size.toUInt(), quoteDepth = quotes.size.toUInt()))
+                prefix = ""
+                task = null
+            }
+        }
+    }
+}
+
+private fun BlockContent.line(start: UInt) = when (this) {
+    is BlockContent.Heading -> Line(spans.map(NoteSpan::inline), heading = level)
+    is BlockContent.Paragraph -> Line(spans.map(NoteSpan::inline))
+    is BlockContent.Table -> Line(table = (listOf(headers) + rows).map { row ->
+        row.map { it.map(NoteSpan::inline) }
+    })
+    is BlockContent.Code -> Line(listOf(Inline(value, start = start.toInt())), code = true)
+    BlockContent.Rule -> Line(rule = true)
+    else -> error("Container is not a paragraph")
+}

@@ -14,7 +14,7 @@ data class Heading(val index: Int, val depth: Int, val title: String)
 
 fun Page.headings(): List<Heading> = buildList {
     add(Heading(0, 0, entry.title))
-    val headings = positions?.headings.orEmpty()
+    val headings = note?.headings.orEmpty()
     val root = headings.minOfOrNull { it.level } ?: return@buildList
     val indices = note?.paragraphs.orEmpty().mapIndexedNotNull { i, p -> if (p.heading > 0u) i + 1 else null }
     headings.zip(indices).forEach { (h, index) ->
