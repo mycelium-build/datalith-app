@@ -48,9 +48,10 @@ pub(super) async fn initialize_schema(connection: &turso::Connection) -> Result<
             );
 
             CREATE TABLE IF NOT EXISTS indexed_documents (
-                path         TEXT PRIMARY KEY,
-                content_hash TEXT NOT NULL,
-                updated_ns   INTEGER NOT NULL
+                path        TEXT PRIMARY KEY,
+                size_bytes  INTEGER NOT NULL,
+                modified_ns INTEGER NOT NULL,
+                updated_ns  INTEGER NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS chunks (
