@@ -383,6 +383,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_scan_parallelism();
     check_links();
     check_reader();
+    keeps_links_and_structure_in_a_folder_note();
     check_source_ranges();
     check_suggestions();
     check_case_rename();
@@ -870,6 +871,47 @@ fn check_scan_cost() {
     catalog.refresh().unwrap();
     assert!(catalog.search("peaches").unwrap().is_empty());
     drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn keeps_links_and_structure_in_a_folder_note() {
+    use datalith_mobile::{BlockContent as B, Destination as D};
+    let dir = scratch("folder-note");
+    fs::write(dir.join("Garden.md"), "Plants").unwrap();
+    fs::write(dir.join("plant.png"), [0, 255, 42]).unwrap();
+    let catalog = Arc::new(open(&dir, true))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let source = "---\ntags: [sun, soil]\n---\n> - [x] [[Garden]]\n\n| Photo | Next |\n|---|---|\n| ![Plant](plant.png) | [[Winter]] |";
+    let note = catalog.reader("May.md", source);
+    assert_eq!(note.properties.first().map(|p| p.values.len()), Some(2));
+    assert!(matches!(
+        note.blocks.first().map(|b| &b.content),
+        Some(B::Quote { .. })
+    ));
+    assert!(
+        note.blocks.iter().any(
+            |b| matches!(&b.content, B::Item { checkbox: Some(c) } if c.checked && b.depth == 2)
+        )
+    );
+    assert!(note.blocks.iter().any(|b| matches!(&b.content, B::Paragraph { spans }
+        if matches!(spans.first().and_then(|s| s.link.as_ref()), Some(D::Local { path }) if path == "Garden.md"))));
+    let row = note
+        .blocks
+        .last()
+        .and_then(|b| match &b.content {
+            B::Table { rows, .. } => rows.first(),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        matches!(row.first().and_then(|cell| cell.first()?.media.as_ref()), Some(D::Local { path }) if path == "plant.png")
+    );
+    assert!(matches!(
+        row.last().and_then(|cell| cell.first()?.link.as_ref()),
+        Some(D::Missing { .. })
+    ));
     fs::remove_dir_all(dir).unwrap();
 }
 
