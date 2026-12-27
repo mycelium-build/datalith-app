@@ -13,20 +13,21 @@ struct TaskScreen: View {
   @State private var collapsed: Set<UInt64> = []
   @State private var editing: TaskRow?
   @State private var adding = false
-  @State private var saving = false
+  @State private var writes = TaskWrites()
+  private var current: String { writes.pending ?? source }
   @State private var deleted: TaskDeletion?
   @State private var failure: String?
   @State private var finding = false
   @State private var query = ""
 
   private var tags: [String] {
-    Array(Set(source.split(whereSeparator: \.isWhitespace).filter {
+    Array(Set(current.split(whereSeparator: \.isWhitespace).filter {
       $0.hasPrefix("+") || $0.hasPrefix("@")
     }.map(String.init))).sorted()
   }
 
   var body: some View {
-    let list = filters.list(source, collapsed: collapsed, query: query, doneLast: doneLast)
+    let list = filters.list(current, collapsed: collapsed, query: query, doneLast: doneLast)
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         if finding {
@@ -36,10 +37,10 @@ struct TaskScreen: View {
         header(list)
         ForEach(list.rows, id: \.line) { row in
           TaskLine(row: row, collapsed: collapsed.contains(row.line),
-            toggle: { persist(toggleTask(source: source, line: row.line, today: TaskDate.today)) },
+            toggle: { persist(toggleTask(source: current, line: row.line, today: TaskDate.today), deletion: deleted) },
             edit: { editing = row },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
-            .disabled(folder.readOnly || saving || adding)
+            .disabled(folder.readOnly || adding)
         }
       }
       .padding(.horizontal, Tokens.marginIos)
@@ -52,12 +53,11 @@ struct TaskScreen: View {
     .toolbar { tools }
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
-        TaskEditSheet(fields: TaskFields(row: row, source: source), save: edit) {
-          if let change = deleteTask(source: source, line: row.line) {
+        TaskEditSheet(fields: TaskFields(row: row, source: current), save: edit) {
+          if let change = deleteTask(source: current, line: row.line) {
             persist(change.source, deletion: change)
           }
         }
-        .disabled(saving)
         .alert("Task Could Not Be Saved", isPresented: errorAlert) {} message: { Text(failure ?? "") }
       }
     }
@@ -81,6 +81,7 @@ struct TaskScreen: View {
           }
         }
       }
+      .menuActionDismissBehavior(.disabled)
       .accessibilityLabel("Filter Tasks")
       if !folder.readOnly {
         Button { adding.toggle() } label: { PixelIcon(.todoPlus) }
@@ -91,15 +92,14 @@ struct TaskScreen: View {
 
   @ViewBuilder private var bottom: some View {
     if adding {
-      NewTaskForm(tags: tags, save: { persist(addTask(source: source, input: $0)) }, cancel: { adding = false })
-        .disabled(saving)
+      NewTaskForm(tags: tags, save: { persist(addTask(source: current, input: $0)) }, cancel: { adding = false })
         .background(.regularMaterial)
         .padding(.bottom, layout.insets.bottom)
         .frame(maxWidth: Tokens.measure)
-    } else if let deleted, deleted.source == source {
+    } else if let deleted {
       HStack {
         Text("Task deleted")
-        Button("Undo") { persist(undoTaskDeletion(source: source, deletion: deleted)) }.tint(Colors.accent)
+        Button("Undo") { persist(undoTaskDeletion(source: current, deletion: deleted)) }.tint(Colors.accent)
         Button { self.deleted = nil } label: { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
       }
       .padding(Tokens.fib13).glassEffect().padding(.bottom, layout.insets.bottom + Tokens.fib8)
@@ -139,7 +139,7 @@ struct TaskScreen: View {
   }
 
   private func edit(_ fields: TaskFields, child: String) {
-    var next = fields.apply(to: source)
+    var next = fields.apply(to: current)
     if !child.isEmpty, let changed = next {
       next = addSubtask(source: changed, line: fields.row.line, today: TaskDate.today, description: child)
     }
@@ -147,22 +147,42 @@ struct TaskScreen: View {
   }
 
   private func persist(_ next: String?, deletion: TaskDeletion? = nil) {
-    guard !saving, !folder.readOnly else { return }
+    guard !folder.readOnly else { return }
     guard let next else { failure = "Check the task text and date."; return }
-    saving = true
+    if current.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
+    deleted = deletion
+    adding = false
+    editing = nil
+    writes.submit(next, original: source, entry: entry, vault: folder.vault, updated: updated) { error in
+      deleted = nil
+      failure = (error as? VaultError)?.message ?? error.localizedDescription
+    }
+  }
+}
+
+@MainActor @Observable
+private final class TaskWrites {
+  private(set) var pending: String?
+
+  func submit(_ next: String, original: String, entry: Entry, vault: MobileVault,
+    updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
+    let running = pending != nil
+    pending = next
+    guard !running else { return }
     Task {
-      defer { saving = false }
+      var saved = original
       do {
-        try await Task.detached { [vault = folder.vault, entry, source] in
-          try vault.save(path: entry.path, expected: source, data: next)
-        }.value
-        if source.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
-        deleted = deletion
-        adding = false
-        editing = nil
-        updated(OpenDocument(entry: entry, content: .text(next), headings: nil))
+        while let snapshot = pending {
+          try await Task.detached { [saved] in
+            try vault.save(path: entry.path, expected: saved, data: snapshot)
+          }.value
+          saved = snapshot
+          updated(OpenDocument(entry: entry, content: .text(snapshot), headings: nil))
+          if pending == snapshot { pending = nil }
+        }
       } catch {
-        failure = (error as? VaultError)?.message ?? error.localizedDescription
+        pending = nil
+        failed(error)
       }
     }
   }

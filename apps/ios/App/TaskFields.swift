@@ -77,12 +77,13 @@ struct TaskFilters {
   var reverse = false
 
   enum Deadline: String, CaseIterable {
-    case all = "All", overdue = "Overdue", today = "Today", week = "Next 7 days", none = "No due date"
+    case all = "All", overdue = "Overdue", today = "Today", week = "Next 7 days", month = "This Month", none = "No due date"
 
     func includes(_ value: String) -> Bool {
       switch self {
       case .all: true
       case .none: value.isEmpty
+      case .month: value.prefix(7) == TaskDate.today.prefix(7)
       case .today: value == TaskDate.today
       case .overdue: !value.isEmpty && value < TaskDate.today
       case .week: value >= TaskDate.today && value < TaskDate.stamp(Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now)
