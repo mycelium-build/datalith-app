@@ -108,9 +108,11 @@ final class ReaderNavigation {
         try OpenDocument(entry: entry, folder: folder)
       }.value
       guard !Task.isCancelled else { return }
+      let sameFile = document?.entry.path == next.entry.path
       tabs.save(place)
       tabs.open(next, for: action)
       restore(layout)
+      if sameFile { position = tabs.current.place.position }
     } catch {
       guard !Task.isCancelled else { return }
       requested = nil

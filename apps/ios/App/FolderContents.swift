@@ -5,6 +5,7 @@ struct FolderContents: View {
   let initialFile: String?
   @Environment(\.openWindow) private var openWindow
   let openFolder: () -> Void
+  @State private var imageSizes = ImageSizes()
   @State private var draft: NoteDraft?
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
@@ -141,11 +142,16 @@ struct FolderContents: View {
           if layout.phone { navigation.hideBars(hidden) }
         })
         .environment(\.noteProvider, folder.provider)
+        .environment(\.imageSizes, imageSizes)
         .environment(\.openURL, OpenURLAction { url in
           guard url.scheme == "datalith-reader" else { return .systemAction }
           let path = String(url.path(percentEncoded: false).dropFirst())
-          guard let target = folder.files[path] else { return .discarded }
-          navigation.navigate(.open(target), layout)
+          guard let target = folder.files[path.isEmpty ? document.entry.path : path] else { return .discarded }
+          if let heading = url.fragment(percentEncoded: false) {
+            navigation.navigate(.heading(target, heading), layout)
+          } else {
+            navigation.navigate(.open(target), layout)
+          }
           return .handled
         })
         .id(document.entry.path)
