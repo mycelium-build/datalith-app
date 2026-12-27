@@ -10,6 +10,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -156,7 +157,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
         items(sections) { section ->
             val column = section.board?.toUInt()
             val board = column?.let { actions.data.request.boardColumn(it) }
-            Column(Modifier.width(281.dp).fillMaxHeight().background(colors.surfaceSunken).padding(10.dp)) {
+            Column(Modifier.width(281.dp).fillMaxHeight().background(colors.surfaceSidebar).padding(10.dp)) {
                 Text(section.name + "  " + section.rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 112.dp)) {
                     items(section.rows) { row -> RecordCard(actions, row, options, section) }
@@ -175,7 +176,9 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
 @Composable
 private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptions, section: Section? = null) {
     val data = actions.data
-    Card(onClick = { actions.open(row.path) }, colors = CardDefaults.cardColors(containerColor = colors.surfaceControl)) {
+    Card(onClick = { actions.open(row.path) }, shape = RectangleShape,
+        border = BorderStroke(Tokens.borderWidth, colors.hairline),
+        colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.text)) {
         val path = (row.image as? Destination.Local)?.path
         if (path != null) Cover(actions, path)
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
