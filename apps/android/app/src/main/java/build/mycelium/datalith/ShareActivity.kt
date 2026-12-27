@@ -57,11 +57,7 @@ private data class SharedContent(
             vault.saveSharedNote(parent, name, body)
             return
         }
-        val path = vault.saveSharedFile(parent, name, filename, data, text)
-        if (body.isNotEmpty()) {
-            val note = vault.readText(path)
-            vault.save(path, note, note.trimEnd() + "\n\n" + body + "\n")
-        }
+        vault.saveSharedFile(parent, name, filename, data, text, body)
     }
 }
 
@@ -70,9 +66,12 @@ private fun receive(context: Context, intent: Intent): SharedContent {
     val clip = intent.clipData
     require(clip == null || clip.itemCount == 1)
     val suggested = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
-    val body = (intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clip?.getItemAt(0)?.text)?.toString().orEmpty()
+    val extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+    val body = (extra ?: clip?.getItemAt(0)?.text)?.toString().orEmpty()
     require('\u0000' !in body)
-    val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: clip?.getItemAt(0)?.uri
+    val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+    // Browsers can put a preview icon in ClipData beside the shared URL.
+    val uri = stream ?: if (extra == null) clip?.getItemAt(0)?.uri else null
     if (uri == null) {
         require(body.isNotBlank())
         return SharedContent(sharedNoteTitle(suggested, body), body)

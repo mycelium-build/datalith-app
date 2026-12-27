@@ -3658,6 +3658,7 @@ fn shared_files_preserve_bytes_and_never_replace_an_existing_item() {
             "Trip.txt",
             original.as_bytes().to_vec(),
             true,
+            "",
         )
         .unwrap();
     assert!(
@@ -3668,7 +3669,7 @@ fn shared_files_preserve_bytes_and_never_replace_an_existing_item() {
     fs::write(dir.join("Inbox/Trail.png"), b"keep").unwrap();
     let bytes = vec![0, 0xff, 5];
     let new = vault
-        .save_shared_file("Inbox", "Trip", "Trail.png", bytes.clone(), false)
+        .save_shared_file("Inbox", "Trip", "Trail.png", bytes.clone(), false, "")
         .unwrap();
     assert_ne!(path, new);
     assert_eq!(fs::read(dir.join("Inbox/Trail.png")).unwrap(), b"keep");
@@ -3686,12 +3687,12 @@ fn shared_files_preserve_bytes_and_never_replace_an_existing_item() {
     ] {
         assert!(
             vault
-                .save_shared_file(folder, title, name, bytes.clone(), false)
+                .save_shared_file(folder, title, name, bytes.clone(), false, "")
                 .is_err()
         );
     }
     assert!(matches!(
-        open(&dir, true).save_shared_file("", "Trip", "Trail.png", bytes, false),
+        open(&dir, true).save_shared_file("", "Trip", "Trail.png", bytes, false, ""),
         Err(VaultError::ReadOnly)
     ));
     assert_eq!(fs::read_dir(dir.join("Inbox")).unwrap().count(), 4);
@@ -3757,7 +3758,7 @@ fn shared_documents_keep_properties_and_task_syntax() {
         ),
     ] {
         let path = vault
-            .save_shared_file("", title, name, body.as_bytes().to_vec(), true)
+            .save_shared_file("", title, name, body.as_bytes().to_vec(), true, "")
             .unwrap();
         assert_eq!(path, expected);
         assert_eq!(fs::read(dir.join(path)).unwrap(), body.as_bytes());
@@ -3781,12 +3782,26 @@ fn shared_attachment_survives_note_failure_without_duplicates_on_retry() {
         false,
     );
     fs::write(dir.join("Photo 12-30.jpg"), b"keep").unwrap();
-    let share = |title| vault.save_shared_file("", title, "Photo 12:30.jpg", vec![1, 2, 3], false);
+    let share = |title| {
+        vault.save_shared_file(
+            "",
+            title,
+            "Photo 12:30.jpg",
+            vec![1, 2, 3],
+            false,
+            "Across the lake",
+        )
+    };
     assert!(share("Trip").is_err());
     let note = share("Retry").unwrap();
     assert_eq!(fs::read(dir.join("Photo 12-30.jpg")).unwrap(), b"keep");
     assert_eq!(fs::read(dir.join("Photo 12-30 1.jpg")).unwrap(), [1, 2, 3]);
     assert!(!dir.join("Photo 12-30 2.jpg").exists());
+    assert!(
+        fs::read_to_string(dir.join(&note))
+            .unwrap()
+            .ends_with("\n\nAcross the lake")
+    );
     assert!(
         fs::read_to_string(dir.join(note))
             .unwrap()
