@@ -1,38 +1,35 @@
 import SwiftUI
 
 struct FileTree: View {
-  let children: [String: [Entry]]
+  let rows: [Row]
+  @Binding var expanded: Set<String>
   let selected: String?
   let pick: (Entry) -> Void
   let openFolder: () -> Void
 
-  @State private var expanded: Set<String> = []
-
-  private struct Row: Identifiable {
+  struct Row: Identifiable {
     let entry: Entry
     let depth: Int
     var id: String { entry.path }
   }
 
-  private func rows(in parent: String, depth: Int) -> [Row] {
+  static func rows(in children: [String: [Entry]], expanded: Set<String>) -> [Row] {
     var result: [Row] = []
-    for entry in children[parent, default: []] {
-      result.append(Row(entry: entry, depth: depth))
-      if expanded.contains(entry.path) {
-        result += rows(in: entry.path, depth: depth + 1)
+    func append(_ parent: String, depth: Int) {
+      for entry in children[parent, default: []] {
+        result.append(Row(entry: entry, depth: depth))
+        if expanded.contains(entry.path) { append(entry.path, depth: depth + 1) }
       }
     }
+    append("", depth: 0)
     return result
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text("Files").textStyle(.noteTitle)
-        .padding(.horizontal, Tokens.marginIos)
-        .padding(.vertical, Tokens.fib13)
       ScrollView {
         LazyVStack(spacing: 0) {
-          ForEach(rows(in: "", depth: 0)) { row in
+          ForEach(rows) { row in
             button(row)
           }
         }

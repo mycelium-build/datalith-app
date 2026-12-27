@@ -88,23 +88,31 @@ struct FolderScreen: View {
     @State private var requested: Entry?
     @State private var document: OpenDocument?
     @State private var failed = false
+    @State private var expanded: Set<String> = []
+    @State private var panel: Panel? = .files
+    @State private var position = ScrollPosition(idType: Int.self)
 
     var body: some View {
-      FileDrawer { picked in
-        FileTree(
-          children: folder.children, selected: document?.entry.path,
-          pick: { entry in
-            requested = entry
-            picked()
-          }, openFolder: openFolder)
-      } reader: {
-        if let document {
-          NoteScreen(document: document).id(document.entry.path)
-        } else if requested != nil {
-          if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
-        } else {
-          ContentUnavailableView("Select a Note", systemImage: "doc.text")
+      let rows = FileTree.rows(in: folder.children, expanded: expanded)
+      GeometryReader { proxy in
+        let layout = PanelLayout(insets: proxy.safeAreaInsets, size: proxy.size)
+        SidePanels(layout: layout, panel: $panel, hasOutline: document?.headings != nil) {
+          FileTree(
+            rows: rows, expanded: $expanded, selected: document?.entry.path,
+            pick: { entry in
+              requested = entry
+              if !layout.split { panel = nil }
+            }, openFolder: openFolder)
+        } reader: {
+          reader(layout)
+        } outline: {
+          if let headings = document?.headings {
+            NoteOutline(headings: headings, position: $position) {
+              if !layout.split { panel = nil }
+            }
+          }
         }
+        .ignoresSafeArea(.container)
       }
       .task(id: requested) {
         guard let requested, requested != document?.entry else { return }
@@ -112,7 +120,10 @@ struct FolderScreen: View {
           let next = try await Task.detached { [folder] in
             try OpenDocument(entry: requested, vault: folder.vault, provider: folder.provider)
           }.value
-          if !Task.isCancelled { document = next }
+          guard !Task.isCancelled else { return }
+          position = ScrollPosition(idType: Int.self)
+          document = next
+          if panel == .outline && next.headings == nil { panel = nil }
         } catch {
           guard !Task.isCancelled else { return }
           self.requested = nil
@@ -120,6 +131,17 @@ struct FolderScreen: View {
         }
       }
       .alert("This File Could Not Be Opened", isPresented: $failed) {}
+    }
+
+    @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
+      if let document {
+        NoteScreen(document: document, layout: layout, position: position) { position = $0 }
+          .id(document.entry.path)
+      } else if requested != nil {
+        if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
+      } else {
+        ContentUnavailableView("Select a Note", systemImage: "doc.text")
+      }
     }
   }
 }

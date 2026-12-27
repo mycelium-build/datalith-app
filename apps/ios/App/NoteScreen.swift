@@ -9,6 +9,7 @@ struct OpenDocument {
 
   let entry: Entry
   let content: Content
+  let headings: [Heading]?
 
   init(entry: Entry, vault: MobileVault, provider: FolderProvider) throws {
     self.entry = entry
@@ -18,18 +19,31 @@ struct OpenDocument {
         throw VaultError.Unavailable
       }
       content = .image(image)
+      headings = nil
     case "note":
-      content = .note(readNote(source: try vault.readText(path: entry.path)))
+      let reading = readNote(source: try vault.readText(path: entry.path))
+      content = .note(reading)
+      headings = reading.paragraphs.enumerated().compactMap { index, paragraph in
+        guard paragraph.heading > 0 else { return nil }
+        return Heading(id: index, level: paragraph.heading, title: paragraph.runs.map(\.value).joined())
+      }
     default:
       content = .text(try vault.readText(path: entry.path))
+      headings = nil
     }
   }
 }
 
 struct NoteScreen: View {
   let document: OpenDocument
+  let layout: PanelLayout
+  let position: ScrollPosition
+  let onScroll: (ScrollPosition) -> Void
 
   var body: some View {
+    // Leave room to bring even the last heading to the top.
+    let bottom = document.headings?.isEmpty == false
+      ? layout.size.height - Tokens.rowIos : layout.insets.bottom
     ScrollView {
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         Text(document.entry.title).textStyle(.noteTitle)
@@ -50,8 +64,8 @@ struct NoteScreen: View {
             .padding(.horizontal, Tokens.fib13)
             .background(Colors.surfaceSunken)
           }
-          ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-            ParagraphText(paragraph: paragraph)
+          ForEach(reading.paragraphs.indices, id: \.self) { index in
+            ParagraphText(paragraph: reading.paragraphs[index])
           }
         case .text(let source):
           Text(source).textStyle(.body)
@@ -59,11 +73,24 @@ struct NoteScreen: View {
           Image(uiImage: image).resizable().scaledToFit()
         }
       }
+      .scrollTargetLayout()
       .foregroundStyle(Colors.text)
       .frame(maxWidth: Tokens.measure, alignment: .leading)
       .padding(.horizontal, Tokens.marginIos)
-      .padding(.vertical, Tokens.fib13)
+      .padding(.bottom, Tokens.fib13)
     }
+    .scrollPosition(Binding(get: { position }, set: onScroll), anchor: .top)
+    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in
+      if position.isPositionedByUser, let id = position.viewID(type: Int.self) {
+        var anchored = position
+        anchored.scrollTo(id: id, anchor: .top)
+        onScroll(anchored)
+      }
+    }
+    .contentMargins(.top, layout.insets.top + Tokens.fib13, for: .scrollContent)
+    .contentMargins(.bottom, bottom, for: .scrollContent)
+    .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
+    .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
   }
 }
 
@@ -73,6 +100,7 @@ private struct ParagraphText: View {
 
   var body: some View {
     Text(text)
+      .accessibilityAddTraits(paragraph.heading > 0 ? .isHeader : [])
       .textStyle(style)
       .foregroundStyle(paragraph.heading > 4 ? Colors.textMuted : Colors.text)
   }

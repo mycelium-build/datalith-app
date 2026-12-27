@@ -39,8 +39,21 @@ targets:
         LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CORE_LIB_DIR)"]
         SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
         OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_mobile"]
+  DatalithDuoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: DatalithDuo
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.duo.tests
+        SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
 schemes:
   DatalithDuo:
     build:
       targets:
         DatalithDuo: all
+    test:
+      targets: [DatalithDuoTests]
