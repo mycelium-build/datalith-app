@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        build.mycelium.datalith.core.start(filesDir.path)
         enableEdgeToEdge()
         setContent {
             DatalithTheme {
@@ -53,8 +54,13 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.IO) {
-                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    Folder(SafProvider(resolver, uri))
+                    val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    try {
+                        resolver.takePersistableUriPermission(uri, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    } catch (_: SecurityException) {
+                        resolver.takePersistableUriPermission(uri, read)
+                    }
+                    Folder(SafProvider(getApplication(), uri))
                 }
                 folder?.close()
                 folder = next

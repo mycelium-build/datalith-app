@@ -1,42 +1,63 @@
 package build.mycelium.datalith
 
-import android.content.ContentResolver
+import android.content.Context
+import build.mycelium.datalith.core.*
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import build.mycelium.datalith.core.*
+import java.io.IOException
+import java.io.File
+import java.text.Normalizer
+import org.json.JSONObject
 
-/** Only the provider knows how a relative path maps to an Android document ID. */
-class SafProvider(private val resolver: ContentResolver, private val tree: Uri) : DocumentProvider {
-    private val root = DocumentsContract.getTreeDocumentId(tree)
-    private fun document(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-    private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-    @Volatile private var documents = emptyMap<String, Uri>()
+/** The mutation lock covers the gap between backing up the old name and publishing its replacement. */
+class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
+    private val lock = Any()
 
-    val name = resolver.query(document(root), columns, null, null, null)?.use {
-        if (it.moveToFirst()) it.getString(1) else null
-    } ?: throw VaultException.Unavailable()
-
-    override fun list(): List<DocumentInfo> {
-        val entries = mutableListOf<DocumentInfo>()
-        val files = mutableMapOf<String, Uri>()
-        val pending = ArrayDeque<Pair<String, String>>()
-        val seen = mutableSetOf<String>()
-        pending.add(root to "")
-        while (pending.isNotEmpty()) {
-            val (id, prefix) = pending.removeFirst()
-            if (!seen.add(id)) throw VaultException.Unavailable()
-            children(id) { child, name, folder ->
-                val path = prefix + name
-                if (files.put(path, document(child)) != null) throw VaultException.Unavailable()
-                entries.add(DocumentInfo(path, folder))
-                if (folder && !name.startsWith('.')) pending.add(child to "$path/")
-            }
-        }
-        documents = files
-        return entries
+    private inline fun <T> mutating(action: () -> T) = synchronized(lock) {
+        if (!writable) throw VaultException.ReadOnly()
+        recover()
+        action()
     }
 
+    private val resolver = context.contentResolver
+    private val journal = FileJournal(File(context.noBackupFilesDir, "provider-journal"), tree)
+    private val rootId = DocumentsContract.getTreeDocumentId(tree)
+    private fun document(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+    private val children = mutableMapOf<String, Uri>()
+    private val root = document(rootId)
+    val name = resolver.query(root, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    } ?: throw IOException(text(TextKey.UNAVAILABLE))
+
+    val writable = resolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
+
+    init { synchronized(lock) { tryRecover() } }
+
+    override fun list(): List<DocumentInfo> = synchronized(lock) {
+        tryRecover()
+        val files = linkedMapOf<String, Uri>()
+        val listing = mutableListOf<DocumentInfo>()
+        val pending = ArrayDeque<Pair<String, String>>()
+        val visited = mutableSetOf<String>()
+        pending.add(rootId to "")
+        while (pending.isNotEmpty()) {
+            val (id, prefix) = pending.removeFirst()
+            if (!visited.add(id)) throw VaultException.Unavailable()
+            children(id) { child, name, directory ->
+                val path = prefix + name
+                if (files.put(path, document(child)) != null) throw VaultException.Unavailable()
+                listing.add(DocumentInfo(path, directory))
+                if (directory && !name.startsWith('.')) pending.add(child to "$path/")
+            }
+        }
+        children.clear()
+        children.putAll(files)
+        listing
+    }
+
+    private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
+        Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS)
     private fun children(id: String, visit: (String, String, Boolean) -> Unit) {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
         val rows = resolver.query(uri, columns, null, null, null) ?: throw VaultException.Unavailable()
@@ -44,6 +65,7 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
             while (it.moveToNext()) {
                 val name = it.getString(1)
                 if (name.isNullOrEmpty() || '/' in name || '\\' in name) throw VaultException.Unavailable()
+                if (it.getInt(3) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
                 visit(it.getString(0), name, it.getString(2) == Document.MIME_TYPE_DIR)
             }
             if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
@@ -51,13 +73,252 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
         }
     }
 
-    override fun read(path: String): ByteArray {
-        val uri = documents[path] ?: throw VaultException.Unavailable()
-        return resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw VaultException.Unavailable()
+    private fun parent(path: String) = path.substringBeforeLast('/', "").let {
+        if (it.isEmpty()) root else children.getValue(it)
     }
 
-    override fun write(path: String, expected: ByteArray, data: ByteArray) = throw VaultException.ReadOnly()
-    override fun create(path: String, folder: Boolean, data: ByteArray) = throw VaultException.ReadOnly()
-    override fun rename(from: String, to: String) = throw VaultException.ReadOnly()
-    override fun delete(path: String, expected: ByteArray?) = throw VaultException.ReadOnly()
+    // A provider can reassign an ID. Check just this directory before mutating
+    // a cached handle. A null cursor or an ambiguous name must never mean "free".
+    private fun siblings(directory: Uri): List<Pair<String?, Uri>> {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(directory))
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME)
+        val rows = resolver.query(uri, columns, null, null, null) ?: throw VaultException.Unavailable()
+        return rows.use {
+            val found = mutableListOf<Pair<String?, Uri>>()
+            while (it.moveToNext()) found.add(it.getString(1) to document(it.getString(0)))
+            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
+            found
+        }
+    }
+
+    private fun child(directory: Uri, name: String): Uri? = child(siblings(directory), name)
+
+    private fun child(listing: List<Pair<String?, Uri>>, name: String): Uri? {
+        val matches = listing.filter { it.first == name }
+        if (matches.size > 1) throw VaultException.Conflict()
+        return matches.firstOrNull()?.second
+    }
+
+    private fun lookup(path: String) = child(parent(path), path.substringAfterLast('/'))
+
+    // Android's external storage provider gives a pathname a stable handle, including
+    // across replacement. Never parse document IDs or infer that for cloud providers.
+    private val local = tree.authority == "com.android.externalstorage.documents"
+
+    private fun preservesName(path: String) = !local || !hasRefusedNameCharacter(path.substringAfterLast('/'))
+    private fun checked(path: String): Uri {
+        val previous = children.getValue(path)
+        requireComplete(path)
+        if (lookup(path) != previous) throw VaultException.Conflict()
+        return previous
+    }
+
+    private fun nameOf(uri: Uri): String {
+        val columns = arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_FLAGS)
+        return resolver.query(uri, columns, null, null, null)?.use {
+            if (!it.moveToFirst() || it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR) ||
+                it.getInt(1) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
+            it.getString(0)
+        } ?: throw VaultException.Unavailable()
+    }
+
+    private fun requireComplete(path: String) {
+        if (nameOf(uri(path)) != path.substringAfterLast('/')) throw VaultException.Conflict()
+    }
+
+    private fun bytes(uri: Uri) = resolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: throw VaultException.Unavailable()
+
+    private fun digest(uri: Uri) = resolver.openInputStream(uri)?.use { digest(it) }
+        ?: throw VaultException.Unavailable()
+
+    fun uri(path: String) = synchronized(lock) { children.getValue(path) }
+    override fun read(path: String) = synchronized(lock) { bytes(uri(path)) }
+
+    private fun remove(uri: Uri) {
+        if (!DocumentsContract.deleteDocument(resolver, uri)) throw VaultException.Unavailable()
+    }
+
+    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray): Uri {
+        val mime = if (folder) Document.MIME_TYPE_DIR else "application/octet-stream"
+        val uri = DocumentsContract.createDocument(resolver, directory, mime, name)
+            ?: throw VaultException.Unavailable()
+        try {
+            if (nameOf(uri) != name) throw VaultException.Conflict()
+            if (!folder) {
+                resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
+                if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
+            }
+            return uri
+        } catch (failure: Throwable) {
+            runCatching { remove(uri) }
+            throw failure
+        }
+    }
+
+    /** A provider can adjust a name instead of refusing it. Put the old one back and fail. */
+    private fun renamed(uri: Uri, name: String): Uri {
+        val old = nameOf(uri)
+        val moved = DocumentsContract.renameDocument(resolver, uri, name) ?: throw VaultException.Unavailable()
+        try {
+            if (nameOf(moved) != name) throw VaultException.Conflict()
+            return moved
+        } catch (failure: Throwable) {
+            runCatching { DocumentsContract.renameDocument(resolver, moved, old) }.onFailure(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    // Reading must stay possible when a repair is not. Mutations wait for it.
+
+    private fun tryRecover() { runCatching { recover() } }
+
+    private fun recover() {
+        val op = journal.pending() ?: return
+        if (!writable) throw VaultException.ReadOnly()
+        val path = op.getString("path")
+        val name = path.substringAfterLast('/')
+        val directory = path.substringBeforeLast('/', "").split('/').filter { it.isNotEmpty() }
+            .fold(root) { folder, part -> child(folder, part) ?: throw VaultException.Unavailable() }
+        val listing = siblings(directory)
+        val draft = child(listing, op.getString("draft"))
+        val backup = child(listing, op.getString("backup"))
+        val original = child(listing, name)
+        if (original == null) {
+            restoreOriginal(directory, name, op, backup)
+        } else if (backup != null) {
+            val saved = op.has("new") && digest(original) == op.getString("new")
+            if (saved && digest(backup) == op.optString("old")) remove(backup)
+            else renamed(backup, freeName(directory, name))
+        }
+        if (draft != null) remove(draft)
+        child(directory, name)?.let { children[path] = it }
+        journal.finish()
+    }
+
+    private fun restoreOriginal(directory: Uri, name: String, op: JSONObject, backup: Uri?) {
+        when {
+            backup != null -> renamed(backup, name)
+            op.has("new") && op.has("old") -> throw VaultException.Unavailable()
+            op.has("new") -> return
+            op.has("old") -> stage(directory, name, false, journal.deletedBytes())
+            else -> stage(directory, name, true, byteArrayOf())
+        }
+    }
+
+    /** The core's rule for a taken name. Shared storage ignores case and Unicode composition. */
+    private fun freeName(directory: Uri, name: String): String {
+        fun key(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase()
+        val taken = siblings(directory).mapNotNull { it.first?.let(::key) }
+        val dot = name.lastIndexOf('.').takeIf { it >= 0 } ?: name.length
+        return generateSequence(1) { it + 1 }.map { "${name.take(dot)} $it${name.drop(dot)}" }
+            .first { key(it) !in taken }
+    }
+
+    override fun write(path: String, expected: ByteArray, data: ByteArray) = mutating {
+        if (!preservesName(path)) throw VaultException.ReadOnly()
+        val original = checked(path)
+        val backup: Uri
+        val installed: Uri
+        val op = journal.begin(path, expected, data)
+        var staged: Uri? = null
+        try {
+            staged = stage(parent(path), op.getString("draft"), false, data)
+            if (!bytes(original).contentEquals(expected)) throw VaultException.Conflict()
+            backup = renamed(original, op.getString("backup"))
+            if (!bytes(backup).contentEquals(expected)) throw VaultException.Conflict()
+            // ExternalStorageProvider resolves collisions with buildUniqueFile. renamed()
+            // rejects and rolls back an adjusted name. Other providers need a fresh listing.
+            if ((!local || original == backup) && lookup(path) != null) throw VaultException.Conflict()
+            installed = renamed(staged, path.substringAfterLast('/'))
+            if (local && installed != original) throw VaultException.Conflict()
+            children[path] = installed
+        } catch (failure: Throwable) {
+            // The caller still has this text. Only a kill leaves the draft to the journal.
+            staged?.let { runCatching { remove(it) } }
+            runCatching { recover() }.onFailure(failure::addSuppressed)
+            throw failure
+        }
+        // We still hold both exact handles. Fall back to the full repair if either changed.
+        runCatching {
+            if (!bytes(installed).contentEquals(data) || !bytes(backup).contentEquals(expected) ||
+                nameOf(backup) != op.getString("backup")) {
+                recover()
+            } else {
+                remove(backup)
+                journal.finish()
+            }
+        }.onFailure { tryRecover() }
+        Unit
+    }
+
+    override fun create(path: String, folder: Boolean, data: ByteArray) = mutating {
+        if (lookup(path) != null) throw VaultException.Conflict()
+        val directory = parent(path)
+        val name = path.substringAfterLast('/')
+        if (folder || data.isEmpty()) {
+            children[path] = stage(directory, name, folder, data)
+            return@mutating
+        }
+        val op = journal.begin(path, null, data)
+        try {
+            val temporary = stage(directory, op.getString("draft"), false, data)
+            if (lookup(path) != null) throw VaultException.Conflict()
+            children[path] = renamed(temporary, name)
+        } finally {
+            tryRecover()
+        }
+    }
+
+    private fun move(uri: Uri, from: Uri, to: Uri) =
+        DocumentsContract.moveDocument(resolver, uri, from, to) ?: throw VaultException.Unavailable()
+
+    override fun rename(from: String, to: String) = mutating {
+        if (lookup(to) != null) throw VaultException.Conflict()
+        val src = checked(from)
+        val name = to.substringAfterLast('/')
+        val moved = if (parent(from) == parent(to)) renamed(src, name) else {
+            if (from.substringAfterLast('/') != name) throw VaultException.Unavailable()
+            val there = move(src, parent(from), parent(to))
+            try {
+                if (nameOf(there) != name) throw VaultException.Conflict()
+            } catch (failure: Throwable) {
+                runCatching { renamed(move(there, parent(to), parent(from)), name) }.onFailure(failure::addSuppressed)
+                throw failure
+            }
+            there
+        }
+        children.relocate(from, to, moved) { lookup(it) ?: throw VaultException.Unavailable() }
+    }
+
+    override fun delete(path: String, expected: ByteArray?) = mutating {
+        if (!preservesName(path)) throw VaultException.CannotRestore()
+        val uri = checked(path)
+        val op = journal.begin(path, expected, null)
+        try {
+            val staged = renamed(uri, op.getString("backup"))
+            if (nameOf(staged) != op.getString("backup")) throw VaultException.Conflict()
+            val unchanged = if (expected != null) bytes(staged).contentEquals(expected) else siblings(staged).isEmpty()
+            if (!unchanged) throw VaultException.Conflict()
+            remove(staged)
+            journal.finish()
+        } catch (failure: Throwable) {
+            runCatching { recover() }.onFailure(failure::addSuppressed)
+            throw failure
+        }
+        children.remove(path)
+        Unit
+    }
+}
+
+// A directory move can invalidate every opaque handle below it.
+internal fun <T> MutableMap<String, T>.relocate(from: String, to: String, moved: T, resolve: (String) -> T) {
+    val descendants = keys.filter { it.startsWith("$from/") }.sortedBy { it.length }
+    remove(from)
+    put(to, moved)
+    for (old in descendants) {
+        val path = to + old.removePrefix(from)
+        remove(old)
+        put(path, resolve(path))
+    }
 }

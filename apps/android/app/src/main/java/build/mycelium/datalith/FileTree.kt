@@ -25,7 +25,7 @@ fun Folder.rows(expanded: Set<String>): List<Entry> = buildList {
 @Composable
 fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Entry, Visit) -> Unit) {
     val expanded = folder.expanded.toSet()
-    val rows = remember(expanded) { folder.rows(expanded) }
+    val rows = remember(expanded, folder.entries) { folder.rows(expanded) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
         PanelTitle("Files")
         LazyColumn(Modifier.weight(1f), state = folder.treeScroll) {
