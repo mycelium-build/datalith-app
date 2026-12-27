@@ -13,6 +13,7 @@ struct SortStarted;
 struct SortCompleted;
 struct BatchSortStatus;
 struct BatchSortApplied;
+struct VectorSyncStatus;
 
 fn deletion<T>(
     kind: &'static str,
@@ -504,4 +505,71 @@ pub fn update_check_failed() -> Notification {
 
 pub fn update_download_failed() -> Notification {
     Notification::error("Couldn't download the update")
+}
+
+pub fn replace_vector_sync_notification(
+    sync_id: u64,
+    title: impl Into<SharedString>,
+    on_cancel: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let on_cancel = Rc::new(on_cancel);
+    let notification = Notification::info(title)
+        .id1::<VectorSyncStatus>(("vector-sync", sync_id))
+        .action(move |_, _, _| {
+            let on_cancel = Rc::clone(&on_cancel);
+            Button::new(("vector-sync-cancel", sync_id))
+                .small()
+                .label("Cancel")
+                .on_click(move |_, window, cx| {
+                    on_cancel(window, cx);
+                })
+        })
+        .autohide(false);
+    cx.defer(move |cx| {
+        if let Some(window) = cx.windows().first().copied()
+            && let Err(error) = window.update(cx, |_, window, cx| {
+                window.remove_notification1::<VectorSyncStatus>(("vector-sync", sync_id), cx);
+                window.push_notification(notification, cx);
+            })
+        {
+            eprintln!("Failed to update vector sync notification: {error}");
+        }
+    });
+}
+
+pub fn remove_vector_sync_notification(sync_id: u64, cx: &mut App) {
+    cx.defer(move |cx| {
+        if let Some(window) = cx.windows().first().copied()
+            && let Err(error) = window.update(cx, |_, window, cx| {
+                window.remove_notification1::<VectorSyncStatus>(("vector-sync", sync_id), cx);
+            })
+        {
+            eprintln!("Failed to remove vector sync notification: {error}");
+        }
+    });
+}
+
+pub fn vector_sync_completed(store_id: &str, indexed: usize, chunks: usize) -> Notification {
+    Notification::success(format!(
+        "Vector DB \"{store_id}\" updated ({indexed} note(s), {chunks} chunk(s))"
+    ))
+}
+
+pub fn vector_sync_cancelled(store_id: &str) -> Notification {
+    Notification::info(format!("Vector DB \"{store_id}\" indexing cancelled"))
+}
+
+pub fn vector_sync_failed(store_id: &str, error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Vector DB \"{store_id}\" indexing failed: {error}"))
+        .autohide(false)
+}
+
+pub fn vector_store_deleted(store_id: &str) -> Notification {
+    Notification::info(format!("Vector DB \"{store_id}\" deleted"))
+}
+
+pub fn vector_store_delete_failed(store_id: &str, error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to delete vector DB \"{store_id}\": {error}"))
+        .autohide(false)
 }
