@@ -42,7 +42,7 @@ fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
 
 @Composable
 private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: () -> Unit) {
-    val title = page?.entry?.title ?: "Empty Tab"
+    val title = page?.entry?.displayTitle ?: "Empty Tab"
     val line = if (active) BorderStroke(Tokens.focusWidth, colors.accent) else BorderStroke(Tokens.borderWidth, colors.border)
     Column(Modifier.fillMaxWidth().heightIn(min = 190.dp).background(colors.surfaceControl)
         .border(line).semantics { selected = active }.clickable(onClick = select).padding(start = Tokens.fib13)) {

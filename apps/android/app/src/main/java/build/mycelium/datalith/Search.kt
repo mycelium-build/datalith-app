@@ -44,7 +44,7 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                         item { Text("Recent notes", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
                         items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
                             ListItem(onClick = { show(entry, null) }, leadingContent = { PixelIcon(entry.icon) },
-                                supportingContent = { Text(entry.parent) }) { Text(entry.title) }
+                                supportingContent = { Text(entry.parent) }) { Text(entry.displayTitle) }
                         }
                     }
                     error -> item { Text("Search is unavailable.", color = colors.danger) }
@@ -81,6 +81,6 @@ private fun SearchResult(hit: RankedHit, open: () -> Unit) {
             if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
             Text(snippet)
         }
-    }) { Text(hit.item.title, style = styles.uiStrong) }
+    }) { Text(hit.item.displayTitle, style = styles.uiStrong) }
     HorizontalDivider(color = colors.hairline)
 }
