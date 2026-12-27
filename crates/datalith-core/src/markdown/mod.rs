@@ -4,7 +4,8 @@ mod links;
 mod parse;
 
 pub use self::frontmatter::{
-    Frontmatter, FrontmatterValue, build_note_document, extract_frontmatter, parse_frontmatter,
+    Frontmatter, FrontmatterValue, SIGNAL_FRONTMATTER_KEYS, build_note_document,
+    extract_frontmatter, extract_signal_metadata, parse_frontmatter,
 };
 pub use links::{find_link_at_offset, is_external_url};
 
