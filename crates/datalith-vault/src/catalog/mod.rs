@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -13,8 +14,9 @@ mod types;
 
 use database::{Backlink, CatalogDatabase};
 
-use crate::search::{SearchEngine, SearchHit};
+use crate::search::{DEFAULT_SEARCH_LIMIT, SearchEngine, SearchHit, hybrid, semantic};
 use crate::source::VaultSource;
+use crate::vectors::{self, VectorStoreInfo};
 use datalith_core::file_types::RegisteredFileTypes;
 use datalith_core::links::qualified_target;
 
@@ -197,10 +199,73 @@ impl VaultCatalog {
 
     #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {
+        self.search_text(query, DEFAULT_SEARCH_LIMIT)
+    }
+
+    #[must_use]
+    pub fn search_text(&self, query: &str, limit: usize) -> Vec<SearchHit> {
         self.inner
             .search
             .lock()
-            .map_or_default(|search| search.search(query))
+            .map_or_default(|search| search.search(query, limit))
+    }
+
+    /// Semantic cosine-similarity search against `store_id`, filtered to live catalog paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the vector DB is missing, dimensions mismatch, or the query fails.
+    pub fn search_semantic(
+        &self,
+        store_id: &str,
+        query_vector: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let live_paths: HashSet<PathBuf> = self.paths().into_iter().collect();
+        semantic::search(&self.root(), store_id, &live_paths, query_vector, limit)
+    }
+
+    /// Hybrid search combining full-text and semantic results via weighted RRF.
+    ///
+    /// `semantic_weight` is clamped to `0.0..=1.0` (`0.0` = full text, `1.0` = full semantic).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if semantic retrieval fails when `semantic_weight > 0.0`.
+    pub fn search_hybrid(
+        &self,
+        store_id: &str,
+        query: &str,
+        query_vector: &[f32],
+        semantic_weight: f32,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let weight = semantic_weight.clamp(0.0, 1.0);
+        if weight <= 0.0 {
+            return Ok(self.search_text(query, limit));
+        }
+        if weight >= 1.0 {
+            return self.search_semantic(store_id, query_vector, limit);
+        }
+        let candidate_limit = limit.saturating_mul(3).max(50);
+        let text_hits = self.search_text(query, candidate_limit);
+        let semantic_hits = self.search_semantic(store_id, query_vector, candidate_limit)?;
+        Ok(hybrid::fuse(text_hits, semantic_hits, weight, limit))
+    }
+
+    /// List all vector databases present in this vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the vectors directory cannot be read.
+    pub fn vector_stores(&self) -> Result<Vec<VectorStoreInfo>> {
+        vectors::list_stores(&self.root())
+    }
+
+    /// Whether a ready vector DB (with at least one indexed chunk) exists for `(provider, model_id)`.
+    #[must_use]
+    pub fn has_ready_vector_store(&self, provider: &str, model_id: &str) -> bool {
+        vectors::has_ready_store(&self.root(), provider, model_id)
     }
 
     #[must_use]
