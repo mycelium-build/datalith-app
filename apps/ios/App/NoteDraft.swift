@@ -21,6 +21,13 @@ actor DraftWriter {
     saved = source
   }
 
+  func attach(_ name: String, data: Data, folder: String) throws -> String {
+    let path = try vault.availableSharedPath(folder: folder, filename: name)
+    let saved = try vault.saveCopyBytes(path: path, data: data)
+    guard (saved as NSString).deletingLastPathComponent == folder else { throw VaultError.Unavailable }
+    return sharedAttachmentMarkdown(filename: (saved as NSString).lastPathComponent)
+  }
+
   func copy(_ source: String) throws -> String {
     let copy = try vault.saveCopy(path: path, data: source)
     revision = .max
@@ -51,6 +58,10 @@ final class NoteDraft {
 
   func connect(_ controls: EditorControls) { self.controls = controls }
   func jump(_ offset: Int) { controls?.jump(offset) }
+
+  func attach(_ name: String, data: Data) async throws -> String {
+    try await writer.attach(name, data: data, folder: entry.parent)
+  }
 
   func edited(_ text: String) {
     source = text

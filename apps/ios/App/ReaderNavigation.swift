@@ -78,6 +78,8 @@ final class ReaderNavigation {
     restore(layout)
   }
 
+  func update(_ document: OpenDocument) { tabs.reload(document) }
+
   func reloadFailed() { failed = true }
 
   func tabActions(_ layout: PanelLayout, folder: OpenFolder, openWindow: OpenWindowAction) -> TabActions {

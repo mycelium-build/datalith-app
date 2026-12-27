@@ -5,7 +5,7 @@ use datalith_vault::graph::{
     Point,
     camera::Camera,
     model::{self, GraphSnapshot, ViewEdgeStyle},
-    physics::Simulation,
+    physics::mobile::Simulation,
     point, snapshot,
 };
 use std::{
@@ -102,8 +102,8 @@ impl MobileGraph {
         Self {
             empty: layout.nodes.is_empty(),
             state: Mutex::new(State {
+                simulation: Simulation::new(&layout),
                 layout,
-                simulation: Simulation::default(),
             }),
         }
     }
@@ -190,7 +190,7 @@ impl MobileGraph {
         }
     }
 
-    /// Call on the app's serial worker, at most once per display frame. Zero reads without stepping.
+    /// Call on the app's serial worker, at most once per display frame. Zero reads without stepping. Allow one millisecond per requested simulation step.
     #[must_use]
     pub fn advance(&self, budget_micros: u32, pinned: Option<u32>) -> GraphFrame {
         let State { simulation, layout } = &mut *self.state();

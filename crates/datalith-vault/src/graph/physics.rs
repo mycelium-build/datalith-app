@@ -1,3 +1,5 @@
+pub mod mobile;
+
 use super::{Point, point};
 
 use conv::{ConvAsUtil, ConvUtil, UnwrapOrInf};
@@ -374,11 +376,11 @@ impl QuadTree {
         if self.nodes.is_empty() {
             Point::default()
         } else {
-            self.repulsion_from(0, body, position, strength)
+            self.repulsion_from::<false>(0, body, position, strength)
         }
     }
 
-    fn repulsion_from(
+    fn repulsion_from<const MOBILE: bool>(
         &self,
         node_index: usize,
         body: usize,
@@ -403,13 +405,18 @@ impl QuadTree {
                 .rem_euclid(std::f32::consts::TAU);
             delta = point(angle.cos() * 0.01, angle.sin() * 0.01);
         }
-        let distance_squared = delta.y.mul_add(delta.y, delta.x * delta.x) + 16.0;
+        let softening = if MOBILE { 0.0 } else { 16.0 };
+        let distance_squared = delta.y.mul_add(delta.y, delta.x * delta.x) + softening;
         let distance = distance_squared.sqrt();
         let is_leaf = node.children.iter().all(Option::is_none);
         if is_leaf
             || (!node.contains(position) && node.half_size * 2.0 / distance < BARNES_HUT_THETA)
         {
-            let magnitude = strength * node.mass / distance_squared;
+            let magnitude = if MOBILE {
+                strength * node.mass / distance.max(30.0)
+            } else {
+                strength * node.mass / distance_squared
+            };
             return point(
                 delta.x / distance * magnitude,
                 delta.y / distance * magnitude,
@@ -420,7 +427,7 @@ impl QuadTree {
             .iter()
             .flatten()
             .fold(Point::default(), |mut force, child| {
-                let child_force = self.repulsion_from(*child, body, position, strength);
+                let child_force = self.repulsion_from::<MOBILE>(*child, body, position, strength);
                 force.x += child_force.x;
                 force.y += child_force.y;
                 force

@@ -155,7 +155,7 @@ struct FolderContents: View {
     do {
       let (updated, documents) = try await Task.detached { [folder, original = draft.entry.path] in
         var updated = folder
-        if original != path { try updated.refresh() }
+        try updated.refresh()
         let documents = try Set([original, path]).compactMap { key in
           try updated.files[key].map { try OpenDocument(entry: $0, folder: updated) }
         }
@@ -172,26 +172,14 @@ struct FolderContents: View {
       editor(draft, layout)
         .padding(.top, layout.insets.top + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0))
         .padding(.bottom, layout.insets.bottom)
+    } else if let document = navigation.document, case .text(let source) = document.content, document.entry.icon == "todo" {
+      let top = layout.insets.top + Tokens.fib13 + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
+      TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout,
+        top: top, hideBars: navigation.hideBars, updated: navigation.update)
+        .id(document.entry.path)
+        .id(navigation.tabs.current.id)
     } else if let document = navigation.document {
-      NoteScreen(
-        document: document, layout: layout, initial: navigation.tabs.current.place, position: navigation.position,
-        tabRow: layout.stackedTabs(navigation.panel(layout)), onScroll: navigation.scroll,
-        onPlace: navigation.remember, edit: beginEditing, hideBars: { hidden in
-          if layout.phone { navigation.hideBars(hidden) }
-        })
-        .environment(\.noteProvider, folder.provider)
-        .environment(\.imageSizes, imageSizes)
-        .environment(\.openURL, OpenURLAction { url in
-          guard url.scheme == "datalith-reader" else { return .systemAction }
-          let path = String(url.path(percentEncoded: false).dropFirst())
-          guard let target = folder.files[path.isEmpty ? document.entry.path : path] else { return .discarded }
-          if let heading = url.fragment(percentEncoded: false) {
-            navigation.navigate(.heading(target, heading), layout)
-          } else {
-            navigation.navigate(.open(target), layout)
-          }
-          return .handled
-        })
+      note(document, layout)
         .id(document.entry.path)
         .id(navigation.tabs.current.id)
     } else if navigation.requested != nil {
@@ -199,5 +187,27 @@ struct FolderContents: View {
     } else {
       EmptyTab()
     }
+  }
+
+  private func note(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
+    NoteScreen(
+      document: document, layout: layout, initial: navigation.tabs.current.place, position: navigation.position,
+      tabRow: layout.stackedTabs(navigation.panel(layout)), onScroll: navigation.scroll,
+      onPlace: navigation.remember, edit: beginEditing, hideBars: { hidden in
+        if layout.phone { navigation.hideBars(hidden) }
+      })
+      .environment(\.noteProvider, folder.provider)
+      .environment(\.imageSizes, imageSizes)
+      .environment(\.openURL, OpenURLAction { url in
+        guard url.scheme == "datalith-reader" else { return .systemAction }
+        let path = String(url.path(percentEncoded: false).dropFirst())
+        guard let target = folder.files[path.isEmpty ? document.entry.path : path] else { return .discarded }
+        if let heading = url.fragment(percentEncoded: false) {
+          navigation.navigate(.heading(target, heading), layout)
+        } else {
+          navigation.navigate(.open(target), layout)
+        }
+        return .handled
+      })
   }
 }

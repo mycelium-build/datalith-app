@@ -24,12 +24,19 @@ extension EnvironmentValues {
 struct FileTitle: View {
   let entry: Entry
 
+  private var title: String {
+    switch entry.icon {
+    case "base", "todo": (entry.title as NSString).deletingPathExtension
+    default: entry.title
+    }
+  }
+
   var body: some View {
     Menu {
       FileMenu(entry: entry)
     } label: {
       HStack(spacing: Tokens.fib8) {
-        Text(entry.title).textStyle(.noteTitle).multilineTextAlignment(.leading)
+        Text(title).textStyle(.noteTitle).multilineTextAlignment(.leading)
         PixelIcon(.chevronDown, size: Tokens.iconSm).foregroundStyle(Colors.textMuted)
       }
       .foregroundStyle(Colors.text)

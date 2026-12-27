@@ -5,6 +5,7 @@ struct NoteEditor: View {
   let finished: (String) -> Void
   @Environment(\.scenePhase) private var phase
   @State private var controls: EditorControls
+  @State private var attachment: AttachmentKind?
   @State private var finding = false
   @State private var matches = TextMatches()
   let wide: Bool
@@ -43,7 +44,7 @@ struct NoteEditor: View {
             controls.focus()
           }
         } else {
-          EditorBar(controls: controls, find: {
+          EditorBar(controls: controls, attach: { attachment = $0 }, find: {
             if controls.pad { controls.togglePad() }
             finding = true
           }, done: { finish() })
@@ -58,6 +59,7 @@ struct NoteEditor: View {
     .padding(.top, Tokens.fib13)
     .background(Colors.surface.ignoresSafeArea())
     .disabled(draft.finishing)
+    .modifier(AttachmentPicker(kind: $attachment, draft: draft, controls: controls))
     .onChange(of: phase) { _, value in
       if value != .active { draft.flush() }
     }

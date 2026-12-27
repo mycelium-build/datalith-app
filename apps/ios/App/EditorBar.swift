@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EditorBar: View {
   let controls: EditorControls
+  let attach: (AttachmentKind) -> Void
   let find: () -> Void
   let done: () -> Void
 
@@ -10,6 +11,7 @@ struct EditorBar: View {
       if !controls.suggestions.isEmpty { suggestions }
       HStack(spacing: Tokens.fib8) {
         HStack(spacing: 0) {
+          AttachmentMenu(choose: attach)
           style(.bold, "Bold", .bold)
           style(.italic, "Italic", .italic)
           style(.link, "Link", .wikiLink)
