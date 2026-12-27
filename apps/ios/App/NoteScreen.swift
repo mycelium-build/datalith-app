@@ -17,19 +17,31 @@ struct NoteScreen: View {
           // Its own stack: both lists number their rows from 0, and a lazy stack drops repeats.
           VStack {
             ForEach(Array(reading.properties.enumerated()), id: \.offset) { _, property in
-              LabeledContent(property.name, value: property.value)
+              LabeledContent {
+                Text(property.value).foregroundStyle(Colors.text)
+              } label: {
+                Text(property.name).foregroundStyle(Colors.textMuted)
+              }
             }
           }
           ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-            Text(paragraph.text).font(paragraph.font)
+            ParagraphText(paragraph: paragraph)
           }
         }
         .padding()
+        .textStyle(.body)
       }
     }
+    .background(Colors.surface)
     .overlay {
       if failed {
-        ContentUnavailableView("This Note Could Not Be Opened", systemImage: "doc")
+        ContentUnavailableView {
+          Label {
+            Text("This Note Could Not Be Opened").textStyle(.uiSection).foregroundStyle(Colors.text)
+          } icon: {
+            PixelIcon(.file, size: Tokens.iconLg).foregroundStyle(Colors.textMuted)
+          }
+        }
       } else if reading == nil {
         if inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
       }
@@ -50,25 +62,32 @@ struct NoteScreen: View {
   }
 }
 
-extension Paragraph {
-  fileprivate var text: AttributedString {
-    runs.reduce(into: AttributedString(prefix)) { text, run in
+private struct ParagraphText: View {
+  let paragraph: Paragraph
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    Text(text)
+      .textStyle(style)
+      .foregroundStyle(paragraph.heading > 4 ? Colors.textMuted : Colors.text)
+  }
+
+  private var text: AttributedString {
+    paragraph.runs.reduce(into: AttributedString(paragraph.prefix)) { text, run in
       var part = AttributedString(run.value)
-      var intent: InlinePresentationIntent = []
-      if run.strong { intent.insert(.stronglyEmphasized) }
-      if run.emphasis { intent.insert(.emphasized) }
-      if run.code { intent.insert(.code) }
-      part.inlinePresentationIntent = intent
+      part.font = (run.code ? .code : style).font(
+        at: textSize, bold: run.strong, italic: run.emphasis)
       text += part
     }
   }
 
-  fileprivate var font: Font {
-    switch heading {
-    case 0: .body
-    case 1: .title.bold()
-    case 2: .title2.bold()
-    default: .headline
+  private var style: TypeStyle {
+    switch paragraph.heading {
+    case 0: paragraph.code ? .code : .body
+    case 1: .h1
+    case 2: .h2
+    case 3: .h3
+    default: .h4
     }
   }
 }

@@ -23,9 +23,13 @@ struct FolderScreen: View {
   var body: some View {
     NavigationStack {
       content
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Colors.surface)
         .navigationTitle(folder?.name ?? "Datalith Duo")
         .toolbar {
-          if folder != nil || loading != nil { Button("Open Folder") { picking = true } }
+          if folder != nil || loading != nil {
+            Button("Open Folder") { picking = true }.tint(Colors.text)
+          }
         }
     }
     .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
@@ -41,12 +45,22 @@ struct FolderScreen: View {
         NavigationLink(note.path) {
           NoteScreen(vault: folder.vault, path: note.path, title: note.title, inICloud: folder.inICloud)
         }
+        .foregroundStyle(Colors.text)
+        .listRowBackground(Colors.surface)
+        .listRowSeparatorTint(Colors.hairline)
       }
+      .listStyle(.plain)
     } else {
       ContentUnavailableView {
-        Label("No Folder Open", systemImage: "folder")
+        Label {
+          Text("No Folder Open").textStyle(.uiSection).foregroundStyle(Colors.text)
+        } icon: {
+          PixelIcon(.folder, size: Tokens.iconLg).foregroundStyle(Colors.textMuted)
+        }
       } description: {
-        if let failure { Text(failure) }
+        if let failure {
+          Text(failure).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+        }
       } actions: {
         Button("Open Folder") { picking = true }
       }

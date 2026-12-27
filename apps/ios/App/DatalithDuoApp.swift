@@ -3,6 +3,10 @@ import SwiftUI
 @main
 struct DatalithDuoApp: App {
   var body: some Scene {
-    WindowGroup { FolderScreen() }
+    WindowGroup {
+      FolderScreen()
+        .textStyle(.ui)
+        .tint(Colors.accent)
+    }
   }
 }
