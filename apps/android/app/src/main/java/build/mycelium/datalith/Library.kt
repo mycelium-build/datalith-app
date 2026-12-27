@@ -26,11 +26,7 @@ fun Library(folder: Folder, choose: () -> Unit) {
         Box(Modifier.fillMaxSize()) {
             LibraryBody(folder, choose, panel) { panel = it }
             FileDialog(files)
-            SnackbarHost(files.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
-                .padding(bottom = Tokens.barAndroid + Tokens.fib34)) { message ->
-                Snackbar(message, containerColor = colors.surfaceBar, contentColor = colors.text,
-                    actionColor = colors.textLink, actionContentColor = colors.textLink, dismissActionContentColor = colors.textMuted)
-            }
+            Messages(files)
         }
     }
 }
@@ -82,7 +78,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
 @Composable
 private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> Unit) {
     val preference = LocalPreferences.current.opening.mode
-    var failed by remember { mutableStateOf(false) }
+    val commands = LocalFiles.current
     LaunchedEffect(request) {
         val (entry, visit) = request ?: return@LaunchedEffect
         try {
@@ -98,15 +94,10 @@ private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> 
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            failed = true
+            commands.notifyUser("This file could not be opened.")
         }
         clear()
     }
-    if (failed) AlertDialog(
-        onDismissRequest = { failed = false },
-        text = { Text("This file could not be opened.") },
-        confirmButton = { TextButton({ failed = false }) { Text("Close") } },
-    )
 }
 
 @Composable
