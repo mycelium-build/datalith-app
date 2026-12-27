@@ -47,7 +47,7 @@ fun Editor(folder: Folder, draft: Draft) {
             FindReplace(field, draft.source, keyboard)
         } else {
             Suggestions(folder, draft, field)
-            EditorBar(field, pad, {
+            EditorBar(field, draft, pad, {
                 pad = !pad
                 field.keyboard(!pad)
             }, { pad = false; find = true }, done)
@@ -87,11 +87,12 @@ private fun Suggestions(folder: Folder, draft: Draft, field: SourceField) {
 }
 
 @Composable
-private fun EditorBar(field: SourceField, pad: Boolean, toggle: () -> Unit, find: () -> Unit, done: () -> Unit) {
+private fun EditorBar(field: SourceField, draft: Draft, pad: Boolean, toggle: () -> Unit, find: () -> Unit, done: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
         Surface(Modifier.weight(1f), shape = CircleShape, color = colors.surfaceControl) {
             Row {
+                Attachments(field, draft)
                 Key("bold", "Bold") { field.action(NoteAction.BOLD) }
                 Key("italic", "Italic") { field.action(NoteAction.ITALIC) }
                 Key("link", "Link") { field.action(NoteAction.WIKI_LINK) }
