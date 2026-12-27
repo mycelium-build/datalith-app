@@ -20,6 +20,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.shape.CircleShape
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.*
 
 @Composable
@@ -82,14 +86,16 @@ fun YamlEditor(page: Page, close: () -> Unit) {
     Dialog(cancel, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize()) {
             val palette = colors
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            if (window != null) SideEffect {
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = !palette.dark
+                bars.isAppearanceLightNavigationBars = !palette.dark
+            }
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(cancel) { PixelIcon("close", "Cancel") }
-                    Text(page.entry.title, Modifier.weight(1f), style = styles.uiStrong)
-                    FilledIconButton({
-                        if (validateBase(draft.source) == null)
-                            commands.bases.saveYaml(page, original, draft.source, close)
-                    }, enabled = issue == null && !commands.bases.busy) { PixelIcon("check", "Save YAML") }
+                    Text(page.entry.displayTitle, Modifier.weight(1f), style = styles.uiStrong)
                 }
                 AndroidView({ field.apply { post { keyboard(true) } } },
                     Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = { it.style(palette) })
@@ -99,7 +105,17 @@ fun YamlEditor(page: Page, close: () -> Unit) {
                         field.setSelection(layout.getLineStart((error.line.toInt() - 1).coerceIn(0, layout.lineCount - 1)))
                     }.padding(Tokens.fib13), color = colors.danger)
                 }
-                YamlBar(field)
+                Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
+                    horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+                    Surface(Modifier.weight(1f), shape = CircleShape, shadowElevation = Tokens.fib3,
+                        color = colors.surfaceControl, contentColor = colors.text) { YamlBar(field) }
+                    FilledIconButton({
+                        val next = draft.source
+                        if (validateBase(next) == null) commands.bases.saveYaml(page, original, next, close)
+                    }, Modifier.size(Tokens.barAndroid), enabled = issue == null && !commands.bases.busy) {
+                        PixelIcon("check", "Save YAML")
+                    }
+                }
             }
         }
     }
@@ -110,11 +126,11 @@ fun YamlEditor(page: Page, close: () -> Unit) {
 
 @Composable
 private fun YamlBar(field: SourceField) {
-    Row(Modifier.fillMaxWidth().background(colors.surfaceBar)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Key("indent", "Indent") { field.indentYaml(true) }
         Key("outdent", "Outdent") { field.indentYaml(false) }
         listOf(":", "-").forEach { symbol ->
-            TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = styles.code) }
+            TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = styles.code, color = colors.text) }
         }
         Key("undo", "Undo") { field.onTextContextMenuItem(android.R.id.undo) }
         Key("redo", "Redo", enabled = field.canRedo) { field.onTextContextMenuItem(android.R.id.redo) }
