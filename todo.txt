@@ -38,10 +38,24 @@ format in edit (need to rebuild editor from scratch)
 
 todotxt
     due date: show, edit, sort, filter
-    creation date set automatically on new tasks
+    x creation date set automatically on new tasks
     completed tasks at the bottom (opt-in setting, off by default)
+    filter by project, by context
 
 graph physics (shared by desktop and mobile)
     replace the forces with Obsidian's: x/y pull, links, repulsion, collisions
     keep the graph warm while a note is dragged, let it cool on release
     convert the `physics` values already written in .base files
+
+desktop: catch up with mobile (port each one once it is settled on mobile)
+    note, reading mode: find in the note
+    bases: search, filter and sort from a menu, close a group
+    file tree: hide the files Datalith cannot open
+    file menu: copy the Datalith link
+
+Markdown, desktop and mobile
+    highlight and colours
+    math
+    footnotes
+    embedded notes
+    callouts (desktop shows them as quotes)
