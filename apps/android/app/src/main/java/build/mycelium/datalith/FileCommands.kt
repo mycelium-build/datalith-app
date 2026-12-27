@@ -70,6 +70,20 @@ class FileCommands(
         if (page.note != null) folder.editing.begin(page, 0)
     }
 
+    fun updateList(page: Page, before: String, after: String, deletion: TaskDeletion? = null): Unit = perform {
+        val path = page.entry.path
+        withContext(Dispatchers.IO) { folder.vault.save(path, before, after) }
+        folder.tabs.all.mapNotNull { it.page }.filter { it.entry.path == path }.forEach { it.text = after }
+        if (deletion != null) scope.launch {
+            val result = messages.showSnackbar("Task deleted", "Undo", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) {
+                val restored = undoTaskDeletion(page.text.orEmpty(), deletion)
+                if (restored != null) updateList(page, after, restored)
+                else notifyUser("The list changed after this deletion.")
+            }
+        }
+    }
+
     fun duplicate(entry: Entry) = perform {
         val path = withContext(Dispatchers.IO) { folder.catalog.duplicate(entry.path) }
         folder.refresh()

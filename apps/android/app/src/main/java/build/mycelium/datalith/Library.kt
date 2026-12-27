@@ -62,7 +62,12 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
     ) {
         val bars = remember(tab, page) { Bars() }
         Box(Modifier.fillMaxSize().nestedScroll(bars)) {
-            if (page != null) key(page) { NoteScreen(folder, page, tab.scroll, navigate) }
+            if (page != null) key(page) {
+                when (page.entry.icon) {
+                    "todo" -> TaskPage(page, tab.scroll)
+                    else -> NoteScreen(folder, page, tab.scroll, navigate)
+                }
+            }
             else EmptyTab()
             NavigationBars(folder, bars, navigate) { cards = true }
             if (requested != null) CircularProgressIndicator(Modifier.align(Alignment.Center))
