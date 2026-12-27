@@ -46,29 +46,24 @@ pub fn undo_task_deletion(source: &str, deletion: TaskDeletion) -> Option<String
     if source == deletion.source {
         return Some(deletion.original);
     }
-    let mut kept = deletion.source.split_inclusive('\n');
-    let mut current = source.split_inclusive('\n');
-    let mut result = String::new();
+    let current: Vec<_> = source.split_inclusive('\n').collect();
+    let kept: Vec<_> = deletion.source.split_inclusive('\n').collect();
+    let positions = surviving_lines(&kept, &current)?;
+    let mut rows = Vec::new();
+    let mut start = 0;
     for (index, line) in deletion.original.split_inclusive('\n').enumerate() {
-        if deletion
-            .removed
-            .binary_search(&u64::try_from(index).ok()?)
-            .is_ok()
-        {
-            result.push_str(line);
-        } else {
-            let old = kept.next()?;
-            let new = current.next()?;
-            if old != line || !same_task(old, new) {
-                return None;
-            }
-            result.push_str(new);
-        }
+        let Ok(removed) = deletion.removed.binary_search(&u64::try_from(index).ok()?) else {
+            continue;
+        };
+        let gap = index.checked_sub(removed)?;
+        let at = positions.get(gap).copied().unwrap_or(current.len());
+        rows.extend_from_slice(current.get(start..at)?);
+        rows.push(line);
+        start = at;
     }
-    if kept.next().is_some() {
-        return None;
-    }
-    for line in current {
+    rows.extend_from_slice(current.get(start..)?);
+    let mut result = String::new();
+    for line in rows {
         if !result.is_empty() && !result.ends_with('\n') {
             result.push_str(if source.contains("\r\n") {
                 "\r\n"
@@ -79,6 +74,35 @@ pub fn undo_task_deletion(source: &str, deletion: TaskDeletion) -> Option<String
         result.push_str(line);
     }
     Some(result)
+}
+
+// Another message may have removed or restored a neighbour. Match surviving
+// rows in order and anchor each gap to the next surviving row.
+fn surviving_lines(kept: &[&str], current: &[&str]) -> Option<Vec<usize>> {
+    let mut positions = Vec::with_capacity(kept.len());
+    let mut cursor = 0usize;
+    if current.len() < kept.len() {
+        for line in kept {
+            positions.push(cursor);
+            if current
+                .get(cursor)
+                .is_some_and(|next| same_task(line, next))
+            {
+                cursor = cursor.checked_add(1)?;
+            }
+        }
+        return (cursor == current.len()).then_some(positions);
+    }
+    for line in kept {
+        let skip = current
+            .get(cursor..)?
+            .iter()
+            .position(|next| same_task(line, next))?;
+        cursor = cursor.checked_add(skip)?;
+        positions.push(cursor);
+        cursor = cursor.checked_add(1)?;
+    }
+    Some(positions)
 }
 
 // Only the completion prefix may differ. Never replace an unrelated task.

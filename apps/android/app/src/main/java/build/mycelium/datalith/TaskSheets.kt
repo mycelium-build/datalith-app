@@ -217,7 +217,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             if (child == null) TextButton({ child = "" }) { Text("+  Add a subtask") }
             else TextField(child.orEmpty(), { child = it }, singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(), label = { Text("Subtask") })
             TextButton({
-                commands.folder.ui.tasks.delete(page, source, row.line)
+                commands.folder.ui.tasks.delete(page, source, row)
                 close()
             }) { Text(if (row.hasChildren) "Delete with subtasks" else "Delete", color = colors.danger) }
             if (row.date.isNotEmpty()) Text("Created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)

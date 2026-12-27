@@ -25,14 +25,14 @@ class TaskWrites(
         else if (after != before) enqueue(path, before, after) {}
     }
 
-    fun delete(page: Page, source: String, line: ULong) {
-        val deletion = deleteTask(source, line)
+    fun delete(page: Page, source: String, row: TaskRow) {
+        val deletion = deleteTask(source, row.line)
         if (deletion == null || page.text != source) {
             notice(Notice("The task could not be deleted.", true))
             return
         }
         enqueue(page.entry.path, source, deletion.source) {
-            notice(Notice("Task deleted", false) {
+            notice(Notice("Deleted " + row.description.ifBlank { row.tags }, false) {
                 change(page) { current -> undoTaskDeletion(current, deletion) }
             })
         }

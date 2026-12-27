@@ -485,3 +485,14 @@ fn task_due_preserves_the_surrounding_source() {
     assert_eq!(set_task_due(&changed, 0, "").unwrap(), original);
     assert!(set_task_due(original, 0, "2026-02-29").is_none());
 }
+
+#[test]
+fn undo_the_older_task_first() {
+    use datalith_mobile::{delete_task, undo_task_deletion};
+    let original = "Task one\nTask two\nTask three\n";
+    let two = delete_task(original, 1).unwrap();
+    let three = delete_task(&two.source, 1).unwrap();
+    let first = undo_task_deletion(&three.source, two).unwrap();
+    assert_eq!(first, "Task one\nTask two\n");
+    assert_eq!(undo_task_deletion(&first, three).unwrap(), original);
+}
