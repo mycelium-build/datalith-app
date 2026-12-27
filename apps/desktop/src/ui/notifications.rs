@@ -13,7 +13,7 @@ use gpui_kit::{
 use datalith_ai::UndecidedReason;
 
 /// Reactive text body mounted inside a persistent progress notification so counter
-/// ticks update in place instead of removing and re-pushing the toast 
+/// ticks update in place instead of removing and re-pushing the toast
 /// (which replays its slide-in animation on every tick).
 pub struct LiveNotificationMessage {
     text: SharedString,
@@ -632,6 +632,8 @@ pub fn vector_store_deleted(store_id: &str) -> Notification {
 }
 
 pub fn vector_store_delete_failed(store_id: &str, error: &anyhow::Error) -> Notification {
-    Notification::error(format!("Failed to delete vector DB \"{store_id}\": {error}"))
-        .autohide(false)
+    Notification::error(format!(
+        "Failed to delete vector DB \"{store_id}\": {error}"
+    ))
+    .autohide(false)
 }

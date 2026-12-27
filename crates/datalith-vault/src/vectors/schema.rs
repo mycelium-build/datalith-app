@@ -83,7 +83,10 @@ pub(super) fn encode_vector_json(vector: &[f32]) -> Result<String> {
     let mut out = String::with_capacity(vector.len().saturating_mul(10).saturating_add(2));
     out.push('[');
     for (index, value) in vector.iter().enumerate() {
-        ensure!(value.is_finite(), "Embedding vector contains non-finite value");
+        ensure!(
+            value.is_finite(),
+            "Embedding vector contains non-finite value"
+        );
         if index > 0 {
             out.push(',');
         }

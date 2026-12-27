@@ -224,11 +224,7 @@ pub fn list_stores(root: &Path) -> Result<Vec<VectorStoreInfo>> {
 /// # Errors
 ///
 /// Returns an error if the database path is invalid or cannot be inspected.
-pub fn find_store(
-    root: &Path,
-    provider: &str,
-    model_id: &str,
-) -> Result<Option<VectorStoreInfo>> {
+pub fn find_store(root: &Path, provider: &str, model_id: &str) -> Result<Option<VectorStoreInfo>> {
     let id = store_id(provider, model_id);
     find_store_by_id(root, &id)
 }
@@ -410,8 +406,7 @@ impl VectorStore {
             requested_dimensions,
             dimensions: usize::try_from(row.get::<i64>(4)?).context("Negative dimensions")?,
             chunk_size: usize::try_from(row.get::<i64>(5)?).context("Negative chunk_size")?,
-            chunk_overlap: usize::try_from(row.get::<i64>(6)?)
-                .context("Negative chunk_overlap")?,
+            chunk_overlap: usize::try_from(row.get::<i64>(6)?).context("Negative chunk_overlap")?,
             created_ns: row.get::<i64>(7)?,
             updated_ns: row.get::<i64>(8)?,
         }))
@@ -443,9 +438,12 @@ impl VectorStore {
             return Ok(());
         }
 
-        let requested_val = init.config.requested_dimensions.map_or(Value::Null, |dims| {
-            Value::Integer(i64::try_from(dims).unwrap_or(i64::MAX))
-        });
+        let requested_val = init
+            .config
+            .requested_dimensions
+            .map_or(Value::Null, |dims| {
+                Value::Integer(i64::try_from(dims).unwrap_or(i64::MAX))
+            });
         let dims = if detected_dimensions > 0 {
             detected_dimensions
         } else {
