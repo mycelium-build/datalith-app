@@ -19,6 +19,10 @@ class LibraryState(folder: Folder) {
         recent.add(0, entry.path)
         if (recent.size > 30) recent.removeAt(recent.lastIndex)
     }
+    val notices = mutableStateListOf<Notice>()
+    val tasks = TaskWrites(CoroutineScope(Dispatchers.Main.immediate),
+        { path, before, after -> withContext(Dispatchers.IO) { folder.vault.save(path, before, after) } },
+        { tabs.all.mapNotNull { it.page } }, { notices.add(it) })
     val editing = Editing(folder)
     val aspectRatios = mutableStateMapOf<String, Float>()
 }
@@ -49,7 +53,12 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
 
     private fun source(path: String) = storage?.readText(path) ?: requireNotNull(documentationFile(path))
 
-    suspend fun read(entry: Entry): Page = withContext(Dispatchers.IO) {
+    suspend fun read(entry: Entry): Page {
+        if (entry.icon == "todo") ui.tasks.flush()
+        return load(entry)
+    }
+
+    private suspend fun load(entry: Entry): Page = withContext(Dispatchers.IO) {
         when (entry.icon) {
             "image" -> Page(entry, image = image(entry.path))
             "note" -> {
@@ -86,8 +95,10 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
     }
 
     override fun close() {
-        catalog.close()
-        storage?.close()
+        ui.tasks.whenFinished {
+            catalog.close()
+            storage?.close()
+        }
     }
 }
 

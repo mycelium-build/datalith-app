@@ -67,7 +67,7 @@ fun TaskPage(page: Page, scroll: LazyListState) {
     val source = page.text.orEmpty()
     val options = remember { TaskOptions() }
     val commands = LocalFiles.current
-    val writable = commands.folder.writable && !commands.busy
+    val writable = commands.folder.writable
     val find = LocalFind.current
     val doneLast = LocalPreferences.current.doneLast
     val parsed by remember(source, doneLast) { derivedStateOf { options.rows(source, find.query, doneLast) } }
@@ -97,7 +97,7 @@ fun TaskPage(page: Page, scroll: LazyListState) {
         }
         items(parsed.rows, key = { it.line.toLong() }) { row ->
             TaskItem(row, writable, options, { selected = row }) {
-                commands.updateList(page, source, toggleTask(source, row.line, LocalDate.now().toString()))
+                commands.folder.ui.tasks.change(page) { toggleTask(it, row.line, LocalDate.now().toString()) }
             }
         }
         item { Spacer(Modifier.height(Tokens.barAndroid * 2)) }
