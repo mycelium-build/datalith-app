@@ -6,6 +6,7 @@ struct FolderScreen: View {
     let provider: FolderProvider
     let vault: MobileVault
     let children: [String: [Entry]]
+    let files: [String: Entry]
   }
 
   private struct Loading {
@@ -76,7 +77,8 @@ struct FolderScreen: View {
       let vault = MobileVault(provider: provider, readOnly: true)
       let entries = try vault.entries().filter { $0.folder || $0.readable || $0.icon == "image" }
       let children = Dictionary(grouping: entries, by: \.parent)
-      return OpenFolder(provider: provider, vault: vault, children: children)
+      let files = Dictionary(entries.filter { !$0.folder }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+      return OpenFolder(provider: provider, vault: vault, children: children, files: files)
     }
     return Loading(
       message: inICloud ? "Loading “\(name)” from iCloud…" : "Loading “\(name)”…", task: task)
@@ -164,7 +166,7 @@ struct FolderScreen: View {
       }
       do {
         let next = try await Task.detached { [folder] in
-          try OpenDocument(entry: entry, vault: folder.vault, provider: folder.provider)
+          try OpenDocument(entry: entry, vault: folder.vault, provider: folder.provider, files: folder.files.keys)
         }.value
         guard !Task.isCancelled else { return }
         tabs.save(place)
@@ -189,6 +191,14 @@ struct FolderScreen: View {
         NoteScreen(
           document: document, layout: layout, initial: tabs.current.place, position: position,
           onScroll: { position = $0 }, onPlace: { place = $0 })
+          .environment(\.noteProvider, folder.provider)
+          .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "datalith-reader" else { return .systemAction }
+            let path = String(url.path(percentEncoded: false).dropFirst())
+            guard let target = folder.files[path] else { return .discarded }
+            navigate(.open(target), layout)
+            return .handled
+          })
           .id(document.entry.path)
           .id(tabs.current.id)
       } else if requested != nil {
