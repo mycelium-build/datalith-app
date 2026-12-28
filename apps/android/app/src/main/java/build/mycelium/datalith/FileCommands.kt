@@ -57,16 +57,37 @@ class FileCommands(
         messages.add(Notice(message, error))
     }
 
+    private val checks = ArrayDeque<Pair<Page, Checkbox>>()
+
     fun toggle(page: Page, marker: Checkbox) {
         if (!folder.writable) return readOnly()
-        perform {
-            withContext(Dispatchers.IO) {
-                val next = toggleCheckbox(page.source, marker.offset) ?: throw VaultException.Conflict()
-                folder.vault.save(page.entry.path, page.source, next)
-            }
-            val updated = folder.read(page.entry)
-            folder.ui.tabs.all.filter { it.page?.entry == page.entry }.forEach { it.reload(updated) }
+        if (checks.isNotEmpty()) {
+            checks.addLast(page to marker)
+            return
         }
+        perform {
+            checks.addLast(page to marker)
+            try {
+                while (checks.isNotEmpty()) {
+                    val (target, box) = checks.first()
+                    val current = folder.ui.tabs.all.firstNotNullOfOrNull { it.page?.takeIf { p -> p.entry == target.entry } }
+                    saveCheck(current ?: target, box)
+                    checks.removeFirst()
+                }
+            } finally {
+                checks.clear()
+            }
+        }
+    }
+
+    private suspend fun saveCheck(page: Page, marker: Checkbox) {
+        val updated = withContext(Dispatchers.IO) {
+            val next = toggleCheckbox(page.source, marker.offset) ?: throw VaultException.Conflict()
+            val path = page.entry.path
+            folder.vault.save(path, page.source, next)
+            Page(page.entry, note = NoteLayout(folder.catalog.reader(path, next)), source = next)
+        }
+        folder.ui.tabs.all.filter { it.page?.entry == page.entry }.forEach { it.reload(updated) }
     }
 
     fun beforeOpeningLink(open: () -> Unit) {

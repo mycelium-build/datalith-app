@@ -148,13 +148,13 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
     val commands = LocalFiles.current
     var addingTask by remember(tab, page) { mutableStateOf(false) }
     val density = LocalDensity.current.density
-    val bars = remember(tab.scroll, page, density) { Bars(tab.scroll, density) }
+    val bars = remember(tab.scroll, density) { Bars(tab.scroll, density) }
     val find = remember(tab, page) { ViewFind(page) }
     LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
     HighlightPassage(tab, find)
     CompositionLocalProvider(LocalFind provides find) {
         Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
-            if (page != null) key(page) {
+            if (page != null) key(tab.scroll) {
                 when (page.entry.icon) {
                     "base" -> BasePage(page, tab.scroll, bars::show) { path ->
                         folder.files[path]?.let { navigate(it, Visit.Open) }
