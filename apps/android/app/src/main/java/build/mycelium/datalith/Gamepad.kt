@@ -65,6 +65,7 @@ private fun HeadingMenu(field: SourceField, current: NoteAction?) {
     DropdownMenu(open, { open = false }) {
         listOf(PLAIN, H1, H2, H3, H4, H5).forEach { level ->
             DropdownMenuItem(text = { Text(if (level == PLAIN) "Body" else level.name) },
+                trailingIcon = { if (level == (current ?: PLAIN)) PixelIcon("check", "Selected", colors.textLink) },
                 onClick = { field.action(level); open = false })
         }
     }
