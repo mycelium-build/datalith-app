@@ -102,6 +102,7 @@ private let settle = Spring(duration: 0.3, bounce: 0)
 
 struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   let layout: PanelLayout
+  let windowInsets: EdgeInsets
   @Binding var panel: Panel?
   let hasOutline: Bool
   @ViewBuilder let files: Files
@@ -188,14 +189,15 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
 
   private func sidebar(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
     let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
+    let margins = layout.split ? windowInsets : layout.insets
     return VStack(alignment: .leading, spacing: 0) {
       title(side)
         .opacity(titleOpacity(side, offset: offset))
       content
     }
-    .padding(.top, besideToggle(side) || (layout.tablet && layout.split) ? max(0, layout.insets.top - 58) : layout.insets.top)
-    .padding(.bottom, side == .files ? layout.insets.bottom : 0)
-    .contentMargins(.bottom, side == .outline ? layout.insets.bottom : 0)
+    .padding(.top, !layout.tablet && besideToggle(side) ? max(0, margins.top - 58) : margins.top)
+    .padding(.bottom, side == .files ? margins.bottom : 0)
+    .contentMargins(.bottom, side == .outline ? margins.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
     .padding(.leading, side == .files ? layout.insets.leading : 0)
     .padding(.trailing, side == .outline ? layout.insets.trailing : 0)

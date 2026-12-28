@@ -44,10 +44,10 @@ struct FolderContents: View {
       let layout = PanelLayout(proxy: proxy)
       Group {
         if layout.phone {
-          workspace(layout)
+          workspace(layout, windowInsets: layout.insets)
         } else {
           NavigationStack {
-            GeometryReader { inner in workspace(PanelLayout(proxy: inner)) }
+            GeometryReader { inner in workspace(PanelLayout(proxy: inner), windowInsets: layout.insets) }
               .navigationBarTitleDisplayMode(.inline)
               .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
           }
@@ -83,10 +83,10 @@ struct FolderContents: View {
       complete: { changed($0, layout, restoring: $1) })
   }
 
-  private func workspace(_ layout: PanelLayout) -> some View {
+  private func workspace(_ layout: PanelLayout, windowInsets: EdgeInsets) -> some View {
     let rows = FileTree.rows(in: folder.children, expanded: expanded)
     let actions = actions(layout)
-    return SidePanels(layout: layout, panel: navigation.panelSelection(layout), hasOutline: navigation.document?.headings != nil) {
+    return SidePanels(layout: layout, windowInsets: windowInsets, panel: navigation.panelSelection(layout), hasOutline: navigation.document?.headings != nil) {
       FileTree(
         rows: rows, expanded: $expanded, reveal: reveal, selected: navigation.document?.entry.path,
         pick: { navigate(.open($0), layout) },
