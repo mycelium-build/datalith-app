@@ -72,7 +72,8 @@ class Editing(private val folder: Folder) {
 
     fun begin(page: Page, at: Int) {
         if (folder.writable && page.note != null && draft == null) {
-            draft = Draft(page, at.coerceIn(bodyStart(page.source), page.source.length))
+            val first = if (page.note.propertyError == null) bodyStart(page.source) else 0
+            draft = Draft(page, at.coerceIn(first, page.source.length))
         }
     }
 

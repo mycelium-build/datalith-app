@@ -76,7 +76,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
                 CompositionLocalProvider(LocalItem provides 0) {
                     Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
                         Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry) }
-                        note?.propertyError?.let { Text(it, color = colors.danger) }
+                        note?.propertyError?.let { PropertyIssue(reader, it) }
                         if (!note?.properties.isNullOrEmpty()) Properties(reader, note.properties)
                     }
                 }
@@ -96,6 +96,21 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
         }
         }
     }
+}
+
+@Composable
+private fun PropertyIssue(reader: Reader, message: String) {
+    val files = LocalFiles.current
+    Text(message, Modifier.fillMaxWidth().clickable {
+        if (!reader.folder.writable) files.readOnly()
+        else {
+            val source = reader.page.source
+            val header = source.take(bodyStart(source)).lines().drop(1).takeWhile { it.trim() !in listOf("---", "...") }
+            val line = Regex("line ([0-9]+)").find(message)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+            val target = line.coerceAtMost(header.size)
+            reader.folder.ui.editing.begin(reader.page, yamlLineEnd(source, target))
+        }
+    }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8), color = colors.danger)
 }
 
 @Composable
