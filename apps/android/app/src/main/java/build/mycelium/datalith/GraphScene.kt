@@ -19,8 +19,8 @@ internal data class Picture(
     fun point(i: Int) = Offset(points[i * 2], points[i * 2 + 1]) * camera.zoom + camera.pan
 }
 
-internal class Scene(val graph: MobileGraph, val model: GraphModel, path: String?) {
-    private var current = model.nodes.indexOfFirst { it.path == path }.takeIf { it >= 0 }
+internal class Scene(val graph: MobileGraph, val model: GraphModel) {
+    private var current: Int? = null
     private val ranked = model.nodes.indices.sortedByDescending { model.nodes[it].radius }
     private val updates = Channel<Unit>(Channel.CONFLATED)
     private var camera = GraphCamera(1f, 0f, 0f)

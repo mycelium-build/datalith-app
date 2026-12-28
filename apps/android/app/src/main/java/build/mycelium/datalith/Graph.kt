@@ -45,9 +45,8 @@ class GraphControls {
 @Composable
 fun Graph(actions: BaseActions, controls: GraphControls) {
     val context = LocalContext.current
-    val current = actions.commands.folder.ui.tabs.current.back?.path
     val scene by produceState<Scene?>(null, actions) {
-        value = withContext(Dispatchers.Default) { actions.data.request.graph()?.let { Scene(it, it.model(), current) } }
+        value = withContext(Dispatchers.Default) { actions.data.request.graph()?.let { Scene(it, it.model()) } }
     }
     val ready = scene ?: return
     val scope = rememberCoroutineScope()
@@ -123,6 +122,7 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
     val model = scene.model
     val palette = colors
     val light = remember(scene) { Lighting() }
+    val sides = remember(scene) { IntArray(model.nodes.size) { -1 } }
     LaunchedEffect(scene.lit) { light.show(scene.lit) }
     val context = LocalContext.current
     val scale = LocalDensity.current.density
@@ -155,7 +155,7 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
                 target.nativeCanvas.withScale(scale, scale) {
                     clipRect(0f, 0f, width, height)
                     clipOutRect(0f, 0f, area.x, area.y)
-                    GraphDrawing(frame, model, palette, this, paint, width, height, light).draw(area)
+                    GraphDrawing(frame, model, palette, this, paint, width, height, light, sides).draw(area)
                 }
             }
         }
@@ -236,7 +236,7 @@ private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerIn
 
 private class GraphDrawing(
     picture: Picture, val model: GraphModel, val colors: Colors, val canvas: android.graphics.Canvas,
-    val paint: Paint, val width: Float, val height: Float, val light: Lighting,
+    val paint: Paint, val width: Float, val height: Float, val light: Lighting, val sides: IntArray,
 ) {
     private val camera = picture.camera
     private val held = picture.held
@@ -346,10 +346,17 @@ private class GraphDrawing(
         }
     }
 
+    private fun chooseSide(options: List<RectF>, previous: Int, focused: Boolean): Int {
+        fun fits(box: RectF) = viewport.contains(box) && obstacles.none { RectF.intersects(box, it) }
+        if (previous in options.indices && fits(options[previous])) return previous
+        val available = options.indexOfFirst(::fits)
+        return if (available < 0 && focused) options.indexOfFirst { viewport.contains(it) } else available
+    }
+
     private fun captions() {
         paint.style = Paint.Style.FILL
         val h = paint.descent() - paint.ascent()
-        for (i in labels) {
+        for (i in labels.sortedBy { it != focus && sides[it] < 0 }) {
             val p = points[i]
             if (!viewport.contains(p.x, p.y)) continue
             val label = model.nodes[i].label
@@ -358,12 +365,14 @@ private class GraphDrawing(
             val gap = radius[i] + if (i == focus) Tokens.fib8.value else Tokens.fib5.value
             val options = mutableListOf(RectF(x, p.y + gap, x + w, p.y + gap + h),
                 RectF(x, p.y - gap - h, x + w, p.y - gap))
-            if (i == focus || i in neighbours) {
+            if (i == focus || i in neighbours || sides[i] >= 2) {
                 options.add(RectF(p.x + gap, p.y - h / 2, p.x + gap + w, p.y + h / 2))
                 options.add(RectF(p.x - gap - w, p.y - h / 2, p.x - gap, p.y + h / 2))
             }
-            val box = options.firstOrNull { b -> viewport.contains(b) && obstacles.none { RectF.intersects(b, it) } }
-                ?: (if (i == focus) options.firstOrNull { viewport.contains(it) } else null) ?: continue
+            val side = chooseSide(options, sides[i], i == focus)
+            if (side < 0) continue
+            sides[i] = side
+            val box = options[side]
             val ink = if (i == focus) colors.text else colors.textMuted
             paint.color = ink.copy(alpha = opacity(i)).toArgb()
             canvas.drawText(label, box.left, box.top - paint.ascent(), paint)
