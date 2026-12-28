@@ -19,6 +19,7 @@ struct PanelLayout {
   var tablet = false
   var division: CGFloat?
 
+  var titlesAboveBar: Bool { tablet && split }
   var column: Bool { !tablet && insets.leading != insets.trailing }
   var phone: Bool { !tablet && !split && !column }
   // On the phone the inner navigation stack already follows the keyboard.
@@ -105,15 +106,13 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   let windowInsets: EdgeInsets
   @Binding var panel: Panel?
   let hasOutline: Bool
+  let motion: PanelMotion
   @ViewBuilder let files: Files
   @ViewBuilder let reader: Reader
   @ViewBuilder let outline: Outline
 
-  @State private var swipe: Swipe?
-
   var body: some View {
-    let rest = Reveal(panel?.shows(.files) == true ? 1 : 0, panel?.shows(.outline) == true ? 1 : 0)
-    Motion(animatableData: swipe?.position ?? rest) { visible in
+    motion.animate(panel) { visible in
       let left = min(1, max(0, visible.first))
       let right = min(1, max(0, visible.second))
       let occupied = layout.split ? left * layout.width(.files) + right * layout.width(.outline) : 0
@@ -155,9 +154,6 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
         move(pan, from: Reveal(left, right))
       })
     }
-    .transaction(value: panel) { transaction in
-      if transaction.animation == nil { transaction.animation = .interpolatingSpring(settle) }
-    }
     .accessibilityAction(.escape) { panel = nil }
   }
 
@@ -169,33 +165,22 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
     layout.split && side == .files && !layout.column
   }
 
-  private func title(_ side: Panel) -> some View {
-    Text(side == .files ? "Files" : "Outline")
-      .textStyle(.noteTitle)
-      .foregroundStyle(Colors.text)
-      .padding(.leading, besideToggle(side) ? 70 : Tokens.marginIos)
-      .padding(.trailing, Tokens.marginIos)
-      .padding(.vertical, Tokens.fib13)
-      .accessibilityAddTraits(.isHeader)
-      .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
-  }
-
-  private func titleOpacity(_ side: Panel, offset: CGFloat) -> Double {
-    guard layout.tablet && layout.split else { return 1 }
-    guard panel?.shows(side) == true else { return 0 }
-    // The toolbar stays at its resting position until the finger lets go.
-    return max(0, 1 - abs(offset) / Tokens.fib8)
+  private func titleRise(_ side: Panel) -> CGFloat {
+    if layout.titlesAboveBar { return Tokens.fib8 }
+    return !layout.tablet && besideToggle(side) ? 58 : 0
   }
 
   private func sidebar(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
     let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
     let margins = layout.split ? windowInsets : layout.insets
     return VStack(alignment: .leading, spacing: 0) {
-      title(side)
-        .opacity(titleOpacity(side, offset: offset))
+      PanelTitle(side: side, besideToggle: besideToggle(side))
+        .foregroundStyle(layout.titlesAboveBar ? Color.clear : Colors.text)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
       content
     }
-    .padding(.top, max(0, margins.top - (layout.tablet ? (layout.split ? Tokens.fib8 : 0) : besideToggle(side) ? 58 : 0)))
+    .padding(.top, max(0, margins.top - titleRise(side)))
     .padding(.bottom, side == .files ? margins.bottom : 0)
     .contentMargins(.bottom, side == .outline ? margins.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
@@ -218,28 +203,94 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       let start = pan.location(in: pan.view).x - pan.translation(in: pan.view).x
       let side = layout.side(
         startX: start, velocityX: pan.velocity(in: nil).x, visible: visible, hasOutline: hasOutline)
-      swipe = Swipe(origin: visible, side: side, independent: layout.independent)
+      motion.swipe = Swipe(origin: visible, side: side, independent: layout.independent)
     }
-    guard var drag = swipe else { return }
+    guard var drag = motion.swipe else { return }
     let width = layout.travel(drag.side)
     guard width > 0 else {
-      swipe = nil
+      motion.swipe = nil
       return
     }
     drag.progress = pan.translation(in: nil).x / width
     switch pan.state {
     case .began, .changed:
-      swipe = drag
+      motion.swipe = drag
     case .ended:
       let speed = pan.velocity(in: nil).x / width
       let next = drag.destination(speed: speed)
       withAnimation(drag.spring(to: next, speed: speed)) {
         panel = next
-        swipe = nil
+        motion.swipe = nil
       }
     default:
-      withAnimation(.interpolatingSpring(settle)) { swipe = nil }
+      withAnimation(.interpolatingSpring(settle)) { motion.swipe = nil }
     }
+  }
+}
+
+private struct PanelTitle: View {
+  let side: Panel
+  let besideToggle: Bool
+
+  var body: some View {
+    Text(side == .files ? "Files" : "Outline")
+      .textStyle(.noteTitle)
+      .padding(.leading, besideToggle ? 70 : Tokens.marginIos)
+      .padding(.trailing, Tokens.marginIos)
+      .padding(.vertical, Tokens.fib13)
+  }
+}
+
+@Observable
+final class PanelMotion {
+  fileprivate var swipe: Swipe?
+
+  fileprivate func animate<Content: View>(_ panel: Panel?, @ViewBuilder content: @escaping (Reveal) -> Content) -> some View {
+    let rest = Reveal(panel?.shows(.files) == true ? 1 : 0, panel?.shows(.outline) == true ? 1 : 0)
+    return Motion(animatableData: swipe?.position ?? rest, content: content)
+      .transaction(value: panel) { transaction in
+        if transaction.animation == nil { transaction.animation = .interpolatingSpring(settle) }
+      }
+  }
+}
+
+// The iPad navigation bar blurs content below it while its buttons move.
+struct PanelTitles: View {
+  let layout: PanelLayout
+  let panel: Panel?
+  let motion: PanelMotion
+
+  var body: some View {
+    motion.animate(panel) { reveal in
+      HStack(spacing: 0) {
+        title(.files, reveal.first)
+        Spacer(minLength: 0)
+        title(.outline, reveal.second)
+      }
+    }
+    .foregroundStyle(Colors.text)
+    .padding(.top, max(0, layout.insets.top - Tokens.fib8))
+    .frame(maxHeight: .infinity, alignment: .top)
+    .ignoresSafeArea(.container)
+    .allowsHitTesting(false)
+    .accessibilityElement(children: .ignore)
+    .accessibilityHidden(true)
+  }
+
+  private func title(_ side: Panel, _ reveal: CGFloat) -> some View {
+    let edge: Alignment = side == .files ? .leading : .trailing
+    let shown = panel?.shows(side) == true
+    let width = layout.width(side)
+    return PanelTitle(side: side, besideToggle: side == .files)
+      .frame(width: width, alignment: .leading)
+      .mask(alignment: edge) {
+        // Buttons make room only on release. During a drag, also clip at the live panel edge.
+        Rectangle()
+          .frame(width: shown ? width : 0)
+          .animation(.interpolatingSpring(settle), value: shown)
+          .frame(width: width * min(1, max(0, reveal)), alignment: edge)
+          .clipped()
+      }
   }
 }
 

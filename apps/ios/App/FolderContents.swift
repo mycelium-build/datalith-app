@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FolderContents: View {
+  @State private var panelMotion = PanelMotion()
   @State private var directory: FolderIndex
   @Environment(\.colorScheme) private var appearance
   @Environment(\.scenePhase) private var phase
@@ -51,6 +52,11 @@ struct FolderContents: View {
               .navigationBarTitleDisplayMode(.inline)
               .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
           }
+          .overlay {
+            if layout.titlesAboveBar {
+              PanelTitles(layout: layout, panel: navigation.panel(layout), motion: panelMotion)
+            }
+          }
         }
       }
       .onChange(of: navigation.document?.entry.path, initial: true) { _, path in reading(path) }
@@ -86,7 +92,8 @@ struct FolderContents: View {
   private func workspace(_ layout: PanelLayout, windowInsets: EdgeInsets) -> some View {
     let rows = FileTree.rows(in: folder.children, expanded: expanded)
     let actions = actions(layout)
-    return SidePanels(layout: layout, windowInsets: windowInsets, panel: navigation.panelSelection(layout), hasOutline: navigation.document?.headings != nil) {
+    return SidePanels(layout: layout, windowInsets: windowInsets, panel: navigation.panelSelection(layout),
+      hasOutline: navigation.document?.headings != nil, motion: panelMotion) {
       FileTree(
         rows: rows, expanded: $expanded, reveal: reveal, selected: navigation.document?.entry.path,
         pick: { navigate(.open($0), layout) },
