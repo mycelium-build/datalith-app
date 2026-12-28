@@ -155,6 +155,7 @@ final class GraphSurface: UIView {
   private var display: CADisplayLink?
   private var working = false
   private var labels: Set<UInt32> = []
+  private var displayed: Set<Int> = []
   private var open: ((String) -> Void)?
   private var held: UInt32?
   private var dragOffset = CGPoint.zero
@@ -233,10 +234,14 @@ final class GraphSurface: UIView {
     if let flight {
       let progress = min(1, max(0, (time - flight.start) / 0.48))
       let fraction = Float(1 - pow(1 - progress, 3))
-      camera.zoom = flight.from.zoom + (flight.to.zoom - flight.from.zoom) * fraction
-      camera.panX = flight.from.panX + (flight.to.panX - flight.from.panX) * fraction
-      camera.panY = flight.from.panY + (flight.to.panY - flight.from.panY) * fraction
-      if progress == 1 { self.flight = nil }
+      let to = fitting ? graph.fit(width: Float(bounds.width), height: Float(bounds.height)) : flight.to
+      camera.zoom = flight.from.zoom + (to.zoom - flight.from.zoom) * fraction
+      camera.panX = flight.from.panX + (to.panX - flight.from.panX) * fraction
+      camera.panY = flight.from.panY + (to.panY - flight.from.panY) * fraction
+      if progress == 1 {
+        self.flight = nil
+        if fitting { fitAll() }
+      }
     } else if drift != .zero {
       let decay = pow(0.93, min(4, (time - previousTime) * 60))
       camera.panX += Float(drift.x * (1 - decay) / 0.07)
@@ -268,13 +273,23 @@ final class GraphSurface: UIView {
         graph.advance(budgetMicros: 1000, pinned: held)
       }.value
       working = false
+      let firstFrame = positions.isEmpty
       positions = frame.positions.withUnsafeBytes { bytes in
         stride(from: 0, to: bytes.count, by: 8).map { offset in
           CGPoint(x: CGFloat(bytes.loadUnaligned(fromByteOffset: offset, as: Float.self)),
             y: CGFloat(bytes.loadUnaligned(fromByteOffset: offset + 4, as: Float.self)))
         }
       }
-      if fitting && flight == nil { fitAll() }
+      if fitting && flight == nil {
+        fitAll()
+        if firstFrame && !positions.isEmpty && !UIAccessibility.isReduceMotionEnabled {
+          let full = camera
+          camera.zoom *= 0.12
+          camera.panX *= 0.12
+          camera.panY *= 0.12
+          fly(to: full, fitting: true)
+        }
+      }
       settled = frame.settled
       refresh()
     }
@@ -452,10 +467,17 @@ final class GraphSurface: UIView {
   private func drawLabels(_ points: [CGPoint], _ font: UIFont) {
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(Colors.text)]
     var occupied: [CGRect] = []
-    let overview = labels.isEmpty && active == nil
-    for i in model.nodes.indices {
-      let index = UInt32(i)
-      guard bounds.contains(points[i]), overview || labels.contains(index) else { continue }
+    let previous = displayed
+    displayed.removeAll(keepingCapacity: true)
+    let candidates = model.nodes.indices.filter {
+      bounds.contains(points[$0]) && (labels.isEmpty || labels.contains(UInt32($0)) || previous.contains($0))
+    }
+    let priority = { (i: Int) in
+      if self.active == UInt32(i) { return 0 }
+      if previous.contains(i) { return 1 }
+      return self.labels.contains(UInt32(i)) ? 2 : 3
+    }
+    for i in candidates.sorted(by: { priority($0) < priority($1) }) {
       let node = model.nodes[i]
       let text = node.label as NSString
       let size = text.size(withAttributes: attributes)
@@ -464,6 +486,7 @@ final class GraphSurface: UIView {
       let box = CGRect(origin: CGPoint(x: x, y: y), size: size)
       guard box.maxY <= bounds.height, !occupied.contains(where: { $0.intersects(box) }) else { continue }
       occupied.append(box.insetBy(dx: -4, dy: -2))
+      displayed.insert(i)
       UIGraphicsGetCurrentContext()?.setAlpha(light.node(i))
       text.draw(at: box.origin, withAttributes: attributes)
     }
