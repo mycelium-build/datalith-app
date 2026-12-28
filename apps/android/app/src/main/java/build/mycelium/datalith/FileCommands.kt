@@ -162,6 +162,7 @@ class FileCommands(
     fun copy(context: Context, value: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("Datalith", value))
+        if (android.os.Build.VERSION.SDK_INT < 33) notifyUser("Copied", error = false)
     }
 
     fun share(context: Context, entry: Entry) = perform {
