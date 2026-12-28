@@ -230,8 +230,7 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
         Text(section.name + "  " + rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
         BoardRows(actions, section, options, drag, target, scroll)
         if (column != null && board != null && board.createReason == null && actions.writable) {
-            Button({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.textOnAccent)) {
+            TextButton({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy) {
                 PixelIcon("plus", small = true)
                 Text("  New")
             }

@@ -187,8 +187,7 @@ fun TaskTools(page: Page, add: () -> Unit) {
         FilterButton(options.active) { filter = true }
         if (filter) TaskFilters(options, allTasks(page.text.orEmpty())) { filter = false }
     }
-    if (folder.writable) FilledIconButton(add, colors = IconButtonDefaults.filledIconButtonColors(
-        containerColor = colors.accent, contentColor = colors.textOnAccent)) { PixelIcon("plus", "Add a task") }
+    if (folder.writable) IconButton(add) { PixelIcon("todo-plus", "Add a task") }
 }
 
 @Composable
