@@ -10,7 +10,7 @@ enum BaseChange {
     var result = FileChange.Result(folder: folder)
     switch self {
     case let .definition(entry, original, source):
-      try folder.vault.editBase(path: entry.path, expected: original, source: source).save()
+      try folder.vault.save(path: entry.path, expected: original, data: source)
     case let .cell(request, key, expected, value):
       let edit = try request.editCell(row: key.row.index, column: UInt32(key.column), expected: expected, text: value)
       try edit.save()

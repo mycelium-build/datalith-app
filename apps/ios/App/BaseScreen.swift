@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BaseScreen: View {
+  @Environment(\.fileCommands) private var commands
   let entry: Entry
   let source: String
   let folder: OpenFolder
@@ -47,7 +48,7 @@ struct BaseScreen: View {
     .task(id: Request(source: source, name: place.name, revision: folder.revision)) { await load() }
     .onChange(of: place.options.group) { place.settings.wrappedValue.collapsed.removeAll() }
     .fullScreenCover(isPresented: $yaml) {
-      BaseYAML(entry: entry, original: source, save: write)
+      BaseYAML(entry: entry, original: source, data: data, save: write)
         .disabled(saving)
         .alert("Could Not Save", isPresented: errorAlert) {} message: { Text(failure ?? "") }
     }
@@ -182,7 +183,10 @@ struct BaseScreen: View {
         let result = try await Task.detached { [folder, opened] in
           try change.apply(folder, opened: opened)
         }.value
-        if case .definition = change { place.select(nil); yaml = false }
+        if case .definition(_, _, let text) = change {
+          yaml = false
+          if validateBase(source: text) != nil { commands?.perform(.notice("Saved with an error.")) }
+        }
         changed(result)
         failure = result.warning
       } catch {
