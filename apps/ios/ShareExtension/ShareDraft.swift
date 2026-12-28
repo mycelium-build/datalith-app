@@ -35,7 +35,13 @@ import SwiftUI
         failure = "Open a folder in Datalith Duo before sharing a note."
         return
       }
-      await open(first)
+      let last = UserDefaults.standard.dictionary(forKey: "lastShare") as? [String: String]
+      if let saved = recent.first(where: { $0.id == last?["vault"] }) {
+        await open(saved)
+        if destination == saved, let path = last?["folder"], folders.contains(path) { folder = path }
+      } else {
+        await open(first)
+      }
     } catch { failure = "This item couldn’t be read. Files can be up to 20 MB." }
   }
 
@@ -60,13 +66,14 @@ import SwiftUI
   }
 
   func save(_ complete: () -> Void) async {
-    guard ready, let vault, let item else { return }
+    guard ready, let vault, let item, let destination else { return }
     saving = true
     failure = nil
     do {
       try await Task.detached { [title, folder, caption] in
         try item.save(in: vault, folder: folder, title: title, caption: caption)
       }.value
+      UserDefaults.standard.set(["vault": destination.id, "folder": folder], forKey: "lastShare")
       complete()
     } catch {
       failure = "Couldn’t save this note. Check its name and folder."
