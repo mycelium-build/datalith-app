@@ -24,6 +24,7 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         action()
     }
 
+    val state = context.vaultState(tree)
     private val resolver = context.contentResolver
     private val journal = FileJournal(File(context.noBackupFilesDir, "provider-journal"), tree)
     private val rootId = DocumentsContract.getTreeDocumentId(tree)

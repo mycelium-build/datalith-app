@@ -227,7 +227,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
     fun savePending() {
         val current = folder ?: return
         val draft = current.ui.editing.draft ?: return
-        if (!draft.finishing && draft.error == null) viewModelScope.launch { draft.flush(current) }
+        if (draft.canAutosave) viewModelScope.launch { draft.flush(current) }
     }
 
     override fun onCleared() { folder?.close() }

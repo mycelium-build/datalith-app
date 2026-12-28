@@ -1,23 +1,52 @@
 package build.mycelium.datalith
 
+import android.content.SharedPreferences
 import androidx.compose.runtime.*
+import androidx.core.content.edit
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Only a confirmed save advances the expected bytes, even if typing continued during I/O. */
-class Draft(val page: Page, cursor: Int) {
+class Draft(val page: Page, cursor: Int, private val local: SharedPreferences? = null) {
     var source by mutableStateOf(page.source)
         private set
     var start by mutableIntStateOf(cursor)
     var end by mutableIntStateOf(cursor)
     var error by mutableStateOf<VaultException?>(null)
     var finishing by mutableStateOf(false)
+    val canAutosave get() = !finishing && error !is VaultException.Conflict
     private var expected = page.source
     private val lock = Mutex()
 
-    fun change(value: String) { source = value }
+    private val key = "note/" + page.entry.path
+    private val base = "original/" + page.entry.path
+
+    init {
+        local?.getString(key, null)?.let { pending ->
+            if (pending == page.source) clearLocal()
+            else {
+                expected = local.getString(base, null) ?: page.source
+                if (expected != page.source) error = VaultException.Conflict()
+                source = pending
+                start = cursor.coerceAtMost(source.length)
+                end = start
+            }
+        }
+    }
+
+    fun clearLocal() { local?.edit { remove(key); remove(base) } }
+
+    private fun checkpoint() {
+        if (source == expected && !lock.isLocked) clearLocal()
+        else local?.edit { putString(key, source); putString(base, expected) }
+    }
+
+    fun change(value: String) {
+        source = value
+        checkpoint()
+    }
 
     suspend fun save(write: suspend (String, String) -> Unit) = lock.withLock {
         val next = source
@@ -25,6 +54,8 @@ class Draft(val page: Page, cursor: Int) {
             withContext(NonCancellable) {
                 write(expected, next)
                 expected = next
+                error = null
+                if (source == next) clearLocal() else checkpoint()
             }
         }
     }
@@ -33,6 +64,7 @@ class Draft(val page: Page, cursor: Int) {
         try {
             val current = withContext(Dispatchers.IO) { folder.vault.readText(page.entry.path) }
             if (current != expected) throw VaultException.Conflict()
+            error = null
             true
         } catch (e: CancellationException) {
             throw e
@@ -43,6 +75,7 @@ class Draft(val page: Page, cursor: Int) {
     }
 
     suspend fun flush(folder: Folder): Boolean {
+        if (error is VaultException.Conflict) return false
         return try {
             save { previous, next ->
                 withContext(Dispatchers.IO) {
@@ -73,7 +106,7 @@ class Editing(private val folder: Folder) {
     fun begin(page: Page, at: Int) {
         if (folder.writable && page.note != null && draft == null) {
             val first = if (page.note.propertyError == null) bodyStart(page.source) else 0
-            draft = Draft(page, at.coerceIn(first, page.source.length))
+            draft = Draft(page, at.coerceIn(first, page.source.length), folder.provider?.state)
         }
     }
 
@@ -96,6 +129,7 @@ class Editing(private val folder: Folder) {
             folder.ui.tabs.all.filter { it.page?.entry == entry }.forEach { it.reload(updated) }
             if (copyPage != null) folder.ui.tabs.show(copyPage, Visit.Open)
             if (!useOther) folder.ui.tabs.current.readingOffset = current.end
+            current.clearLocal()
             draft = null
         } catch (e: CancellationException) {
             throw e

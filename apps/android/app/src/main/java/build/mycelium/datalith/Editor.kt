@@ -38,9 +38,12 @@ fun Editor(folder: Folder, draft: Draft) {
     }
     BackHandler { if (pad || find) keyboard() else done() }
     LaunchedEffect(draft) {
-        snapshotFlow { draft.source }.collectLatest {
+        snapshotFlow { draft.source to draft.canAutosave }.collectLatest {
             delay(450)
-            if (draft.error == null && !draft.finishing) draft.flush(folder)
+            while (draft.canAutosave) {
+                if (draft.flush(folder)) break
+                delay(3000)
+            }
         }
     }
     val ime = WindowInsets.ime
