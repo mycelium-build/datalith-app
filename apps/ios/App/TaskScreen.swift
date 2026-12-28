@@ -18,6 +18,10 @@ struct TaskScreen: View {
   @State private var collapsed: Set<UInt64> = []
   @State private var editing: TaskRow?
   @State private var adding = false
+  @State private var draft = NewTask()
+  @State private var inserted: UInt64?
+  @State private var glowing = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var writes = TaskWrites()
   private var current: String { writes.pending ?? source }
   private struct Removed: Identifiable {
@@ -40,28 +44,16 @@ struct TaskScreen: View {
   var body: some View {
     let list = filters.list(current, collapsed: collapsed, query: query, doneLast: doneLast)
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 0) {
-        if finding {
-          FindInView(query: $query) { finding = false }.padding(.bottom, Tokens.fib13)
-        }
-        FileTitle(entry: entry).padding(.bottom, Tokens.fib13)
-        header(list)
-        ForEach(list.rows, id: \.line) { row in
-          TaskLine(row: row, collapsed: collapsed.contains(row.line),
-            toggle: { persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
-            edit: { editing = row },
-            fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
-            .disabled(folder.readOnly || adding)
-            .background(lit == row.line ? Colors.highlight : .clear)
-            .id(row.line)
-        }
-      }
-      .scrollTargetLayout()
-      .padding(.horizontal, Tokens.marginIos)
-      .padding(.bottom, layout.insets.bottom + Tokens.fib13)
-      .frame(maxWidth: Tokens.measure)
+      rows(list)
+    }
+    .overlay {
+      if adding { Color.clear.contentShape(Rectangle()).onTapGesture { adding = false } }
     }
     .scrollPosition($position)
+    .task(id: inserted) { await showNewTask() }
+    .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { _, _ in
+      if glowing, let inserted { position.scrollTo(id: inserted, anchor: .center) }
+    }
     .task(id: passage) {
       if let passage { await reveal(passage) }
     }
@@ -86,6 +78,32 @@ struct TaskScreen: View {
     .alert("Task Could Not Be Saved", isPresented: editing == nil ? errorAlert : .constant(false)) {} message: {
       Text(failure ?? "")
     }
+  }
+
+  private func rows(_ list: TaskList) -> some View {
+    LazyVStack(alignment: .leading, spacing: 0) {
+      if finding {
+        FindInView(query: $query) { finding = false }.padding(.bottom, Tokens.fib13)
+      }
+      FileTitle(entry: entry).padding(.bottom, Tokens.fib13)
+      header(list)
+      if list.rows.isEmpty {
+        Text("No tasks found.").foregroundStyle(Colors.textMuted).padding(.vertical, Tokens.fib13)
+      }
+      ForEach(list.rows, id: \.line) { row in
+        TaskLine(row: row, collapsed: collapsed.contains(row.line),
+          toggle: { persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
+          edit: { editing = row },
+          fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
+          .disabled(folder.readOnly || adding)
+          .background(highlight(row.line))
+          .id(row.line)
+      }
+    }
+    .scrollTargetLayout()
+    .padding(.horizontal, Tokens.marginIos)
+    .padding(.bottom, layout.insets.bottom + Tokens.fib13 + (inserted == nil ? 0 : layout.size.height / 2))
+    .frame(maxWidth: Tokens.measure)
   }
 
   private func reveal(_ hit: Passage) async {
@@ -128,7 +146,7 @@ struct TaskScreen: View {
 
   @ViewBuilder private var bottom: some View {
     if adding {
-      NewTaskForm(tags: tags, save: { persist(addTask(source: current, input: $0)) }, cancel: { adding = false })
+      NewTaskForm(tags: tags, draft: $draft, save: add, cancel: { adding = false })
         .background(.regularMaterial)
         .padding(.bottom, layout.insets.bottom)
         .frame(maxWidth: Tokens.measure)
@@ -183,6 +201,32 @@ struct TaskScreen: View {
       .foregroundStyle(Colors.textSelected)
       .background(Colors.tintSoft, in: Capsule())
     }
+  }
+
+  private func highlight(_ line: UInt64) -> Color {
+    if glowing && inserted == line { return Colors.accent.opacity(0.25) }
+    return lit == line ? Colors.highlight : .clear
+  }
+
+  private func add(_ input: String, more: Bool) {
+    let next = addTask(source: current, input: input)
+    filters = TaskFilters(sort: filters.sort, reverse: filters.reverse)
+    finding = false
+    query = ""
+    inserted = UInt64(next.count(where: \.isNewline) - 1)
+    persist(next)
+    adding = more
+    draft = NewTask()
+  }
+
+  private func showNewTask() async {
+    guard let inserted else { return }
+    glowing = true
+    await Task.yield()
+    guard !Task.isCancelled else { return }
+    withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: inserted, anchor: .center) }
+    do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
+    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { glowing = false }
   }
 
   private func edit(_ fields: TaskFields, child: String) {
