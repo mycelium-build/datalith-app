@@ -137,9 +137,10 @@ struct BaseScroll: ViewModifier {
   func body(content: Content) -> some View {
     content
       .scrollPosition($position)
-      .onChange(of: focus) { _, y in
-        // Leave the frozen column labels and half a row above the field, even on a short keyboard viewport.
-        if let y { position.scrollTo(y: max(0, y - 2 * Tokens.rowIos)) }
+      .onChange(of: focus) { reveal() }
+      // The last rows can only move up once the keyboard has shortened the viewport.
+      .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.bottom } action: { _, _ in
+        reveal()
       }
       .onChange(of: view, initial: true) {
         guard view != nil else { return }
@@ -151,5 +152,10 @@ struct BaseScroll: ViewModifier {
       } action: { _, value in
         if view != nil { remember(max(0, value)) }
       }
+  }
+
+  private func reveal() {
+    // Leave the frozen column labels and half a row above the field, even on a short keyboard viewport.
+    if let focus { position.scrollTo(y: max(0, focus - 2 * Tokens.rowIos)) }
   }
 }
