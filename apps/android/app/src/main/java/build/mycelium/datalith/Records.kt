@@ -3,6 +3,7 @@ package build.mycelium.datalith
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.snapping.*
@@ -25,6 +26,15 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
     val data = actions.data
     val table = data.view.kind == BaseKind.TABLE
     val horizontal = rememberScrollState()
+    val edit = actions.writer.cell
+    if (edit != null) {
+        val verticalDrag by scroll.interactionSource.collectIsDraggedAsState()
+        val horizontalDrag by horizontal.interactionSource.collectIsDraggedAsState()
+        LaunchedEffect(verticalDrag, horizontalDrag) {
+            if ((verticalDrag || horizontalDrag) && edit.issue == null) actions.writer.finishCell()
+        }
+        RestoreCellOnError(edit, scroll, horizontal)
+    }
     val cols = data.names.indices.filter { it !in options.hidden && it != data.first }
     if (table) TableLine(actions, null, cols, horizontal)
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = Tokens.barAndroid * 2)) {
@@ -114,8 +124,11 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
     val cell = row.cells[index]
     val uri = LocalUriHandler.current
     val selected = actions.selected
-    val border = if (selected?.row?.path == row.path && selected.column == index) Modifier.border(Tokens.focusWidth, colors.accent) else Modifier
-    val modifier = Modifier.fillMaxWidth().then(border).combinedClickable(
+    if (selected?.row?.path == row.path && selected.column == index) {
+        actions.writer.cell?.let { CellEditor(actions.writer, it) }
+        return
+    }
+    val modifier = Modifier.fillMaxWidth().combinedClickable(
         onClick = {
             actions.cell(row, index)
         },
@@ -263,5 +276,18 @@ private fun Cover(actions: BaseActions, path: String) {
     image?.let {
         Image(it, path, Modifier.fillMaxWidth().aspectRatio(layout?.aspectRatio?.takeIf { ratio -> ratio > 0 } ?: 1.4f),
             contentScale = if (layout?.contain == true) ContentScale.Fit else ContentScale.Crop)
+    }
+}
+
+@Composable
+private fun RestoreCellOnError(edit: CellDraft, scroll: LazyListState, horizontal: ScrollState) {
+    val position = remember(edit) { Triple(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, horizontal.value) }
+    if (edit.issue != null) {
+        LaunchedEffect(edit.issue, scroll.isScrollInProgress, horizontal.isScrollInProgress) {
+            if (!scroll.isScrollInProgress && !horizontal.isScrollInProgress) {
+                scroll.scrollToItem(position.first, position.second)
+                horizontal.scrollTo(position.third)
+            }
+        }
     }
 }

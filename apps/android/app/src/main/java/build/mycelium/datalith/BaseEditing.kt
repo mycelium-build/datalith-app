@@ -11,11 +11,11 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.*
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -28,18 +28,17 @@ import kotlinx.coroutines.*
 
 class CellDraft(val input: SelectedCell, val data: BaseData) {
     val original = input.row.cells[input.column].raw
-    var value by mutableStateOf(TextFieldValue(original, TextRange(0, original.length)))
+    val value = TextFieldState(original, TextRange(0, original.length))
     var expected by mutableStateOf<String?>(null)
     var failure by mutableStateOf<String?>(null)
     val issue get() = failure ?: validation
-    val validation get() = data.request.cellError(input.row.index, input.column.toUInt(), value.text)
+    val validation get() = data.request.cellError(input.row.index, input.column.toUInt(), value.text.toString())
 }
 
 @Composable
-fun CellEditor(writer: BaseWriter, edit: CellDraft) {
+fun CellSession(writer: BaseWriter, edit: CellDraft) {
     val folder = LocalFiles.current.folder
     val input = edit.input
-    val focus = remember(edit) { FocusRequester() }
     LaunchedEffect(edit) {
         try {
             edit.expected = withContext(Dispatchers.IO) { folder.vault.readText(input.row.path) }
@@ -49,8 +48,6 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
             edit.failure = "This file is unavailable."
         }
     }
-    val ready = edit.expected != null && !writer.busy
-    LaunchedEffect(edit, ready) { if (ready) focus.requestFocus() }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, writer) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -60,18 +57,33 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     BackHandler { writer.finishCell() }
-    val issue = edit.issue
-    val label = input.row.path.substringAfterLast('/').substringBeforeLast('.') + " · " + edit.data.names[input.column]
-    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8, vertical = Tokens.fib5),
+    edit.issue?.let { problem ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
+            Text(problem, Modifier.weight(1f), color = colors.danger)
+            IconButton({ writer.cell = null }, enabled = !writer.busy) { PixelIcon("close", "Cancel") }
+        }
+        if (!WindowInsets.isImeVisible) Spacer(Modifier.height(Tokens.barAndroid + 24.dp))
+    }
+}
+
+@Composable
+fun CellEditor(writer: BaseWriter, edit: CellDraft) {
+    val focus = remember(edit) { FocusRequester() }
+    val ready = edit.expected != null && !writer.busy
+    LaunchedEffect(edit, ready) { if (ready) focus.requestFocus() }
+    Row(Modifier.fillMaxWidth().border(Tokens.focusWidth, colors.accent).padding(start = Tokens.fib8),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ writer.cell = null }, enabled = !writer.busy) { PixelIcon("close", "Cancel") }
-        TextField(edit.value, { edit.value = it; edit.failure = null }, Modifier.weight(1f).focusRequester(focus),
-            enabled = ready, singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(),
+        androidx.compose.foundation.text.BasicTextField(
+            edit.value,
+            Modifier.weight(1f).focusRequester(focus), enabled = ready,
+            lineLimits = TextFieldLineLimits.SingleLine, textStyle = styles.uiSecondary.copy(color = colors.text),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onDone = { writer.finishCell() }),
-            label = { Text(label) }, isError = issue != null,
-            supportingText = issue?.let { { Text(it) } })
-        FilledIconButton({ writer.finishCell() }, enabled = ready && issue == null) { PixelIcon("check", "Save value") }
+            onKeyboardAction = { writer.finishCell() },
+        )
+        IconButton({ writer.finishCell() }, enabled = ready && edit.validation == null) {
+            PixelIcon("check", "Save value", colors.accent)
+        }
     }
 }
 

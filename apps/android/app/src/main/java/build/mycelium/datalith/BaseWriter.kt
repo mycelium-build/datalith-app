@@ -16,14 +16,15 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
         val edit = cell
         if (edit == null) return next()
         if (busy) return
-        if (edit.value.text == edit.original) {
+        val replacement = edit.value.text.toString()
+        if (replacement == edit.original) {
             cell = null
             return next()
         }
         val expected = edit.expected ?: return
-        if (edit.issue != null) return
+        if (edit.validation != null) return
+        edit.failure = null
         val key = edit.input
-        val replacement = edit.value.text
         perform {
             saveEdit(key.row.path) {
                 edit.data.request.editCell(key.row.index, key.column.toUInt(), expected, replacement)

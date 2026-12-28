@@ -10,8 +10,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.*
 
 data class Section(val name: String, val rows: List<BaseRecord>, val summaries: List<BaseSummary>, val board: Int? = null)
 data class SelectedCell(val row: BaseRecord, val column: Int)
@@ -129,14 +127,6 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
     }
     val visible = data?.request
     DisposableEffect(visible) { onDispose { if (writer.cell?.data?.request !== visible) visible?.cancel() } }
-    val autosave = remember(writer) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && writer.cell != null) writer.finishCell()
-                return Offset.Zero
-            }
-        }
-    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top = Tokens.fib8)) {
         val loaded = data
         if (loaded == null) {
@@ -149,13 +139,10 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
             }
         } else {
             val actions = remember(loaded) { BaseActions(loaded, commands, open) }
-            Column(Modifier.weight(1f).nestedScroll(autosave)) {
+            Column(Modifier.weight(1f)) {
                 BaseContent(page, scroll, actions, options, { name = it; showBars(); scroll.requestScrollToItem(0) }, { yaml = true })
             }
-            writer.cell?.let { edit ->
-                key(edit) { CellEditor(writer, edit) }
-                if (!WindowInsets.isImeVisible) Spacer(Modifier.height(Tokens.barAndroid + 32.dp))
-            }
+            writer.cell?.let { edit -> key(edit) { CellSession(writer, edit) } }
         }
     }
     if (yaml) YamlEditor(page, close = { yaml = false }, saved = { yaml = false; name = null })
