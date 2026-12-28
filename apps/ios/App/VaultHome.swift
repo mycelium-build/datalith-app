@@ -81,7 +81,7 @@ struct VaultHome: View {
       .frame(minHeight: Tokens.rowIos)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 
   private func row(_ item: SavedFolder) -> some View {
@@ -109,7 +109,7 @@ struct VaultHome: View {
       }
       .accessibilityLabel("Remove \(item.name) from Recents")
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 }
 

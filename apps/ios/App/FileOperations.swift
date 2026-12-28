@@ -143,6 +143,7 @@ struct FileOperations: ViewModifier {
             try folder.vault.save(path: path, expected: previous, data: text)
             return NoteSource(text, path: path, catalog: folder.catalog, editable: true)
           }.value
+          Feedback.tick()
           navigation.update(OpenDocument(entry: entry, content: .note(note), headings: note.headings))
           if checks[path] == text { break }
           previous = text
@@ -374,7 +375,7 @@ private struct DestinationPicker: View {
         }.accessibilityLabel(open ? "Collapse \(title)" : "Expand \(title)")
       }
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
     .background(selected == path ? Colors.selection : .clear)
   }
 }

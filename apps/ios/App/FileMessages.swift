@@ -79,6 +79,7 @@ struct FileMessage: View {
       })
     .task(id: message) {
       withAnimation(animation) { visible = true }
+      if error { Feedback.reject() }
       UIAccessibility.post(notification: .announcement, argument: message)
       let deadline = (created ?? .now) + .seconds(undo == nil && !error ? 5 : 8)
       try? await Task.sleep(until: deadline, clock: .continuous)

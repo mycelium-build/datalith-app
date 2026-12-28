@@ -98,7 +98,7 @@ struct FileTree: View {
       .background(active ? Colors.selection : .clear)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
     .contextMenu {
       FileMenu(entry: entry)
     }

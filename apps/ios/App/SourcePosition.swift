@@ -85,7 +85,7 @@ struct ReadingLink: ViewModifier {
         commands?.perform(.notice("“\(target.removingPercentEncoding ?? target)” doesn’t exist."))
       } else { commands?.perform(.notice("This link is unavailable.")) }
     } label: { content.contentShape(Rectangle()) }
-      .buttonStyle(.plain)
+      .buttonStyle(TouchStyle())
       .accessibilityLabel(label)
       .accessibilityAddTraits(.isLink)
       .contextMenu {

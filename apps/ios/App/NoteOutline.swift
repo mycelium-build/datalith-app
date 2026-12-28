@@ -53,7 +53,7 @@ struct NoteOutline: View {
         .background(active ? Colors.selection : .clear)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
     .accessibilityAddTraits(active ? .isSelected : [])
   }
 }

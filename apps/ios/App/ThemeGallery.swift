@@ -85,6 +85,7 @@ struct ThemeGallery: View {
         }
       }
     }
+    .buttonStyle(TouchStyle(card: true))
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 

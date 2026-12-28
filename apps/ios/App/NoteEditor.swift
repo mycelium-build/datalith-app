@@ -72,7 +72,10 @@ struct NoteEditor: View {
     .onChange(of: phase) { _, value in
       if value != .active { draft.flush() }
     }
-    .onChange(of: draft.error) { _, error in conflict = error == .Conflict }
+    .onChange(of: draft.error) { _, error in
+      if error != nil { Feedback.reject() }
+      conflict = error == .Conflict
+    }
     .alert("“\(draft.entry.title)” changed elsewhere", isPresented: $conflict) {
       Button("Keep Both") { finish(copy: true) }
       Button("Use the Other Version", role: .destructive) { draft.useOtherVersion(done: finished) }

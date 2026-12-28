@@ -72,7 +72,7 @@ struct SettingsPage<Content: View>: View {
     .horizontalSheetBar()
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 }
 
