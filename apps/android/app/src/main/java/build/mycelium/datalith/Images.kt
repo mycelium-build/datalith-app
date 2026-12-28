@@ -188,8 +188,8 @@ fun PhotoViewer(photo: Photo, onTop: Boolean, close: () -> Unit) {
         }.semantics { stateDescription = "${(picture.zoom * 100).toInt()}%" })
         FilledIconButton(::returnPhoto, Modifier.graphicsLayer { alpha = reveal.value }.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp)
             .size(Tokens.barAndroid), colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = Color.White.copy(alpha = .92f), contentColor = Color.Black)) {
-            PixelIcon("close", "Close image", tint = Color.Black)
+                containerColor = Color(0xEB2B2B2B), contentColor = Color.White)) {
+            PixelIcon("close", "Close image")
         }
     }
 }
