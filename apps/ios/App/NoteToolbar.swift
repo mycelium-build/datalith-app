@@ -26,10 +26,7 @@ struct NoteToolbar: ToolbarContent {
       ToolbarItem(placement: .topBarLeading) {
         toggle(.files, "Files", .panelLeft, .panelLeftFilled)
       }
-      ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) {
-        toggle(.outline, "Outline", .panelRight, .panelRightFilled)
-          .disabled(tabs.current.document?.headings == nil)
-      }
+      if column { outlineToggle(.topBarLeading) }
       if column { ToolbarSpacer(.fixed, placement: .topBarLeading) }
     }
     if !column && layout.split && panel == .files {
@@ -39,6 +36,7 @@ struct NoteToolbar: ToolbarContent {
       history
     }
     editTools
+    if layout.split && !column { outlineToggle(.topBarTrailing) }
     if #available(iOS 27.1, *) {
       tabCount.axisBehavior(.verticalPreferred)
       create(.bottomBar).axisBehavior(.verticalPreferred)
@@ -48,6 +46,13 @@ struct NoteToolbar: ToolbarContent {
     }
     if !column && layout.split && panel == .outline {
       panelSpace
+    }
+  }
+
+  @ToolbarContentBuilder private func outlineToggle(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
+    ToolbarItem(placement: placement) {
+      toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+        .disabled(tabs.current.document?.headings == nil)
     }
   }
 
@@ -101,19 +106,17 @@ struct NoteToolbar: ToolbarContent {
     }
     if !editing { ToolbarItemGroup(placement: .topBarLeading) { history } }
     if !layout.stackedTabs(panel) {
+      let extraTools: CGFloat = if case .text = tabs.current.document?.content { 64 } else { 0 }
       ToolbarItem(placement: .topBarLeading) {
         TabletTabs(tabs: tabs, actions: actions)
-          .frame(width: layout.documentWidth(panel) - (files ? 384 : 444))
+          .frame(width: layout.documentWidth(panel) - (files ? 384 : 444) - extraTools)
       }.sharedBackgroundVisibility(.hidden)
     }
     if !editing && hasNote {
       ToolbarItem(placement: .topBarTrailing) { pen }
     }
     if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }
-    ToolbarItem(placement: .topBarTrailing) {
-      toggle(.outline, "Outline", .panelRight, .panelRightFilled)
-        .disabled(tabs.current.document?.headings == nil)
-    }
+    outlineToggle(.topBarTrailing)
     if !editing { create(.topBarTrailing) }
     if outline {
       ToolbarItem(placement: .topBarTrailing) {

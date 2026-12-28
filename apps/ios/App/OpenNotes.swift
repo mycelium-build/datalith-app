@@ -182,6 +182,7 @@ struct TabletTabs: View {
         PixelIcon(.plus, size: Tokens.iconSm)
           .frame(width: Tokens.fib34, height: Tokens.fib34)
           .background(Colors.surfaceControl, in: Circle())
+          .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .accessibilityLabel("New Tab")
