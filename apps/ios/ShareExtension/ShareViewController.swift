@@ -54,9 +54,16 @@ private struct ShareForm: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.fib13) {
-          if let item = draft.item {
+          if draft.saved {
+            Label("Saved", systemImage: "checkmark").textStyle(.uiStrong)
+              .frame(maxWidth: .infinity)
+              .onAppear { UIAccessibility.post(notification: .announcement, argument: "Saved") }
+          } else if let item = draft.item {
             Text("Title").textStyle(.uiStrong)
             field("Title", Binding(get: { draft.title }, set: draft.rename))
+            if let error = draft.problem {
+              Text(error).textStyle(.uiSecondary).foregroundStyle(Colors.danger)
+            }
             preview(item)
             destinations
           } else if draft.failure == nil {
@@ -71,7 +78,7 @@ private struct ShareForm: View {
       }
       .scrollDismissesKeyboard(.interactively)
       .background(Colors.surface)
-      .safeAreaInset(edge: .bottom) { confirm }
+      .safeAreaInset(edge: .bottom) { if !draft.saved { confirm } }
       .navigationTitle("New Note")
       .navigationBarTitleDisplayMode(.inline)
       .sheetClose(close)

@@ -4,6 +4,7 @@ import SwiftUI
   let recent = SavedFolder.recent
   private(set) var item: IncomingShare?
   private(set) var saving = false
+  private(set) var saved = false
   private(set) var failure: String?
   private(set) var folders: [String] = []
   private(set) var destination: SavedFolder?
@@ -17,8 +18,10 @@ import SwiftUI
     return title != item.title || caption != item.text
   }
 
+  var problem: String? { invalidNameText(name: title) }
+
   var ready: Bool {
-    item != nil && vault != nil && !saving && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    item != nil && vault != nil && !saving && problem == nil
   }
 
   func rename(_ name: String) { title = name }
@@ -74,6 +77,8 @@ import SwiftUI
         try item.save(in: vault, folder: folder, title: title, caption: caption)
       }.value
       UserDefaults.standard.set(["vault": destination.id, "folder": folder], forKey: "lastShare")
+      saved = true
+      try? await Task.sleep(for: .milliseconds(1300))
       complete()
     } catch {
       failure = "Couldn’t save this note. Check its name and folder."
