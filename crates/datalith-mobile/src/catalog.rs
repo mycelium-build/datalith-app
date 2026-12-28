@@ -56,6 +56,7 @@ pub struct MobileCatalog {
     pending: Mutex<Option<Snapshot>>,
     failed: AtomicBool,
     cache_busy: AtomicBool,
+    retry_queued: AtomicBool,
     verification: Mutex<Verification>,
     owner: Weak<Self>,
     pub(crate) session: Option<Arc<MobileVault>>,
@@ -389,6 +390,7 @@ impl MobileVault {
             pending: Mutex::new(Some(Snapshot::new())),
             failed: AtomicBool::new(false),
             cache_busy: AtomicBool::new(false),
+            retry_queued: AtomicBool::new(false),
             session: Some(self.clone()),
         });
         let _guard = self.mutation.lock().map_err(|_| VaultError::Unavailable)?;
@@ -426,6 +428,7 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
         pending: Mutex::default(),
         failed: AtomicBool::new(false),
         cache_busy: AtomicBool::new(false),
+        retry_queued: AtomicBool::new(false),
         session: None,
     })
 }
@@ -511,9 +514,37 @@ impl MobileCatalog {
         }
         // A cache error must never make the caller retry a committed provider write.
         if let Err(error) = self.apply(removed, changes, None) {
-            self.cache_busy
-                .store(matches!(error, VaultError::CacheBusy), Ordering::Release);
-            self.failed.store(true, Ordering::Release);
+            self.update_failed(&error);
+        }
+    }
+
+    fn update_failed(&self, error: &VaultError) {
+        self.cache_busy
+            .store(matches!(error, VaultError::CacheBusy), Ordering::Release);
+        self.failed.store(true, Ordering::Release);
+        self.retry_scan();
+    }
+
+    // Re-read the provider instead of replaying a write that may already be obsolete.
+    fn retry_scan(&self) {
+        if self.retry_queued.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let owner = self.owner.clone();
+        if std::thread::Builder::new()
+            .name("catalog-retry".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_millis(500));
+                if let Some(catalog) = owner.upgrade() {
+                    catalog.retry_queued.store(false, Ordering::Release);
+                    if catalog.failed.load(Ordering::Acquire) {
+                        let _ = catalog.refresh();
+                    }
+                }
+            })
+            .is_err()
+        {
+            self.retry_queued.store(false, Ordering::Release);
         }
     }
 
@@ -595,6 +626,8 @@ impl MobileCatalog {
                 self.failed.store(result.is_err(), Ordering::Release);
                 if result.is_ok() {
                     self.begin_verification()?;
+                } else if matches!(result, Err(VaultError::CacheBusy)) {
+                    self.retry_scan();
                 }
                 return result;
             }

@@ -25,6 +25,22 @@ pub struct Indexer {
     file_types: RegisteredFileTypes,
 }
 
+fn writer(index: &Index) -> tantivy::Result<IndexWriter<TantivyDocument>> {
+    use std::time::{Duration, Instant};
+    use tantivy::{TantivyError, directory::error::LockError};
+    let start = Instant::now();
+    loop {
+        match index.writer(INDEX_WRITER_BUDGET) {
+            Err(TantivyError::LockFailure(LockError::LockBusy, _))
+                if start.elapsed() < Duration::from_secs(30) =>
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+}
+
 impl Indexer {
     pub(crate) fn apply(&self, removed: &[PathBuf], changed: &[PathBuf]) -> tantivy::Result<()> {
         self.apply_snapshot(removed, changed, None)
@@ -36,7 +52,7 @@ impl Indexer {
         changed: &[PathBuf],
         snapshot: Option<&source::Snapshot>,
     ) -> tantivy::Result<()> {
-        let mut writer: IndexWriter<TantivyDocument> = self.index.writer(INDEX_WRITER_BUDGET)?;
+        let mut writer = writer(&self.index)?;
         for path in removed.iter().chain(changed) {
             writer.delete_term(Term::from_field_text(
                 self.path_field,
@@ -94,12 +110,12 @@ impl Indexer {
         catalogued_paths: &[PathBuf],
         snapshot: Option<&source::Snapshot>,
     ) -> Result<()> {
+        // Decide what to add only after any previous window has committed its index.
+        let mut writer = writer(&self.index)?;
         let reader = self.index.reader()?;
         let num_docs = reader.searcher().num_docs();
 
         if snapshot.is_none() && num_docs == 0 && !catalogued_paths.is_empty() {
-            let mut writer: IndexWriter<TantivyDocument> =
-                self.index.writer(INDEX_WRITER_BUDGET)?;
             let files = catalogued_paths
                 .iter()
                 .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
@@ -115,7 +131,7 @@ impl Indexer {
             )?;
             writer.commit()?;
         } else {
-            incremental_update(self, catalogued_paths, snapshot)?;
+            incremental_update(self, &mut writer, catalogued_paths, snapshot)?;
         }
         Ok(())
     }
@@ -213,6 +229,7 @@ fn fingerprint(path: &Path, snapshot: Option<&source::Snapshot>) -> Option<u64> 
 
 fn incremental_update(
     indexer: &Indexer,
+    writer: &mut IndexWriter<TantivyDocument>,
     catalogued_paths: &[PathBuf],
     snapshot: Option<&source::Snapshot>,
 ) -> tantivy::Result<()> {
@@ -257,8 +274,6 @@ fn incremental_update(
         }
     }
 
-    let mut writer: IndexWriter<TantivyDocument> = index.writer(INDEX_WRITER_BUDGET)?;
-
     for (path, old_fp) in &indexed_paths {
         match current.get(path) {
             Some(&new_fp) if new_fp == *old_fp => {}
@@ -274,7 +289,7 @@ fn incremental_update(
         .collect();
 
     add_files(
-        &writer,
+        writer,
         &changed_files,
         snapshot,
         path_field,

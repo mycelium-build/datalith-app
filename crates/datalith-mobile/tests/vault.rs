@@ -3210,7 +3210,31 @@ fn check_note_priority() {
     }
 }
 
+fn check_saved_during_another_scan(data: &Path) {
+    let dir = scratch("busy-save");
+    let id = "busy-save";
+    fs::write(dir.join("Note.md"), "before").unwrap();
+    let vault = Arc::new(open(&dir, false));
+    let catalog = vault.clone().open_catalog(id).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let lock = fs::File::open(provider_cache(data, id).join("scan.lock")).unwrap();
+    lock.try_lock().unwrap();
+    vault
+        .save("Note.md".into(), "before".into(), "orchard")
+        .unwrap();
+    drop(lock);
+    let start = std::time::Instant::now();
+    while catalog.state() != IndexState::Ready && start.elapsed().as_secs() < 8 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(catalog.state(), IndexState::Ready);
+    assert!(!catalog.search("orchard").unwrap().is_empty());
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn check_concurrent_reopen(data: &Path) {
+    check_saved_during_another_scan(data);
     let dir = scratch("concurrent-reopen");
     let id = "concurrent-reopen";
     fs::write(dir.join("Note.md"), "ready").unwrap();
