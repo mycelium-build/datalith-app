@@ -177,7 +177,7 @@ struct BaseRows: View {
             ForEach(section.stats.indices, id: \.self) { index in
               let stat = section.stats[index]
               HStack(spacing: Tokens.fib5) {
-                Text(stat.title.localizedCaseInsensitiveContains("sum") ? "Σ" : "x̄")
+                Text(stat.title == "Sum" ? "Σ" : stat.title == "Average" ? "x̄" : stat.title)
                   .accessibilityLabel(stat.title)
                 Text(stat.label)
                 Text(stat.text).foregroundStyle(Colors.text)

@@ -132,9 +132,9 @@ struct BaseYAML: View {
 
   init(_ text: String, index: Int, properties: [String]) {
     self.text = text
-    self.properties = (properties + ["title", "author", "status", "rating", "pages", "progress", "cover",
+    self.properties = (properties + [
       "file.name", "file.tags", "file.links", "file.backlinks", "file.mtime", "file.ctime", "file.size",
-      "formula.completion", "formula.score"]).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    ]).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     let issue = validateBase(source: text)
     self.issue = issue
     let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
