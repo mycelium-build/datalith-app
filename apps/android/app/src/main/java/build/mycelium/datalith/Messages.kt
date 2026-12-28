@@ -28,7 +28,7 @@ fun BoxScope.Messages(commands: FileCommands) {
     val items = commands.messages
     val accessibility = LocalAccessibilityManager.current
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
-        .padding(start = 12.dp, end = 12.dp, bottom = Tokens.barAndroid + Tokens.fib34).verticalScroll(rememberScrollState()),
+        .padding(start = 12.dp, end = 12.dp, bottom = maxOf(commands.findHeight, Tokens.barAndroid + Tokens.fib34)).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { notice ->
             key(notice) {

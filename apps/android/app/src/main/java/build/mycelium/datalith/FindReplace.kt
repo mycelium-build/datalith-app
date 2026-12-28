@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.text.Spanned
+import androidx.compose.ui.layout.onSizeChanged
 import android.text.style.BackgroundColorSpan
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +23,9 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
     val matches = remember(source, results) { results.find(source) }
     val current = results.current(matches)
     val palette = colors
+    val files = LocalFiles.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    DisposableEffect(files) { onDispose { files.findHeight = androidx.compose.ui.unit.Dp(0f) } }
     LaunchedEffect(Unit) { focus.requestFocus() }
     DisposableEffect(matches, current) {
         matches.forEach { range ->
@@ -40,8 +44,12 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
         val cursor = if (all) 0u else (current.first + replacement.length).toUInt()
         field.applyChange(EditorChange(updated, cursor, cursor))
         results.selectAfter(updated, cursor.toInt())
+        if (all) {
+            val label = if (matches.size == 1) "match" else "matches"
+            files.notifyUser("Replaced " + matches.size + " " + label, false)
+        }
     }
-    Column(Modifier.padding(Tokens.fib8), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+    Column(Modifier.onSizeChanged { files.findHeight = with(density) { it.height.toDp() } }.padding(Tokens.fib8), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
                 keyboardOptions = searchKeyboard,

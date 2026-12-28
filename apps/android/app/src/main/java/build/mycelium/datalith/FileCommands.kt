@@ -25,6 +25,7 @@ class FileCommands(
     private val closePanel: () -> Unit,
 ) {
     var dialog by mutableStateOf<FileCommand?>(null)
+    var findHeight by mutableStateOf(androidx.compose.ui.unit.Dp(0f))
     var reveal by mutableStateOf<String?>(null)
     val bases = BaseWriter(folder, scope)
     val messages = folder.ui.notices
