@@ -53,12 +53,14 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
     LibraryBack(panel, tabs.current, navigate, { setPanel(Panel.Closed) })
     val tab = tabs.current
     val page = tab.page
+    var photo by remember(tab, page) { mutableStateOf<Photo?>(null) }
     val scope = rememberCoroutineScope()
     val toolbar = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
     Panels(panel, page?.note != null, { side -> writer.finishCell { setPanel(side) } },
         files = { FileTree(folder, page?.entry?.path, choose, navigate) },
         outline = {
             if (page?.note != null) Outline(page, tab.scroll, toolbar) {
+                photo = null
                 scope.launch {
                     if (it > 0) folder.prepareAnchor(page, it)
                     tab.scroll.scrollToItem(it, if (it == 0) 0 else -toolbar)
@@ -67,8 +69,11 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
             }
         },
     ) {
-        PageContent(folder, tab, requested != null, navigate, { writer.finishCell { searching = true } }, { writer.finishCell { cards = true } })
-
+        CompositionLocalProvider(LocalOpenPhoto provides { photo = it }) {
+            PageContent(folder, tab, requested != null, navigate, { writer.finishCell { searching = true } },
+                { writer.finishCell { cards = true } })
+        }
+        photo?.let { PhotoViewer(it, panel == Panel.Closed) { photo = null } }
     }
     if (searching) Search(folder, { searching = false }) { entry, passage ->
         searching = false

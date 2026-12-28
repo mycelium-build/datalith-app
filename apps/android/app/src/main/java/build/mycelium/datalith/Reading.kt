@@ -67,7 +67,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
                 }
             }
             page.image?.let { bitmap ->
-                item { ZoomImage(bitmap, page.entry.title, Modifier.fillMaxWidth().height(maxHeight - 100.dp)) }
+                item { PhotoThumbnail(bitmap, page.entry.title, Modifier.fillMaxWidth().height(maxHeight - 100.dp)) }
             }
             page.text?.let { source ->
                 item { Text(source, Modifier.padding(horizontal = Tokens.marginAndroid), style = styles.body) }
