@@ -131,7 +131,7 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false }, title = { Text("Discard this note?") },
         confirmButton = { TextButton(close) { Text("Discard", color = colors.danger) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Keep editing") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep Editing") } },
     )
 }
 

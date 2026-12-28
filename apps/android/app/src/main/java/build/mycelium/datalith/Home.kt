@@ -94,7 +94,7 @@ fun Home(picker: FolderPicker, choose: () -> Unit) {
         OpenFolderButton(choose)
         TextButton({ picker.open(null) }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
             PixelIcon("book", tint = colors.text)
-            Text("  Open documentation", color = colors.text, style = styles.uiStrong)
+            Text("  Open Documentation", color = colors.text, style = styles.uiStrong)
         }
     }
 }
@@ -119,7 +119,7 @@ fun Brand() {
 private fun OpenFolderButton(choose: () -> Unit) {
     Button(choose, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
         PixelIcon("folder")
-        Text("  Open a folder", style = styles.uiStrong)
+        Text("  Open a Folder", style = styles.uiStrong)
     }
 }
 
