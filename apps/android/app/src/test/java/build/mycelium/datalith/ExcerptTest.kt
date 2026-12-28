@@ -32,6 +32,7 @@ class ExcerptTest {
         }
 
         check("## Au jardin Voir [[Jardin]] et [[Basilic…", "Au jardin Voir Jardin et Basilic…")
+        check("…Balcon]], et la suite est dans [[Hiver]].", "…Balcon, et la suite est dans Hiver.", "Balcon")
         check("…devient lourd. ### Ce qui a marché - Tomates - Basilic",
             "…devient lourd. Ce qui a marché - Tomates - Basilic")
         check("…Fraise | 2 avril | 1,1 kg | | Basilic | 1 mai | ## Le potager ![Le potager…",
