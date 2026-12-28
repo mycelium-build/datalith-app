@@ -102,7 +102,7 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
 }
 
 @Composable
-fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
+fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit) {
     val commands = LocalFiles.current
     val prefs = LocalContext.current.vaultState(requireNotNull(commands.folder.provider).tree)
     val key = "yaml/" + page.entry.path
@@ -111,7 +111,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     val draft = remember {
         val source = pending?.getString("draft") ?: original
         val error = validateBase(source)
-        val cursor = if (error == null) yamlViewEnd(source, view) else yamlLineEnd(source, error.line.toInt() - 1)
+        val cursor = if (error == null) yamlViewEnd(source, info?.selected?.toInt() ?: 0) else yamlLineEnd(source, error.line.toInt() - 1)
         Draft(Page(page.entry, source = source), cursor)
     }
     val context = LocalContext.current
@@ -160,8 +160,10 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
                         it.showYamlIssue(error?.line?.toInt(), palette)
                         it.isEnabled = !commands.bases.busy
                     })
-                val words = remember(draft.source, draft.start, draft.end) {
-                    if (draft.start == draft.end) yamlWords(draft.source, draft.start) else emptyList()
+                val words = remember(draft.source, draft.start, draft.end, info) {
+                    if (draft.start == draft.end) {
+                        yamlWords(draft.source, draft.start, info?.columns.orEmpty().map { it.source })
+                    } else emptyList()
                 }
                 YamlSuggestions(field, words)
                 if (error != null) {

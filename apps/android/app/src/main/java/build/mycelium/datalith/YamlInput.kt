@@ -68,7 +68,7 @@ private val keys = mapOf(
     "filters" to "and or not",
 )
 
-private val propertyNames = "title author status rating pages progress cover file.name file.tags file.links file.backlinks file.mtime file.ctime file.size formula.completion formula.score".split(" ")
+private val fileProperties = "file.name file.tags file.links file.backlinks file.mtime file.ctime file.size".split(" ")
 private val choices = mapOf(
     "type" to listOf("table", "list", "cards", "kanban", "graph"),
     "direction" to listOf("ASC", "DESC"),
@@ -76,8 +76,6 @@ private val choices = mapOf(
     "rowHeight" to listOf("short", "medium", "tall", "extra tall"),
     "imageFit" to listOf("cover", "contain"),
     "indentProperties" to listOf("true", "false"),
-    "property" to propertyNames,
-    "image" to listOf("cover"),
 )
 
 private fun block(lines: List<YamlLine>, index: Int): String? {
@@ -113,7 +111,7 @@ private fun usedKeys(lines: List<YamlLine>, index: Int): Set<String> = buildSet 
 
 data class YamlWord(val start: Int, val value: String)
 
-fun yamlWords(source: String, cursor: Int): List<YamlWord> {
+fun yamlWords(source: String, cursor: Int, columns: List<String>): List<YamlWord> {
     if (cursor !in 0..source.length || cursor < source.length && source[cursor] != '\n') return emptyList()
     val lines = source.lines().map(::YamlLine)
     val index = source.take(cursor).count { it == '\n' }
@@ -121,8 +119,13 @@ fun yamlWords(source: String, cursor: Int): List<YamlWord> {
     if (line.text.startsWith('#')) return emptyList()
     val block = block(lines, index)
     val prefix = if (line.key != null) line.value else line.text
+    val propertyNames = (columns + fileProperties).distinct()
     val candidates = when {
-        line.key != null -> if (block == "properties" || ": " !in line.text) emptyList() else choices[line.key].orEmpty()
+        line.key != null -> when {
+            block == "properties" || ": " !in line.text -> emptyList()
+            line.key in listOf("property", "image") -> propertyNames
+            else -> choices[line.key].orEmpty()
+        }
         block == "order" && line.dash -> propertyNames
         else -> {
             val used = usedKeys(lines, index)
