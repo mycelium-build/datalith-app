@@ -89,7 +89,7 @@ class ViewFind(val page: Page?) {
 
 @Composable
 fun Modifier.pullForFind(find: ViewFind, scroll: LazyListState): Modifier {
-    if (!find.supportsPull || find.page == null || find.page.image != null || find.visible) return this
+    if (!find.supportsPull || find.page == null || find.page.entry.icon == "image" || find.visible) return this
     val writer = LocalFiles.current.bases
     return pointerInput(find, scroll) {
         awaitEachGesture {

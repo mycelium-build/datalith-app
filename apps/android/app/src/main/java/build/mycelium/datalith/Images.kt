@@ -43,8 +43,8 @@ fun EmbeddedImage(reader: Reader, run: Inline) {
     }
     val bitmap = image
     when {
-        failed || path == null -> Text("Image unavailable · " + run.value.ifEmpty { run.image.orEmpty() },
-            color = colors.textMuted, style = styles.uiSecondary)
+        failed || path == null -> UnavailableImage((path ?: run.image.orEmpty()).substringAfterLast('/').ifBlank { run.value },
+            missing = path == null)
         bitmap == null -> {
             val ratio = ratios[path]
             if (ratio == null) LinearProgressIndicator()
@@ -56,6 +56,19 @@ fun EmbeddedImage(reader: Reader, run: Inline) {
         }
     }
     if (!failed && path != null && run.value.isNotBlank()) Text(run.value, color = colors.textMuted, style = styles.uiSecondary)
+}
+
+@Composable
+fun UnavailableImage(filename: String, missing: Boolean) {
+    Row(Modifier.fillMaxWidth().background(colors.surfaceSunken).padding(Tokens.fib13),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+        PixelIcon("image", tint = colors.textMuted)
+        Column {
+            Text(filename, style = styles.uiStrong, color = colors.text)
+            Text(if (missing) "Image not found." else "Can’t read this image. The file may be damaged.",
+                style = styles.uiSecondary, color = colors.textMuted)
+        }
+    }
 }
 
 class Photo(val bitmap: ImageBitmap, val label: String)

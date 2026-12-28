@@ -62,7 +62,13 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
 
     private suspend fun load(entry: Entry): Page = withContext(Dispatchers.IO) {
         when (entry.icon) {
-            "image" -> Page(entry, image = image(entry.path))
+            "image" -> try {
+                Page(entry, image = image(entry.path))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Page(entry)
+            }
             "note" -> {
                 val source = source(entry.path)
                 while (catalog.state() == IndexState.LOADING) delay(40)

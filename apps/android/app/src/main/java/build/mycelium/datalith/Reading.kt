@@ -81,6 +81,9 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
                     }
                 }
             }
+            if (page.entry.icon == "image" && page.image == null) item {
+                Box(Modifier.padding(Tokens.marginAndroid)) { UnavailableImage(page.entry.path.substringAfterLast('/'), false) }
+            }
             page.image?.let { bitmap ->
                 item { PhotoThumbnail(bitmap, page.entry.title, Modifier.fillMaxWidth().height(maxHeight - 100.dp)) }
             }
