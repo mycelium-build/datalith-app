@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WindowNote: Codable, Hashable {
+  var id = UUID()
   let folder: Data
   let path: String
 }
