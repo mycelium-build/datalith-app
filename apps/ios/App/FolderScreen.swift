@@ -1,5 +1,14 @@
 import SwiftUI
 
+struct NoteLink: Equatable {
+  let vault: String
+  let path: String
+
+  func targets(_ folder: OpenFolder) -> Bool {
+    vault == (folder.readOnly ? "Documentation" : folder.root.lastPathComponent)
+  }
+}
+
 struct FolderScreen: View {
   let start: WindowNote?
   @State private var recent = SavedFolder.recent
@@ -12,15 +21,23 @@ struct FolderScreen: View {
   @State private var lost: SavedFolder?
   @State private var removed: String?
   @State private var failure: String?
-  @State private var link: URL?
+  @State private var link: NoteLink?
+  @State private var pending: NoteLink?
+  @State private var currentFile: String?
 
   var body: some View {
     content
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Colors.surface)
       .task { openWindowNote() }
-      .onOpenURL { url in
-        if folder != nil { link = url } else { follow(url) }
+      .onOpenURL { receive($0, external: true) }
+      .alert("Open “\(pending?.path ?? "")”?", isPresented: Binding(
+        get: { pending != nil }, set: { if !$0 { pending = nil } }
+      ), presenting: pending) { destination in
+        Button("Cancel", role: .cancel) {}
+        Button("Open") { accept(destination) }
+      } message: { destination in
+        Text("A link from another app points to this file in “\(destination.vault)”.")
       }
       .sheet(isPresented: $switching, onDismiss: takeChoice) {
         VaultHome(recent: recent, current: folder?.root.standardizedFileURL.path, pick: { value in
@@ -50,13 +67,12 @@ struct FolderScreen: View {
     } else if let lost {
       missing(lost)
     } else if let folder {
-      FolderContents(folder: folder, initialFile: first, incoming: link, follow: {
-        link = nil
-        follow($0)
-      }, openFolder: {
-        recent = SavedFolder.recent
-        switching = true
-      })
+      FolderContents(folder: folder, initialFile: first, incoming: link,
+        reading: { currentFile = $0 }, internalLink: { receive($0, external: false) }, follow: follow,
+        openFolder: {
+          recent = SavedFolder.recent
+          switching = true
+        })
       .id(folder.root)
     } else {
       VaultHome(recent: recent, current: nil, pick: choose, forget: forget, notice: feedback)
@@ -130,16 +146,29 @@ struct FolderScreen: View {
     } catch { failure = "Folder not found." }
   }
 
-  private func follow(_ url: URL) {
+  private func receive(_ url: URL, external: Bool) {
     let names = recent.map(\.name) + ["Documentation"]
     switch incomingLink(url: url.absoluteString, knownVaults: names) {
     case .openNote(let name, let path):
-      if let item = recent.first(where: { $0.name == name }) { resolve(item, path: path) }
-      else { openDocumentationVault(path) }
+      let destination = NoteLink(vault: name, path: path)
+      if let folder, destination.targets(folder), currentFile == path { return }
+      if external { pending = destination } else { accept(destination) }
     case .launch: break
     case .unknownVault: failure = "Open this vault first."
     case .invalid: failure = "This Datalith link could not be opened."
     }
+  }
+
+  private func accept(_ destination: NoteLink) {
+    if folder == nil { follow(destination) } else { link = destination }
+  }
+
+  private func follow(_ destination: NoteLink) {
+    link = nil
+    if let folder, destination.targets(folder) { return }
+    if let item = recent.first(where: { $0.name == destination.vault }) {
+      resolve(item, path: destination.path)
+    } else { openDocumentationVault(destination.path) }
   }
 
   private func resolve(_ item: SavedFolder, path: String? = nil) {

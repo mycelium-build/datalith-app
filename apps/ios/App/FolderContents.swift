@@ -7,8 +7,10 @@ struct FolderContents: View {
   private var folder: OpenFolder { directory.current }
   let initialFile: String?
   @Environment(\.openWindow) private var openWindow
-  let incoming: URL?
-  let follow: (URL) -> Void
+  let incoming: NoteLink?
+  let reading: (String?) -> Void
+  let internalLink: (URL) -> Void
+  let follow: (NoteLink) -> Void
   let openFolder: () -> Void
   @State private var preview: ImagePreview?
   @State private var imageSizes = ImageSizes()
@@ -21,11 +23,14 @@ struct FolderContents: View {
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
 
-  init(folder: OpenFolder, initialFile: String?, incoming: URL?, follow: @escaping (URL) -> Void, openFolder: @escaping () -> Void) {
+  init(folder: OpenFolder, initialFile: String?, incoming: NoteLink?, reading: @escaping (String?) -> Void,
+    internalLink: @escaping (URL) -> Void, follow: @escaping (NoteLink) -> Void, openFolder: @escaping () -> Void) {
     _directory = State(initialValue: FolderIndex(folder))
     self.initialFile = initialFile
     self.incoming = incoming
     self.follow = follow
+    self.reading = reading
+    self.internalLink = internalLink
     self.openFolder = openFolder
   }
 
@@ -40,8 +45,16 @@ struct FolderContents: View {
             workspace(layout)
           }
         }
-        .onChange(of: incoming) { _, url in
-          if let url { afterEditing(layout) { follow(url) } }
+        .onChange(of: navigation.document?.entry.path, initial: true) { _, path in reading(path) }
+        .onChange(of: incoming) { _, destination in
+          guard let destination else { return }
+          afterEditing(layout) {
+            follow(destination)
+            if destination.targets(folder) {
+              if let entry = folder.files[destination.path] { navigation.navigate(.newTab(entry), layout) }
+              else { navigation.fileMissing() }
+            }
+          }
         }
         .modifier(fileOperations(layout))
       }
@@ -308,6 +321,7 @@ struct FolderContents: View {
       .environment(\.imageSizes, imageSizes)
       .task(id: document.pendingText) { await navigation.resolveLinks(in: folder) }
       .environment(\.openURL, OpenURLAction { url in
+        if url.scheme == "datalith" { internalLink(url); return .handled }
         guard url.scheme == "datalith-reader" else { return .systemAction }
         let path = String(url.path(percentEncoded: false).dropFirst())
         guard let target = folder.files[path.isEmpty ? document.entry.path : path] else { return .discarded }

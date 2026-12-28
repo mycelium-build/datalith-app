@@ -18,6 +18,7 @@ final class ReaderNavigation {
 
   func scroll(_ value: ScrollPosition) { position = value }
   func remember(_ value: ReadingPlace) { place = value }
+  func fileMissing() { failed = true }
   func showTabs() { showingTabs = true }
   func closeDrawer() { drawer = nil }
 
