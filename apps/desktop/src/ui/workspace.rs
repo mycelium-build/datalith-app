@@ -294,7 +294,7 @@ impl DatalithView {
         self.expanded_tree_ids.clear();
         self.last_sidebar_selection = None;
         self.refresh_tree(cx);
-        self.palette.refresh_vector_availability(None);
+        self.palette.refresh_vector_availability(None, cx);
         if self.palette.open {
             self.palette.refresh(None, &[], cx);
         }
@@ -371,7 +371,7 @@ impl DatalithView {
         if self.tabs.active_index().is_some() {
             self.focus_active_tab(window, cx);
         }
-        self.palette.refresh_vector_availability(None);
+        self.palette.refresh_vector_availability(None, cx);
         if self.palette.open {
             self.palette.refresh(None, &self.tabs.open_paths(), cx);
         }

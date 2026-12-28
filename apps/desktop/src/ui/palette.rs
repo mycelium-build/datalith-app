@@ -17,7 +17,7 @@ use gpui_kit::{
     Subscription, Task, Window, actions, div, px, size,
 };
 
-use datalith_ai::{DEFAULT_SEARCH_LIMIT, SearchConfig, SearchOverrides, search_vault};
+use datalith_ai::{SearchConfig, SearchOverrides, search_vault};
 use datalith_ui::modal::Dialog;
 use datalith_vault::VaultCatalog;
 use datalith_vault::path::display_name;
@@ -65,6 +65,7 @@ pub struct Palette {
     pub(crate) selected: Option<usize>,
     pub(crate) search_mode: SearchMode,
     pub(crate) vector_db_available: bool,
+    availability_task: Task<()>,
     pub(crate) search_loading: bool,
     pub(crate) search_error: Option<String>,
     search_generation: u64,
@@ -218,6 +219,7 @@ impl Palette {
             opener: None,
             search_mode: SearchMode::Text,
             vector_db_available: false,
+            availability_task: Task::ready(()),
             search_loading: false,
             search_error: None,
             search_generation: 0,
@@ -255,12 +257,39 @@ impl Palette {
         self.search_task = Task::ready(());
     }
 
-    pub(crate) fn refresh_vector_availability(&mut self, catalog: Option<&VaultCatalog>) {
-        self.vector_db_available =
-            catalog.is_some_and(|catalog| vectors::has_active_vector_db(&catalog.root()));
-        if !self.vector_db_available && self.search_mode != SearchMode::Text {
+    pub(crate) const fn set_vector_db_available(&mut self, available: bool) {
+        self.vector_db_available = available;
+        if !available {
             self.search_mode = SearchMode::Text;
         }
+    }
+
+    pub(crate) fn refresh_vector_availability(
+        &mut self,
+        catalog: Option<&VaultCatalog>,
+        cx: &Context<DatalithView>,
+    ) {
+        let Some(catalog) = catalog else {
+            self.availability_task = Task::ready(());
+            self.set_vector_db_available(false);
+            return;
+        };
+        let root = catalog.root();
+        let expected_root = root.clone();
+        self.availability_task = cx.spawn(async move |this, cx| {
+            let available = cx
+                .background_executor()
+                .spawn(async move { vectors::has_active_vector_db(&root) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.root_path.as_deref() == Some(expected_root.as_path())
+                    && view.palette.vector_db_available != available
+                {
+                    view.palette.set_vector_db_available(available);
+                    cx.notify();
+                }
+            });
+        });
     }
 
     pub(crate) fn set_search_mode(
@@ -408,7 +437,6 @@ impl Palette {
         open_files: &[PathBuf],
         cx: &Context<DatalithView>,
     ) {
-        self.refresh_vector_availability(catalog);
         match self.kind {
             PaletteKind::Search => {
                 let query = self.search_query.clone();
@@ -762,7 +790,7 @@ impl Palette {
         });
         match self.kind {
             PaletteKind::Search => {
-                self.refresh_vector_availability(vault_catalog);
+                self.refresh_vector_availability(vault_catalog, cx);
                 let query = self.search_query.clone();
                 self.search(vault_catalog, &query, cx);
                 if self.search_query.trim().is_empty() {
@@ -815,8 +843,7 @@ const fn next_search_mode(current: SearchMode, reverse: bool) -> SearchMode {
 
 fn configured_search_limit(catalog: &VaultCatalog) -> usize {
     let root = catalog.root();
-    SearchConfig::load(Some(&root), &SearchOverrides::default())
-        .map_or(DEFAULT_SEARCH_LIMIT, |cfg| cfg.settings.limit)
+    vectors::cached_search_config(&root).settings.limit
 }
 
 fn mode_button(
