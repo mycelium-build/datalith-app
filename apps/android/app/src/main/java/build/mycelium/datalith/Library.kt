@@ -72,7 +72,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         val path = folder.ui.incomingPath ?: return@LaunchedEffect
         folder.ui.incomingPath = null
         val entry = folder.files[path]
-        if (entry == null) files.notifyUser("This file could not be found.")
+        if (entry == null) files.notifyUser("This file couldn’t be found.")
         else navigate(entry, Visit.Open)
     }
     LoadPage(folder, requested) { requested = null }
@@ -138,7 +138,7 @@ private fun LoadPage(folder: Folder, request: Pair<Entry, Visit>?, clear: () -> 
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            commands.notifyUser("This file could not be opened.")
+            commands.notifyUser("This file couldn’t be opened.")
         }
         clear()
     }

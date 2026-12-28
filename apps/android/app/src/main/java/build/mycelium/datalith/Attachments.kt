@@ -28,7 +28,7 @@ fun RowScope.Attachments(field: SourceField, draft: Draft) {
     var scan by rememberSaveable { mutableStateOf(false) }
     var document by remember { mutableStateOf<Bitmap?>(null) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
-    val failed = { commands.notifyUser("Could not attach the image.") }
+    val failed = { commands.notifyUser("Couldn’t attach the image.") }
 
     fun add(bitmap: Bitmap, label: String) {
         scope.launch {

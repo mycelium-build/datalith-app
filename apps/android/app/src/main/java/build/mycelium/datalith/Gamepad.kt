@@ -80,7 +80,7 @@ private fun Formatting(field: SourceField, modifier: Modifier) {
     var more by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         PadGroup {
-            PadKey("list", "Bullet list") { field.action(BULLET) }
+            PadKey("list", "Bullets") { field.action(BULLET) }
             PadKey("list-ordered", "Numbered list") { field.action(NUMBER) }
             PadKey("todo", "Checklist") { field.action(TASK) }
         }
@@ -94,7 +94,7 @@ private fun Formatting(field: SourceField, modifier: Modifier) {
             PadKey("table", "Table") { field.insert("\n|   |   |\n|---|---|\n|   |   |\n") }
             PadKey("plus", "Insert") { more = true }
             DropdownMenu(more, { more = false }) {
-                DropdownMenuItem(text = { Text("Horizontal rule") }, onClick = { field.insert("\n---\n"); more = false })
+                DropdownMenuItem(text = { Text("Divider") }, onClick = { field.insert("\n---\n"); more = false })
                 DropdownMenuItem(text = { Text("Web link") }, onClick = {
                     field.insert("[]()")
                     field.setSelection(field.selectionStart - 3)

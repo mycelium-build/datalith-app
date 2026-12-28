@@ -27,7 +27,7 @@ fun shortDate(value: String): String = runCatching {
 }.getOrDefault(value)
 
 enum class Deadline(val label: String) {
-    All("All"), Overdue("Overdue"), Today("Today"), Week("Next 7 days"), Month("This Month"),
+    All("All"), Overdue("Overdue"), Today("Today"), Week("Next 7 Days"), Month("This Month"),
     Later("After This Month"), None("No Due Date");
 
     fun bounds(today: LocalDate): Pair<String, String> {
@@ -187,7 +187,7 @@ fun TaskTools(page: Page, add: () -> Unit) {
         FilterButton(options.active) { filter = true }
         if (filter) TaskFilters(options, allTasks(page.text.orEmpty())) { filter = false }
     }
-    if (folder.writable) IconButton(add) { PixelIcon("todo-plus", "Add a task") }
+    if (folder.writable) IconButton(add) { PixelIcon("todo-plus", "Add a Task") }
 }
 
 @Composable

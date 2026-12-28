@@ -131,7 +131,7 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
         if (option == Option.Date) return buildMap {
             put(today.toString(), "Today")
             put(today.plusDays(1).toString(), "Tomorrow")
-            put(today.plusDays(7).toString(), "In 7 days")
+            put(today.plusDays(7).toString(), "In 7 Days")
             if (option in this@NewTaskDraft.values) put("", "Clear")
         }
         val typed = query.slug()

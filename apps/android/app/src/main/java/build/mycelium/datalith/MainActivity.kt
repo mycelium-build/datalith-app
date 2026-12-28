@@ -191,7 +191,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                failure = if (uri == null) "Documentation could not be opened." else "This folder could not be found."
+                failure = if (uri == null) "Documentation couldn’t be opened." else "This folder couldn’t be found."
             } finally {
                 pending?.close()
                 if (isActive) loading = false
@@ -273,7 +273,7 @@ fun IncomingLinkDialog(picker: FolderPicker, files: FileCommands?) {
             return
         }
         val error = if (link == IncomingLink.UnknownVault) "Open this vault first."
-            else "This Datalith link could not be opened."
+            else "This Datalith link couldn’t be opened."
         AlertDialog(dismiss, text = { Text(error) },
             confirmButton = { TextButton(dismiss) { Text("OK") } })
         return
@@ -284,7 +284,7 @@ fun IncomingLinkDialog(picker: FolderPicker, files: FileCommands?) {
         return
     }
     AlertDialog(dismiss, title = { Text("Open “" + link.path + "”?") },
-        text = { Text("A link from another app leads to this file in “" + link.vault + "”.") },
+        text = { Text("A link from another app points to this file in “" + link.vault + "”.") },
         confirmButton = { TextButton({
             dismiss()
             if (files == null) picker.open(target, path = link.path)

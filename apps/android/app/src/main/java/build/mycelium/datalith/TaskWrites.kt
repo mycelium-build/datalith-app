@@ -79,7 +79,7 @@ class TaskWrites(
                 publish(write.path, latest(write))
                 dropped.forEach { it.failed?.invoke() }
                 if (dropped.any { it.failed == null })
-                    notice(Notice("Could not save " + write.path + ". Unsaved task changes were reverted.", true))
+                    notice(Notice("Couldn’t save " + write.path + ". Unsaved task changes were reverted.", true))
             }
         }
     }

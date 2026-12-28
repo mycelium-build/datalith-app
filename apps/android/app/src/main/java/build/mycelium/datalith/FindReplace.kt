@@ -54,8 +54,8 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
         }
         results.selectAfter(updated, cursor)
         if (all) {
-            val label = if (matches.size == 1) "match" else "matches"
-            files.notifyUser("Replaced " + matches.size + " " + label, false)
+            val label = if (matches.size == 1) "replacement" else "replacements"
+            files.notifyUser("${matches.size} $label", false)
         }
     }
     Column(Modifier.onSizeChanged { files.findHeight = with(density) { it.height.toDp() } }.padding(Tokens.fib8), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {

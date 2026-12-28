@@ -113,7 +113,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
         try {
             while (request.state() == BaseState.LOADING) delay(40)
             data = withContext(Dispatchers.Default) { request.info()?.let { BaseData(request, it) } }
-            if (data == null) issue = request.issue()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
+            if (data == null) issue = request.issue()?.let { "Line ${it.line} · ${it.message}" } ?: "View unavailable."
         } finally {
             if (data?.request !== request) request.cancel()
         }
@@ -162,12 +162,12 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         }
         ViewPicker(data) { name -> actions.writer.finishCell { find.close(); choose(name) } }
         FilterChips(options.filters.entries.associate { (index, value) ->
-            (data.names[index] + " · " + value.ifBlank { "–" }) to { options.filters.remove(index); Unit }
+            (data.names[index] + " · " + value.ifBlank { "Empty" }) to { options.filters.remove(index); Unit }
         })
         if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
     }
     if (data.view.kind != BaseKind.GRAPH && sections.none { it.rows.isNotEmpty() }) {
-        Text("No notes found.", Modifier.padding(Tokens.marginAndroid), color = colors.textMuted)
+        Text("No Notes Found", Modifier.padding(Tokens.marginAndroid), color = colors.textMuted)
     }
     when (data.view.kind) {
         BaseKind.KANBAN -> Board(actions, sections, options, scroll)

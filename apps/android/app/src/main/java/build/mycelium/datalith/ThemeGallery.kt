@@ -35,7 +35,7 @@ fun ThemeGallery(prefs: Preferences) {
                     personal = personalThemes()
                     prefs.reload()
                     done()
-                }.onFailure { prefs.error = "This theme could not be restored." }
+                }.onFailure { prefs.error = "This theme couldn’t be restored." }
             }
             notices.add(notice)
             scope.launch {
@@ -47,7 +47,7 @@ fun ThemeGallery(prefs: Preferences) {
             }
             personal = personalThemes()
             prefs.reload()
-        }.onFailure { prefs.error = "This theme could not be removed." }
+        }.onFailure { prefs.error = "This theme couldn’t be removed." }
     }
     val select = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -67,7 +67,7 @@ fun ThemeGallery(prefs: Preferences) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                prefs.error = "The theme could not be imported."
+                prefs.error = "The theme couldn’t be imported."
             }
         }
     }
@@ -99,7 +99,7 @@ fun ThemeGallery(prefs: Preferences) {
                     IconButton({ remove(family) }) { PixelIcon("trash", "Remove theme", colors.danger) }
                 }
             }
-            item { SectionTitle("Built in") }
+            item { SectionTitle("Built In") }
             items(builtIn.filter { it.dark == dark }.chunked(2)) { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { variant ->

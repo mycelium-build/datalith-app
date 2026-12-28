@@ -74,7 +74,7 @@ private fun BoxScope.FindNode(scene: Scene, motion: CoroutineScope, close: () ->
     DisposableEffect(scene) { onDispose { scene.query = "" } }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).imePadding()) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (scene.query.isNotBlank() && scene.matches.isEmpty()) Text("No notes found.")
+            if (scene.query.isNotBlank() && scene.matches.isEmpty()) Text("No Notes Found")
             scene.matches.take(6).forEach { index ->
                 val node = scene.model.nodes[index]
                 val tint = node.color?.let(::rgba) ?: colors.accent
@@ -86,7 +86,7 @@ private fun BoxScope.FindNode(scene: Scene, motion: CoroutineScope, close: () ->
             TextField(scene.query, { scene.query = it }, Modifier.weight(1f).focusRequester(focus),
                 keyboardOptions = searchKeyboard,
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { scene.matches.firstOrNull()?.let(::choose) }),
-                placeholder = { Text("Find a note") }, singleLine = true,
+                placeholder = { Text("Find a Note") }, singleLine = true,
                 shape = androidx.compose.foundation.shape.CircleShape, colors = findColors())
             IconButton(close) { PixelIcon("close", "Close find") }
         }

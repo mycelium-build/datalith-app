@@ -130,7 +130,7 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
                 IconButton(dismiss, enabled = !saving) { PixelIcon("close", "Cancel") }
                 Text("New note", style = styles.uiSection)
             }
-            if (error) Text("Could not read the shared item. Files can be up to 20 MB.", color = colors.danger)
+            if (error) Text("Couldn’t read the shared item. Files can be up to 20 MB.", color = colors.danger)
             else if (content == null) LinearProgressIndicator()
             if (saved) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -212,7 +212,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
                 }
                 close()
             } catch (_: Exception) {
-                problem = "Could not save this item. Check the folder and title."
+                problem = "Couldn’t save this item. Check the folder and title."
             } finally {
                 busy(false)
             }

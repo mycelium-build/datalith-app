@@ -55,7 +55,7 @@ fun Option(label: String, checked: Boolean, reverse: Boolean? = null, enabled: B
     }
 }
 
-private fun BaseOptions.filterSummary() = filters.values.joinToString { it.ifBlank { "–" } }.ifEmpty { "All" }
+private fun BaseOptions.filterSummary() = filters.values.joinToString { it.ifBlank { "Empty" } }.ifEmpty { "All" }
 
 private fun direction(reverse: Boolean) = if (reverse) "Descending ↑" else "Ascending ↓"
 
@@ -128,7 +128,7 @@ fun BaseMenu(data: BaseData, options: BaseOptions, writable: Boolean, close: () 
         if (page.isNotEmpty()) BaseBack(page, fields, go)
         when (page) {
             "Filter" -> fields.forEach { (i, label) ->
-                OptionRow(label, options.filters[i]?.ifEmpty { "–" } ?: "All") { go(i.toString()) }
+                OptionRow(label, options.filters[i]?.ifEmpty { "Empty" } ?: "All") { go(i.toString()) }
             }
             "Sort By" -> Choices(sort, options.sort, options.descending) {
                 options.descending = it == options.sort && !options.descending
@@ -159,7 +159,7 @@ private fun BaseValues(data: BaseData, options: BaseOptions, index: Int) {
     val values = remember(data, index) {
         data.rows.flatMap { it.cells[index].filterValues() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
     }
-    Choices(mapOf<String?, String>(null to "All") + values.associateWith { it.ifBlank { "–" } }, options.filters[index]) {
+    Choices(mapOf<String?, String>(null to "All") + values.associateWith { it.ifBlank { "Empty" } }, options.filters[index]) {
         if (it == null) options.filters.remove(index) else options.filters[index] = it
     }
 }

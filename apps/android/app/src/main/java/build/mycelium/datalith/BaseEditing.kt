@@ -188,7 +188,7 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
     }
     RejectFeedback(failure)
     failure?.let { message ->
-        AlertDialog({ failure = null }, title = { Text("Could Not Save") }, text = { Text(message) },
+        AlertDialog({ failure = null }, title = { Text("Couldn’t Save Base") }, text = { Text(message) },
             confirmButton = { TextButton({ failure = null }) { Text("OK") } })
     }
     if (discard) AlertDialog({ discard = false }, title = { Text("Discard changes?") },

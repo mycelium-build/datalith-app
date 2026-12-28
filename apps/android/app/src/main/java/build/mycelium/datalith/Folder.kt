@@ -114,7 +114,7 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                ui.notices.add(Notice("Could not reload " + entry.title, true))
+                ui.notices.add(Notice("Couldn’t reload " + entry.title, true))
                 continue
             }
             if (ui.editing.draft?.page?.entry == entry) continue

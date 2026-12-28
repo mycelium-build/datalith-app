@@ -63,7 +63,7 @@ class Preferences {
         try {
             change()
         } catch (_: Exception) {
-            error = "This setting could not be saved."
+            error = "This setting couldn’t be saved."
         }
     }
 }

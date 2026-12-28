@@ -181,7 +181,7 @@ private fun About() {
         Text(details.description, Modifier.padding(vertical = Tokens.fib13))
         Text(details.copyright, style = styles.caption)
         mapOf("Documentation" to details.docsUrl, "Privacy" to details.privacyUrl,
-            "Terms" to details.termsUrl, "Source" to details.sourceUrl).forEach { (label, url) ->
+            "Terms of Use" to details.termsUrl, "Source" to details.sourceUrl).forEach { (label, url) ->
             SettingsRow(label, "arrow-up-right") { runCatching { opener.openUri(url) } }
         }
         LicenseDocument.entries.forEach { document ->

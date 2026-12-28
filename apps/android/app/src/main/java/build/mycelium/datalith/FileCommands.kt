@@ -227,7 +227,7 @@ class FileCommands(
 
 fun Exception.vaultMessage(): String = when (this) {
     is VaultException.Conflict -> "A file with that name already exists or was changed elsewhere."
-    is VaultException.ReadOnly -> "This folder is read-only."
+    is VaultException.ReadOnly -> "This vault is read-only."
     is VaultException.UnlistedChildren -> "This folder contains hidden or unsupported files."
     is VaultException.Indexing -> "The folder is still being indexed. Try again in a moment."
     is VaultException.CannotRestore -> "The file couldn’t be backed up. Nothing was deleted."
