@@ -22,14 +22,17 @@ fun TaskCalendar(date: String, select: (String) -> Unit) {
     val initial = remember { runCatching { LocalDate.parse(date).toEpochDay() * 86400000L }.getOrNull() }
     val state = rememberDatePickerState(initial)
     val choose by rememberUpdatedState(select)
-    LaunchedEffect(state) {
-        var last = initial
-        snapshotFlow { state.selectedDateMillis }.collect { day ->
-            if (day != null && day != last) choose(LocalDate.ofEpochDay(day / 86400000L).toString())
-            last = day
+    val picker = remember(state) {
+        object : DatePickerState by state {
+            override var selectedDateMillis: Long?
+                get() = state.selectedDateMillis
+                set(day) {
+                    state.selectedDateMillis = day
+                    if (day != null) choose(LocalDate.ofEpochDay(day / 86400000L).toString())
+                }
         }
     }
-    DatePicker(state, title = null, headline = null, showModeToggle = false)
+    DatePicker(picker, title = null, headline = null, showModeToggle = false)
 }
 
 private data class TaskFields(val title: String, val priority: String, val due: String, val child: String = "")
@@ -160,9 +163,10 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
 private fun TaskDetails(priority: String, change: (String) -> Unit, due: String, update: (String) -> Unit) {
     var calendar by remember { mutableStateOf(false) }
     val manager = androidx.compose.ui.platform.LocalFocusManager.current
+    val tick = selectionTick()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         priorities.forEach { p ->
-            FilterChip(priority == p, { change(p) }, { Text(p.ifEmpty { "–" }, color = priorityColor(p)) })
+            FilterChip(priority == p, { if (p != priority) tick(); change(p) }, { Text(p.ifEmpty { "–" }, color = priorityColor(p)) })
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +174,10 @@ private fun TaskDetails(priority: String, change: (String) -> Unit, due: String,
         if (due.isNotEmpty()) TextButton({ manager.clearFocus(); calendar = !calendar }) { Text(due) }
         Switch(due.isNotEmpty(), { calendar = false; update(if (it) LocalDate.now().toString() else "") })
     }
-    if (calendar) TaskCalendar(due, update)
+    if (calendar) TaskCalendar(due) {
+        calendar = false
+        update(it)
+    }
 }
 
 @Composable

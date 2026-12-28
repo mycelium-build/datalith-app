@@ -203,7 +203,7 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
                     }
                 }
                 if (calendar) {
-                    val size = if (reserved > 0.dp) Modifier.height(reserved) else Modifier
+                    val size = Modifier.heightIn(min = reserved)
                     Surface(size.verticalScroll(rememberScrollState())) { TaskCalendar(values[Option.Date].orEmpty(), ::choose) }
                 } else if (reserved > 0.dp) Spacer(Modifier.height(reserved))
             }
