@@ -1,6 +1,6 @@
 //! Per-model Turso vector database storage and multi-store management.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,10 +10,10 @@ use conv::ConvUtil as _;
 use turso::Value;
 
 use super::chunker::{ChunkConfig, DEFAULT_CHUNK_OVERLAP, DEFAULT_CHUNK_SIZE, NoteChunk};
-use super::schema::{encode_vector_json, initialize_schema};
+use super::schema::{encode_vector_json, initialize_schema, verify_schema_version};
 
 const VECTORS_DIR_NAME: &str = "vectors";
-const VECTOR_WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
+pub(super) const VECTOR_WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
 const MAX_SLUG_CHARS: usize = 24;
 const DELETE_BATCH_SIZE: usize = 64;
 
@@ -301,7 +301,7 @@ pub fn prune_store_paths(root: &Path, id: &str, removed: &[PathBuf]) -> Result<u
     let removed = removed.to_vec();
     run_vector_blocking("prune", move || {
         pollster::block_on(async {
-            let store = VectorStore::open(&db_path).await?;
+            let store = VectorStore::open_writable(&db_path).await?;
             store.prune_paths(&root, &removed).await
         })
     })?
@@ -330,7 +330,7 @@ pub fn search_store_chunks(
     let query_vector = query_vector.to_vec();
     run_vector_blocking("search", move || {
         pollster::block_on(async {
-            let store = VectorStore::open(&db_path).await?;
+            let store = VectorStore::open_read_only(&db_path).await?;
             store.search_chunks(&root, &query_vector, chunk_limit).await
         })
     })?
@@ -357,7 +357,29 @@ pub(super) struct VectorStore {
 }
 
 impl VectorStore {
-    pub(super) async fn open(db_path: &Path) -> Result<Self> {
+    /// Open an existing vector database for read-only inspection or search (no DDL or WAL writes).
+    pub(super) async fn open_read_only(db_path: &Path) -> Result<Self> {
+        ensure!(
+            db_path.is_file(),
+            "Vector database {} does not exist",
+            db_path.display()
+        );
+        let db_path_text = db_path
+            .to_str()
+            .ok_or_else(|| anyhow!("Vector database path is not UTF-8"))?;
+        let database = turso::Builder::new_local(db_path_text)
+            .build()
+            .await
+            .with_context(|| format!("Failed to open vector database {}", db_path.display()))?;
+        let connection = database.connect()?;
+        drop(database);
+        connection.busy_timeout(Duration::from_secs(5))?;
+        verify_schema_version(&connection, db_path).await?;
+        Ok(Self { connection })
+    }
+
+    /// Open (or create) a vector database for write operations (sync, regen, prune).
+    pub(super) async fn open_writable(db_path: &Path) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
             fs::create_dir_all(parent).with_context(|| {
                 format!("Failed to create vectors directory {}", parent.display())
@@ -377,7 +399,7 @@ impl VectorStore {
         connection
             .execute("PRAGMA synchronous = NORMAL", ())
             .await?;
-        initialize_schema(&connection).await?;
+        initialize_schema(&connection, db_path).await?;
         Ok(Self { connection })
     }
 
@@ -492,56 +514,71 @@ impl VectorStore {
         Ok(map)
     }
 
-    pub(super) async fn upsert_document(
+    pub(super) async fn upsert_documents(
         &self,
         init: &StoreInit<'_>,
-        relative_path: &str,
-        meta: StoredDocMeta,
-        chunks: &[(NoteChunk, Vec<f32>)],
+        documents: &[EmbeddedDocument<'_>],
     ) -> Result<usize> {
-        let detected_dims = chunks.first().map_or(0, |(_, vec)| vec.len());
-        for (_, vec) in chunks {
-            ensure!(
-                vec.len() == detected_dims && detected_dims > 0,
-                "Inconsistent embedding dimensions within document {relative_path}"
-            );
+        let mut detected_dims = 0;
+        for doc in documents {
+            for (_, vec) in &doc.chunks {
+                ensure!(
+                    !vec.is_empty(),
+                    "Empty embedding vector for {}",
+                    doc.relative_path
+                );
+                if detected_dims == 0 {
+                    detected_dims = vec.len();
+                } else {
+                    ensure!(
+                        vec.len() == detected_dims,
+                        "Inconsistent embedding dimensions within batch at {}",
+                        doc.relative_path
+                    );
+                }
+            }
+        }
+        if detected_dims == 0 {
+            return Ok(0);
         }
         let now = now_ns();
         self.connection.execute("BEGIN IMMEDIATE", ()).await?;
         let result = async {
             self.ensure_meta(init, detected_dims).await?;
-            self.connection
-                .execute(
-                    "INSERT INTO indexed_documents(path, size_bytes, modified_ns, updated_ns) \
-                     VALUES (?1, ?2, ?3, ?4) \
-                     ON CONFLICT(path) DO UPDATE SET \
-                        size_bytes = excluded.size_bytes, \
-                        modified_ns = excluded.modified_ns, \
-                        updated_ns = excluded.updated_ns",
-                    (relative_path, meta.size_bytes, meta.modified_ns, now),
-                )
-                .await?;
-            self.connection
-                .execute("DELETE FROM chunks WHERE path = ?1", [relative_path])
-                .await?;
-            for (chunk, vector) in chunks {
-                let encoded = encode_vector_json(vector)?;
+            for doc in documents {
                 self.connection
                     .execute(
-                        "INSERT INTO chunks(\
-                            path, chunk_index, heading, content, char_start, char_end, embedding\
-                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, vector32(?7))",
-                        (
-                            relative_path,
-                            i64::try_from(chunk.chunk_index).unwrap_or(i64::MAX),
-                            chunk.heading.as_str(),
-                            chunk.content.as_str(),
-                            i64::try_from(chunk.char_start).unwrap_or(i64::MAX),
-                            i64::try_from(chunk.char_end).unwrap_or(i64::MAX),
-                            encoded.as_str(),
-                        ),
+                        "INSERT INTO indexed_documents(path, size_bytes, modified_ns, updated_ns) \
+                         VALUES (?1, ?2, ?3, ?4) \
+                         ON CONFLICT(path) DO UPDATE SET \
+                            size_bytes = excluded.size_bytes, \
+                            modified_ns = excluded.modified_ns, \
+                            updated_ns = excluded.updated_ns",
+                        (doc.relative_path, doc.meta.size_bytes, doc.meta.modified_ns, now),
                     )
                     .await?;
+                self.connection
+                    .execute("DELETE FROM chunks WHERE path = ?1", [doc.relative_path])
+                    .await?;
+                for (chunk, vector) in &doc.chunks {
+                    let encoded = encode_vector_json(vector)?;
+                    self.connection
+                        .execute(
+                            "INSERT INTO chunks(\
+                                path, chunk_index, heading, content, char_start, char_end, embedding\
+                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, vector32(?7))",
+                            (
+                                doc.relative_path,
+                                i64::try_from(chunk.chunk_index).unwrap_or(i64::MAX),
+                                chunk.heading.as_str(),
+                                chunk.content.as_str(),
+                                i64::try_from(chunk.char_start).unwrap_or(i64::MAX),
+                                i64::try_from(chunk.char_end).unwrap_or(i64::MAX),
+                                encoded.as_str(),
+                            ),
+                        )
+                        .await?;
+                }
             }
             self.connection
                 .execute("UPDATE store_meta SET updated_ns = ?1 WHERE id = 1", [now])
@@ -634,28 +671,30 @@ impl VectorStore {
             );
         }
         let encoded = encode_vector_json(query_vector)?;
-        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut rows = self
             .connection
             .query(
                 "SELECT path, heading, content, \
                  vector_distance_cos(embedding, vector32(?1)) AS distance \
                  FROM chunks \
-                 ORDER BY distance ASC \
-                 LIMIT ?2",
-                (encoded.as_str(), limit_i64),
+                 ORDER BY distance ASC",
+                [encoded.as_str()],
             )
             .await?;
 
-        let mut hits = Vec::new();
+        let mut seen_paths = HashSet::with_capacity(limit);
+        let mut hits = Vec::with_capacity(limit);
         while let Some(row) = rows.next().await? {
-            let rel_path = row.get::<String>(0)?;
-            let heading = row.get::<String>(1)?;
-            let content = row.get::<String>(2)?;
             let distance = row.get::<f64>(3)?;
             if !distance.is_finite() {
                 continue;
             }
+            let rel_path = row.get::<String>(0)?;
+            if !seen_paths.insert(rel_path.clone()) {
+                continue;
+            }
+            let heading = row.get::<String>(1)?;
+            let content = row.get::<String>(2)?;
             let similarity = (1.0 - distance).clamp(0.0, 1.0);
             let score = similarity.approx_as::<f32>().unwrap_or(0.0);
             hits.push(VectorChunkHit {
@@ -665,6 +704,9 @@ impl VectorStore {
                 distance,
                 score,
             });
+            if hits.len() >= limit {
+                break;
+            }
         }
         Ok(hits)
     }
@@ -685,6 +727,12 @@ pub(super) struct StoredDocMeta {
     pub(super) modified_ns: i64,
 }
 
+pub(super) struct EmbeddedDocument<'a> {
+    pub(super) relative_path: &'a str,
+    pub(super) meta: StoredDocMeta,
+    pub(super) chunks: Vec<(NoteChunk, Vec<f32>)>,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct StoreMetaRow {
     pub(super) store_id: String,
@@ -699,7 +747,7 @@ pub(super) struct StoreMetaRow {
 }
 
 async fn read_store_info(db_path: &Path) -> Result<Option<VectorStoreInfo>> {
-    let store = VectorStore::open(db_path).await?;
+    let store = VectorStore::open_read_only(db_path).await?;
     let Some(meta) = store.read_meta().await? else {
         return Ok(None);
     };
