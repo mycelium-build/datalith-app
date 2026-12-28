@@ -59,6 +59,7 @@ private class Scene(val graph: MobileGraph, val model: GraphModel, path: String?
     var picture by mutableStateOf<Picture?>(null)
     fun refresh() { updates.trySend(Unit) }
     fun fit() { current = null; fitting = true; refresh() }
+    fun clearFocus() { current = null; refresh() }
     fun focus(index: Int) {
         current = index
         transform(picture?.point(index) ?: Offset.Zero, Offset.Zero, 1f)
@@ -252,7 +253,10 @@ private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerIn
             val event = awaitPointerEvent()
             if (event.changes.any { it.isConsumed }) break
             if (event.changes.none { it.pressed }) {
-                if (!moved && scene.held == null) scene.pinned?.let { open(scene.model.nodes[it].path) }
+                if (!moved && scene.held == null) {
+                    val node = scene.pinned
+                    if (node == null) scene.clearFocus() else open(scene.model.nodes[node].path)
+                }
                 break
             }
             val finger = event.changes.first()

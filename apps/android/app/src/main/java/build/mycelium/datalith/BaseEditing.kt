@@ -125,9 +125,9 @@ fun YamlEditor(page: Page, close: () -> Unit) {
             }
         }
     }
-    if (discard) AlertDialog({ discard = false }, title = { Text("Discard YAML changes?") },
+    if (discard) AlertDialog({ discard = false }, title = { Text("Discard changes?") },
         confirmButton = { TextButton(close) { Text("Discard") } },
-        dismissButton = { TextButton({ discard = false }) { Text("Keep editing") } })
+        dismissButton = { TextButton({ discard = false }) { Text("Keep Editing") } })
 }
 
 @Composable

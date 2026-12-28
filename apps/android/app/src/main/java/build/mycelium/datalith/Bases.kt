@@ -120,7 +120,7 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
             if (issue == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 Text(issue.orEmpty(), Modifier.padding(Tokens.marginAndroid), color = colors.danger)
-                if (commands.folder.writable) TextButton({ yaml = true }) { Text("Edit the YAML file") }
+                if (commands.folder.writable) TextButton({ yaml = true }) { Text("Edit the YAML File") }
                 if (name != null) TextButton({ name = null }) { Text("First view") }
             }
         } else {
@@ -151,6 +151,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
             FilterButton(options.active) { actions.writer.finishCell { menu = true } }
         }
         ViewPicker(data) { name -> actions.writer.finishCell { find.close(); choose(name) } }
+        if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
     }
     when (data.view.kind) {
         BaseKind.KANBAN -> Board(actions, sections, options)
@@ -159,8 +160,8 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         else -> Records(actions, sections, options, scroll)
     }
     if (menu && data.view.kind == BaseKind.GRAPH) ModalBottomSheet({ menu = false }) {
-        TextButton({ menu = false; graph.finding = true }) { Text("Find a note") }
-        if (actions.writable) TextButton({ menu = false; yaml() }) { Text("Edit the YAML file") }
+        TextButton({ menu = false; graph.finding = true }) { Text("Find a Note") }
+        if (actions.writable) TextButton({ menu = false; yaml() }) { Text("Edit the YAML File") }
     } else if (menu) ViewOptions(data, options, actions.writable, { menu = false }, yaml)
 }
 
