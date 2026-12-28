@@ -238,7 +238,7 @@ struct FolderContents: View {
         parent = (parent as NSString).deletingLastPathComponent
       }
     }
-    reveal = result.moved?.new
+    reveal = result.moved?.new ?? result.reveal
     if result.edit && result.open == navigation.document?.entry.path { beginEditing(0) }
   }
 

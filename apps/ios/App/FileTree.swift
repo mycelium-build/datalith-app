@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FileTree: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.drawerNotice) private var notice
   let rows: [Row]
   @Binding var expanded: Set<String>
@@ -36,12 +37,16 @@ struct FileTree: View {
           LazyVStack(spacing: 0) {
             ForEach(rows) { row in
               button(row)
+                .transition(reduced ? .opacity : .offset(y: -Tokens.fib8).combined(with: .opacity))
             }
           }
+          .animation(reduced ? nil : Feedback.shift, value: rows.map(\.id))
           .padding(.horizontal, Tokens.fib8)
         }
         .onChange(of: reveal) {
-          if let reveal { reader.scrollTo(reveal, anchor: .center) }
+          if let reveal {
+            withAnimation(reduced ? nil : Feedback.shift) { reader.scrollTo(reveal) }
+          }
         }
       }
       .overlay(alignment: .bottom) { notice }

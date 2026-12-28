@@ -11,6 +11,7 @@ enum FileChange {
   struct Result {
     var folder: OpenFolder
     var moved: (old: String, new: String)?
+    var reveal: String?
     var removed: String?
     var open: String?
     var edit = false
@@ -55,6 +56,7 @@ enum FileChange {
     switch self {
     case let .create(parent, kind, name):
       let path = try folder.vault.createItem(parent: parent, kind: kind, name: name)
+      result.reveal = path
       result.expand = kind == .newFolder ? path : parent
       if kind != .newFolder { result.open = path }
       result.edit = kind == .newNote
@@ -64,6 +66,7 @@ enum FileChange {
       result.relocate(entry, to: try catalog.moveItem(path: entry.path, parent: parent))
     case let .duplicate(entry):
       let path = try catalog.duplicate(path: entry.path)
+      result.reveal = path
       if entry.folder { result.expand = path } else { result.open = path }
     case let .delete(entry):
       try catalog.deleteItem(path: entry.path)
@@ -71,6 +74,7 @@ enum FileChange {
       result.undo = try catalog.undoOptions().first { $0.path == entry.path }
     case let .undo(option):
       let path = try catalog.undoDeleteById(id: option.id)
+      result.reveal = path
       result.expand = (path as NSString).deletingLastPathComponent
     }
     try result.reload(opened)
