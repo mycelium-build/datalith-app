@@ -1,5 +1,14 @@
 import SwiftUI
 
+struct BaseSelection: Equatable {
+  let row: BaseRecord
+  let column: Int
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.row.path == rhs.row.path && lhs.column == rhs.column
+  }
+}
+
 @MainActor @Observable
 final class BaseCellEdit {
   let key: BaseSelection
