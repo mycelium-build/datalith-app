@@ -151,6 +151,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                     if (grant && uri != null) recents.grant(uri)
                     val next = Folder(uri?.let { SafProvider(getApplication(), it) })
                     pending = next
+                    next.loadTree()
                     next.ui.incomingPath = path
                     if (next.documentation && path == null) {
                         val page = next.read(next.files.getValue("Welcome.md"))

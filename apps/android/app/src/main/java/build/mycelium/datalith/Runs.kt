@@ -166,6 +166,8 @@ private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Inline, links
     val path = run.path
     when {
         link == null -> append(run.value)
+        run.destination is build.mycelium.datalith.core.Destination.Loading ->
+            withLink(LinkAnnotation.Clickable(link, links) { reader.missing(run) }) { append(run.value) }
         link.startsWith("https://") || link.startsWith("http://") || link.startsWith("mailto:") ->
             withLink(LinkAnnotation.Url(link, links)) { append(run.value) }
         path != null -> withLink(LinkAnnotation.Clickable(path, links) { reader.follow(path, link) }) { append(run.value) }

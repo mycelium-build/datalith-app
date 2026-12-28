@@ -37,14 +37,21 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
     val vault get() = checkNotNull(storage)
     val name = provider?.name ?: "Documentation"
     val ui = LibraryState(this)
-    private fun listing() = (storage?.entries() ?: fileTree(documentationPaths(), emptyList())).filter { it.folder || it.readable || it.supportedImage() }
-    var entries by mutableStateOf(try {
-        listing()
-    } catch (e: Exception) {
-        storage?.close()
-        throw e
-    })
+    private fun listing(scanned: List<Entry>? = null) =
+        (scanned ?: storage?.entries() ?: fileTree(documentationPaths(), emptyList()))
+            .filter { it.folder || it.readable || it.supportedImage() }
+    var entries by mutableStateOf(emptyList<Entry>())
         private set
+
+    suspend fun loadTree() {
+        var tree = catalog.scanTree()
+        while (!documentation && tree == null && catalog.state() == IndexState.LOADING) {
+            delay(25)
+            tree = catalog.scanTree()
+        }
+        entries = listing(tree)
+    }
+
     val children by derivedStateOf { entries.groupBy { it.parent } }
     val files by derivedStateOf { entries.filterNot { it.folder }.associateBy { it.path } }
     val catalog = try { provider?.let { vault.openCatalog(it.tree.toString()) } ?: documentationCatalog() }
@@ -72,11 +79,19 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
             }
             "note" -> {
                 val source = source(entry.path)
-                while (catalog.state() == IndexState.LOADING) delay(40)
-                Page(entry, note = NoteLayout(catalog.reader(entry.path, source)), source = source)
+                val indexing = catalog.state() == IndexState.LOADING
+                Page(entry, note = NoteLayout(catalog.reader(entry.path, source)), source = source, indexing = indexing)
             }
             else -> Page(entry, text = source(entry.path))
         }
+    }
+
+    suspend fun finishLinks(page: Page) {
+        while (catalog.state() == IndexState.LOADING) delay(200)
+        val ready = withContext(Dispatchers.Default) {
+            Page(page.entry, note = NoteLayout(catalog.reader(page.entry.path, page.source)), source = page.source)
+        }
+        ui.tabs.all.filter { it.page === page }.forEach { it.reload(ready) }
     }
 
     var catalogRevision by mutableIntStateOf(0)
@@ -150,6 +165,6 @@ private fun Entry.supportedImage(): Boolean = icon == "image" && when (path.subs
 }
 
 class Page(val entry: Entry, val note: NoteLayout? = null, text: String? = null, val image: ImageBitmap? = null,
-    val source: String = "") {
+    val source: String = "", val indexing: Boolean = false) {
     var text by mutableStateOf(text)
 }

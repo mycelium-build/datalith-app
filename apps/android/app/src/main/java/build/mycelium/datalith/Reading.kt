@@ -37,6 +37,10 @@ class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, V
     }
 
     fun missing(run: Inline) {
+        if (run.destination is Destination.Loading) {
+            folder.ui.notices.add(Notice("Links are still being indexed.", false))
+            return
+        }
         val name = android.net.Uri.decode(run.link.orEmpty().ifBlank { run.value })
         folder.ui.notices.add(Notice("“$name” doesn’t exist.", false))
     }

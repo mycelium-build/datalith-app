@@ -150,7 +150,10 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
     val density = LocalDensity.current.density
     val bars = remember(tab.scroll, density) { Bars(tab.scroll, density) }
     val find = remember(tab, page) { ViewFind(page) }
-    LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
+    LaunchedEffect(page) {
+        page?.entry?.let(folder.ui::record)
+        if (page?.indexing == true) folder.finishLinks(page)
+    }
     HighlightPassage(tab, find)
     CompositionLocalProvider(LocalFind provides find) {
         Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
