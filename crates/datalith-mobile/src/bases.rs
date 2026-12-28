@@ -529,7 +529,11 @@ impl ResultSet {
     fn cell(&self, row: &BaseRow, p: &DisplayProperty, path: &str) -> BaseCell {
         let value = self.value(row, p).unwrap_or(&Value::Null);
         let (value_type, raw) = value_parts(value);
-        let mut text = base::cell_display_text(&self.snapshot, row, p);
+        let mut text = if value.is_boolean() {
+            raw.clone()
+        } else {
+            base::cell_display_text(&self.snapshot, row, p)
+        };
         let links = if p.source == "file.name" {
             vec![BaseLink {
                 label: text.clone(),
