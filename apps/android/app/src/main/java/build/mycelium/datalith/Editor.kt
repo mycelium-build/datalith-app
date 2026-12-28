@@ -28,7 +28,14 @@ fun Editor(folder: Folder, draft: Draft) {
     }
     var pad by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf(false) }
-    val keyboard = { pad = false; find = false; field.keyboard(true) }
+    var padHeight by remember { mutableStateOf(0.dp) }
+    var returning by remember { mutableStateOf(false) }
+    val keyboard = {
+        returning = padHeight > 0.dp && pad
+        pad = false
+        find = false
+        field.keyboard(true)
+    }
     BackHandler { if (pad || find) keyboard() else done() }
     LaunchedEffect(draft) {
         snapshotFlow { draft.source }.collectLatest {
@@ -37,14 +44,12 @@ fun Editor(folder: Folder, draft: Draft) {
         }
     }
     val ime = WindowInsets.ime
-    val target = WindowInsets.imeAnimationTarget
     val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(field) {
-        snapshotFlow { ime.getBottom(density) }.first { it > 0 && it == target.getBottom(density) }
-        field.positionCaret()
-    }
+    val navigation = WindowInsets.navigationBars
+    KeyboardPosition(field, returning) { returning = false }
     val ink = colors
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+    val insets = if (pad || returning) WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.safeDrawing
+    Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
         Box(Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
             FileTitle(draft.page.entry)
         }
@@ -59,11 +64,34 @@ fun Editor(folder: Folder, draft: Draft) {
         } else {
             Suggestions(folder, draft, field)
             EditorBar(field, draft, pad, {
-                pad = !pad
-                field.keyboard(!pad)
+                if (pad) keyboard() else {
+                    val height = ime.getBottom(density) - navigation.getBottom(density)
+                    padHeight = with(density) { height.coerceAtLeast(0).toDp() }
+                    returning = false
+                    pad = true
+                    field.keyboard(false)
+                }
             }, { pad = false; find = true }, done)
-            if (pad) Gamepad(field, draft)
+            if (pad || returning) Gamepad(field, draft, padHeight)
         }
+    }
+}
+
+@Composable
+private fun KeyboardPosition(field: SourceField, returning: Boolean, returned: () -> Unit) {
+    val ime = WindowInsets.ime
+    val target = WindowInsets.imeAnimationTarget
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(field) {
+        snapshotFlow { ime.getBottom(density) }.first { it > 0 && it == target.getBottom(density) }
+        field.positionCaret()
+    }
+    LaunchedEffect(returning) {
+        if (!returning) return@LaunchedEffect
+        withTimeoutOrNull(600) {
+            snapshotFlow { ime.getBottom(density) }.first { it > 0 && it == target.getBottom(density) }
+        }
+        returned()
     }
 }
 

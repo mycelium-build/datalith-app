@@ -12,7 +12,7 @@ import build.mycelium.datalith.core.*
 import build.mycelium.datalith.core.NoteAction.*
 
 @Composable
-fun Gamepad(field: SourceField, draft: Draft) {
+fun Gamepad(field: SourceField, draft: Draft, height: androidx.compose.ui.unit.Dp) {
     var selecting by remember { mutableStateOf(false) }
     val start = minOf(draft.start, draft.end).toUInt()
     val end = maxOf(draft.start, draft.end).toUInt()
@@ -20,7 +20,7 @@ fun Gamepad(field: SourceField, draft: Draft) {
     fun shift(out: Boolean) = field.applyChange(indentList(draft.source, start, end, out))
     Column(
         Modifier.fillMaxWidth().background(colors.surfaceSidebar, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-            .heightIn(max = 350.dp).verticalScroll(rememberScrollState()).padding(Tokens.fib13),
+            .then(if (height > 0.dp) Modifier.height(height) else Modifier.heightIn(max = 350.dp)).verticalScroll(rememberScrollState()).padding(Tokens.fib13),
         verticalArrangement = Arrangement.spacedBy(Tokens.fib8),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
