@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct NewTask {
+struct NewTask: Codable, Equatable {
   var text = ""
   var priority = ""
   var due = ""

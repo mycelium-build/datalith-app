@@ -27,6 +27,7 @@ private struct DeadlinePicker: View {
 
 struct TaskEditSheet: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
   private enum Field { case title, child }
   @State private var fields: TaskFields
   @State private var initial: String
@@ -78,6 +79,7 @@ struct TaskEditSheet: View {
       .scrollContentBackground(.hidden)
       .background(Colors.surface)
       .tint(Colors.accent)
+      .onChange(of: phase) { _, value in if value != .active { commit() } }
       .onChange(of: focus) { previous, _ in if previous != nil { commit() } }
       .onChange(of: fields.priority) { focus = nil; commit() }
       .onChange(of: fields.due) { focus = nil; commit() }

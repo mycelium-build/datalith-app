@@ -19,6 +19,7 @@ struct TaskScreen: View {
   @State private var editing: TaskRow?
   @State private var adding = false
   @State private var draft = NewTask()
+  private var storedDraft: FileDraft<NewTask> { FileDraft(folder, entry) }
   @State private var inserted: UInt64?
   @State private var glowing = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,6 +50,15 @@ struct TaskScreen: View {
     }
     .overlay {
       if adding { Color.clear.contentShape(Rectangle()).onTapGesture { adding = false } }
+    }
+    .onAppear {
+      if let saved = storedDraft.read() {
+        draft = saved
+        adding = true
+      }
+    }
+    .onChange(of: draft) { _, value in
+      if value == NewTask() { storedDraft.clear() } else { storedDraft.save(value) }
     }
     .scrollPosition($position)
     .task(id: inserted) { await showNewTask() }
@@ -157,7 +167,7 @@ struct TaskScreen: View {
 
   @ViewBuilder private var bottom: some View {
     if adding {
-      NewTaskForm(tags: tags, draft: $draft, save: add, cancel: { adding = false })
+      NewTaskForm(tags: tags, draft: $draft, save: add, cancel: { draft = NewTask(); adding = false })
         .background(.regularMaterial)
         .padding(.bottom, layout.insets.bottom)
         .frame(maxWidth: Tokens.measure)
