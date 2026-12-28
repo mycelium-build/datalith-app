@@ -20,25 +20,28 @@ private struct DeadlinePicker: View {
     Toggle("Due Date", isOn: Binding(get: { !due.isEmpty }, set: { due = $0 ? TaskDate.today : "" }))
     if !due.isEmpty {
       DatePicker("Due", selection: Binding(get: { TaskDate.parse(due) ?? .now }, set: { due = TaskDate.stamp($0) }),
-        displayedComponents: .date)
+        displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
     }
   }
 }
 
 struct TaskEditSheet: View {
   @Environment(\.dismiss) private var dismiss
-  private let initialText: String
+  private enum Field { case title, child }
   @State private var fields: TaskFields
+  @State private var initial: String
+  @State private var lastSave: String
   @State private var adding = false
-  @State private var discard = false
+  @State private var removing = false
   @State private var child = ""
-  @FocusState private var focus: Bool
-  let save: (TaskFields, String) -> Void
+  @FocusState private var focus: Field?
+  let save: (String?) -> Void
   let remove: () -> Void
 
-  init(fields: TaskFields, save: @escaping (TaskFields, String) -> Void, remove: @escaping () -> Void) {
-    initialText = fields.text
-    _fields = State(initialValue: fields)
+  init(row: TaskRow, source: String, save: @escaping (String?) -> Void, remove: @escaping () -> Void) {
+    _initial = State(initialValue: source)
+    _lastSave = State(initialValue: source)
+    _fields = State(initialValue: TaskFields(row: row, source: source))
     self.save = save
     self.remove = remove
   }
@@ -46,21 +49,21 @@ struct TaskEditSheet: View {
   var body: some View {
     NavigationStack {
       Form {
-        TextField("Task", text: $fields.text).submitLabel(.done)
+        TextField("Task", text: $fields.text).focused($focus, equals: .title).submitLabel(.done)
         Section {
           LabeledContent("Priority") { PriorityPicker(priority: $fields.priority).pickerStyle(.segmented) }
           DeadlinePicker(due: $fields.due)
         }
         if adding {
-          TextField("Subtask", text: $child).focused($focus)
+          TextField("Subtask", text: $child).focused($focus, equals: .child)
         } else {
           Button {
             adding = true
-            focus = true
+            focus = .child
           } label: { Label { Text("Add a Subtask") } icon: { PixelIcon(.plus) } }
         }
         Section {
-          Button(role: .destructive, action: remove) {
+          Button(role: .destructive) { removing = true; remove() } label: {
             Label { Text("Delete").foregroundStyle(Colors.text) } icon: { PixelIcon(.trash).foregroundStyle(Colors.danger) }
           }
         } footer: {
@@ -71,56 +74,29 @@ struct TaskEditSheet: View {
       }
       .navigationTitle("Task")
       .navigationBarTitleDisplayMode(.inline)
-      .background {
-        if changed { ConfirmTaskDismissal { discard = true } }
-      }
-      .sheetClose {
-        if changed { discard = true } else { dismiss() }
-      }
+      .sheetClose { dismiss() }
       .scrollContentBackground(.hidden)
       .background(Colors.surface)
-      .safeAreaInset(edge: .bottom) {
-        SheetSave { save(fields, child.trimmingCharacters(in: .whitespaces)) }
-          .disabled(fields.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          .background(Colors.surface)
-      }
       .tint(Colors.accent)
+      .onChange(of: focus) { previous, _ in if previous != nil { commit() } }
+      .onChange(of: fields.priority) { focus = nil; commit() }
+      .onChange(of: fields.due) { focus = nil; commit() }
+      .onDisappear { commit() }
     }
     .presentationBackground(Colors.surface)
-    .alert("Discard changes?", isPresented: $discard) {
-      Button("Discard", role: .destructive) { dismiss() }
-      Button("Keep Editing", role: .cancel) {}
-    }
   }
 
-  private var changed: Bool {
-    fields.text != initialText || fields.due != fields.row.due || fields.priority != fields.row.priority || !child.isEmpty
-  }
-}
-
-private struct ConfirmTaskDismissal: UIViewControllerRepresentable {
-  let confirm: () -> Void
-
-  func makeUIViewController(context: Context) -> Controller { Controller() }
-  func updateUIViewController(_ controller: Controller, context: Context) { controller.confirm = confirm }
-
-  final class Controller: UIViewController, UIAdaptivePresentationControllerDelegate {
-    var confirm: (() -> Void)?
-    private weak var sheet: UIPresentationController?
-    private weak var original: UIAdaptivePresentationControllerDelegate?
-
-    override func didMove(toParent parent: UIViewController?) {
-      super.didMove(toParent: parent)
-      if let sheet, sheet.delegate === self { sheet.delegate = original }
-      var host = parent
-      while let next = host?.parent { host = next }
-      sheet = host?.presentationController
-      original = sheet?.delegate
-      sheet?.delegate = self
+  private func commit() {
+    guard !removing else { return }
+    // Rebuild from the same snapshot so editing the subtask repeatedly never appends it twice.
+    var next = fields.apply(to: initial)
+    let title = child.trimmingCharacters(in: .whitespaces)
+    if !title.isEmpty, let changed = next {
+      next = addSubtask(source: changed, line: fields.row.line, today: TaskDate.today, description: title)
     }
-
-    func presentationControllerShouldDismiss(_ controller: UIPresentationController) -> Bool { false }
-    func presentationControllerDidAttemptToDismiss(_ controller: UIPresentationController) { confirm?() }
+    guard next != lastSave else { return }
+    if let next { lastSave = next }
+    save(next)
   }
 }
 

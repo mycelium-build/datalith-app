@@ -66,16 +66,17 @@ struct TaskScreen: View {
     }
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
-        TaskEditSheet(fields: TaskFields(row: row, source: current), save: edit) {
+        TaskEditSheet(row: row, source: current, save: persist) {
           if let change = deleteTask(source: current, line: row.line) {
             deleted.append(Removed(title: row.description, change: change))
+            editing = nil
             persist(change.source)
           }
         }
-        .alert("Task Could Not Be Saved", isPresented: errorAlert) {} message: { Text(failure ?? "") }
+        .alert("Task Could Not Be Saved", isPresented: errorAlert) { retry } message: { Text(failure ?? "") }
       }
     }
-    .alert("Task Could Not Be Saved", isPresented: editing == nil ? errorAlert : .constant(false)) {} message: {
+    .alert("Task Could Not Be Saved", isPresented: editing == nil ? errorAlert : .constant(false)) { retry } message: {
       Text(failure ?? "")
     }
   }
@@ -120,6 +121,13 @@ struct TaskScreen: View {
     else { position.scrollTo(edge: .top) }
     try? await Task.sleep(for: .seconds(1.6))
     if !Task.isCancelled { lit = nil }
+  }
+
+  @ViewBuilder private var retry: some View {
+    if writes.failedSave {
+      Button("Try Again") { persist(writes.pending) }
+      Button("Keep Editing", role: .cancel) {}
+    }
   }
 
   private var errorAlert: Binding<Bool> {
@@ -229,23 +237,12 @@ struct TaskScreen: View {
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { glowing = false }
   }
 
-  private func edit(_ fields: TaskFields, child: String) {
-    var next = fields.apply(to: current)
-    if !child.isEmpty, let changed = next {
-      next = addSubtask(source: changed, line: fields.row.line, today: TaskDate.today, description: child)
-    }
-    persist(next)
-  }
-
   private func persist(_ next: String?) {
     guard !folder.readOnly else { return }
     guard let next else { failure = "Check the task text and date."; return }
     if current.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
-    adding = false
-    editing = nil
     writes.submit(next, original: source, entry: entry, vault: folder.vault, updated: updated) { error in
-      deleted.removeAll()
-      failure = (error as? VaultError)?.message ?? error.localizedDescription
+      failure = ((error as? VaultError)?.message ?? error.localizedDescription) + " Your changes are still in this list."
     }
   }
 }
@@ -253,13 +250,17 @@ struct TaskScreen: View {
 @MainActor @Observable
 private final class TaskWrites {
   private(set) var pending: String?
+  private(set) var failedSave = false
+  private var running = false
 
   func submit(_ next: String, original: String, entry: Entry, vault: MobileVault,
     updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
-    let running = pending != nil
     pending = next
     guard !running else { return }
+    running = true
+    failedSave = false
     Task {
+      defer { running = false }
       var saved = original
       do {
         while let snapshot = pending {
@@ -271,7 +272,7 @@ private final class TaskWrites {
           if pending == snapshot { pending = nil }
         }
       } catch {
-        pending = nil
+        failedSave = true
         failed(error)
       }
     }
