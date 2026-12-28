@@ -7,6 +7,7 @@ import build.mycelium.datalith.core.Entry
 enum class Visit { Open, NewTab, Back, Forward }
 
 class Tab {
+    val id = java.util.UUID.randomUUID().toString()
     var passage by mutableStateOf<Passage?>(null)
     var anchor by mutableStateOf<Pair<String, String>?>(null)
     private data class Place(val entry: Entry, val index: Int, val offset: Int, val view: String?)
@@ -57,6 +58,7 @@ class NoteTabs {
     fun add() { current = Tab().also { tabs.add(it) } }
     fun close(tab: Tab) {
         val index = tabs.indexOf(tab)
+        if (index < 0) return
         tabs.removeAt(index)
         if (tabs.isEmpty()) add()
         else if (current === tab) current = tabs[minOf(index, tabs.lastIndex)]

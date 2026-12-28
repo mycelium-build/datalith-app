@@ -2,7 +2,14 @@ package build.mycelium.datalith
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,13 +29,17 @@ fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
         containerColor = colors.surfaceBar, contentColor = colors.text, scrimColor = colors.scrim,
     ) {
         Box(Modifier.fillMaxSize()) {
-            val scroll = rememberLazyListState(tabs.all.indexOf(tabs.current))
-            LazyColumn(state = scroll,
+            val scroll = rememberLazyGridState(tabs.all.indexOf(tabs.current))
+            LazyVerticalGrid(GridCells.Fixed(2), state = scroll,
+                horizontalArrangement = Arrangement.spacedBy(Tokens.fib13),
                 contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = 90.dp),
                 verticalArrangement = Arrangement.spacedBy(Tokens.fib13),
             ) {
-                items(tabs.all) { tab ->
-                    NoteCard(tab.page, tabs.current === tab, { tabs.select(tab); dismiss() }, { tabs.close(tab) })
+                items(tabs.all, key = { it.id }) { tab ->
+                    val close = { tabs.close(tab) }
+                    Box(Modifier.animateItem().swipeToClose(close)) {
+                        NoteCard(tab.page, tabs.current === tab, { tabs.select(tab); dismiss() }, close)
+                    }
                 }
             }
             FloatingActionButton(
@@ -41,10 +52,41 @@ fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
 }
 
 @Composable
+private fun Modifier.swipeToClose(close: () -> Unit): Modifier {
+    var offset by remember { mutableFloatStateOf(0f) }
+    var width by remember { mutableIntStateOf(1) }
+    var settling by remember { mutableStateOf(false) }
+    val flick = with(LocalDensity.current) { 800.dp.toPx() }
+    return onSizeChanged { width = it.width }
+        .graphicsLayer {
+            translationX = offset
+            alpha = (1f - abs(offset) / width).coerceIn(0f, 1f)
+        }
+        .draggable(rememberDraggableState { offset += it }, Orientation.Horizontal,
+            enabled = !settling,
+            onDragStopped = { speed ->
+                val direction = when {
+                    abs(speed) >= flick -> speed.sign
+                    abs(offset) >= width / 3f -> offset.sign
+                    else -> 0f
+                }
+                settling = true
+                try {
+                    val motion = if (direction == 0f) spring<Float>(stiffness = Spring.StiffnessMedium)
+                        else tween(170, easing = FastOutLinearInEasing)
+                    animate(offset, width * direction, animationSpec = motion) { value, _ -> offset = value }
+                    if (direction != 0f) close()
+                } finally {
+                    settling = false
+                }
+            })
+}
+
+@Composable
 private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: () -> Unit) {
     val title = page?.entry?.displayTitle ?: "Empty Tab"
     val line = if (active) BorderStroke(Tokens.focusWidth, colors.accent) else BorderStroke(Tokens.borderWidth, colors.border)
-    Column(Modifier.fillMaxWidth().heightIn(min = 190.dp).background(colors.surfaceControl)
+    Column(Modifier.fillMaxWidth().height(190.dp).background(colors.surfaceControl)
         .border(line).semantics { selected = active }.clickable(onClick = select).padding(start = Tokens.fib13)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(page?.entry?.icon ?: "plus")
