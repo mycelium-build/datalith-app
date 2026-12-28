@@ -7,45 +7,41 @@ struct Heading: Identifiable {
 }
 
 struct NoteOutline: View {
+  let title: String
   let headings: [Heading]
   @Binding var position: ScrollPosition
   let pick: () -> Void
 
   private var current: Int? {
-    guard let paragraph = position.viewID(type: Int.self) else { return headings.first?.id }
-    return headings.last { $0.id <= paragraph }?.id ?? headings.first?.id
+    guard let paragraph = position.viewID(type: Int.self) else { return nil }
+    return headings.last { $0.id <= paragraph }?.id
   }
 
   var body: some View {
-    let selected = current
-    if headings.isEmpty {
-      Text("No headings").foregroundStyle(Colors.textMuted)
-        .padding(.horizontal, Tokens.marginIos)
-      Spacer()
-    } else {
-      let root = headings.map(\.level).min() ?? 1
-      ScrollViewReader { proxy in
-        ScrollView {
-          LazyVStack(spacing: 0) {
-            ForEach(headings) { heading in
-              row(heading, root: root, active: heading.id == selected)
-            }
+    let selected = current ?? -1
+    let root = headings.map(\.level).min() ?? 1
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          row(Heading(id: -1, level: root, title: title), root: root, active: selected == -1).id(-1)
+          ForEach(headings) { heading in
+            row(heading, root: root, active: heading.id == selected)
           }
+          if headings.isEmpty { Text("No headings").foregroundStyle(Colors.textMuted) }
         }
-        .padding(.horizontal, Tokens.fib8)
-        .onChange(of: selected, initial: true) { _, id in
-          if let id { proxy.scrollTo(id) }
-        }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { old, new in
-          if new < old, let selected { proxy.scrollTo(selected) }
-        }
+      }
+      .padding(.horizontal, Tokens.fib8)
+      .onChange(of: selected, initial: true) { proxy.scrollTo(selected) }
+      .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { old, new in
+        if new < old { proxy.scrollTo(selected) }
       }
     }
   }
 
   private func row(_ heading: Heading, root: UInt32, active: Bool) -> some View {
     Button {
-      position.scrollTo(id: heading.id, anchor: .top)
+      if heading.id < 0 { position.scrollTo(edge: .top) }
+      else { position.scrollTo(id: heading.id, anchor: .top) }
       pick()
     } label: {
       Text(heading.title)
@@ -70,8 +66,8 @@ struct DraftOutline: View {
   @State private var position = ScrollPosition(idType: Int.self)
 
   var body: some View {
-    NoteOutline(headings: headings, position: $position) {
-      if let offset = position.viewID(type: Int.self) { draft.jump(offset) }
+    NoteOutline(title: draft.entry.title, headings: headings, position: $position) {
+      draft.jump(position.viewID(type: Int.self) ?? 0)
       dismiss()
     }
     .task(id: draft.source) {

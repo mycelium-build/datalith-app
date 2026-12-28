@@ -102,8 +102,8 @@ struct FolderContents: View {
         DraftOutline(draft: draft, catalog: folder.catalog) {
           if !layout.split { navigation.closeDrawer() }
         }
-      } else if let headings = navigation.document?.headings {
-        NoteOutline(headings: headings, position: navigation.outlinePosition) {
+      } else if let document = navigation.document, let headings = document.headings {
+        NoteOutline(title: document.entry.title, headings: headings, position: navigation.outlinePosition) {
           preview = nil
           if !layout.split { navigation.closeDrawer() }
         }

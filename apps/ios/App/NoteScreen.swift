@@ -65,13 +65,15 @@ struct NoteScreen: View {
     let bottom = document.headings?.isEmpty == false
       ? layout.size.height - Tokens.rowIos : layout.insets.bottom
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
+      VStack(alignment: .leading, spacing: Tokens.fib13) {
         FileTitle(entry: document.entry)
           .environment(\.readingMarks, matches.marks(ReadingMatches.title))
           .passageHighlight(highlighted == ReadingMatches.title)
-        blocks(top: margin)
+        LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
+          blocks(top: margin)
+        }
+        .scrollTargetLayout()
       }
-      .scrollTargetLayout()
       .foregroundStyle(Colors.text)
       .frame(maxWidth: Tokens.measure, alignment: .leading)
       .padding(.horizontal, Tokens.marginIos)
