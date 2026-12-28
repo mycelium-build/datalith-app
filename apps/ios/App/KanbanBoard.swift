@@ -159,14 +159,15 @@ struct KanbanBoard<Card: View>: View {
       Feedback.lift()
       slot = .zero
       lift = Lift(row: row, choices: Set(choices), grip: grip, start: point, point: point)
-    case .changed, .ended:
+    case .ended:
+      if let lift { drop(lift) }
+    case .changed:
       guard var current = lift else { return }
       let previous = destination
       current.update(point)
       if hypot(point.x - current.start.x, point.y - current.start.y) > CardHold.slop { current.moved = true }
       lift = current
       if let destination, destination != previous { Feedback.select() }
-      if state == .ended { drop(current) }
     default: lift = nil
     }
   }
@@ -217,13 +218,15 @@ struct KanbanBoard<Card: View>: View {
     guard direction != 0 else { return }
     let limit = CGFloat(sections.count) * (columnWidth + Tokens.fib13) - Tokens.fib13 + 2 * Tokens.marginIos - width
     var x = offset
-    var last = CACurrentMediaTime()
+    let start = CACurrentMediaTime()
+    var last = start
     while !Task.isCancelled {
       do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
       let now = CACurrentMediaTime()
       let elapsed = now - last
       last = now
-      let next = min(max(0, limit), max(0, x + direction * 540 * elapsed))
+      let speed = 540 * min(1, (now - start) / 0.85)
+      let next = min(max(0, limit), max(0, x + direction * speed * elapsed))
       guard next != x else { return }
       position.scrollTo(x: next)
       x = next
