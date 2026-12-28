@@ -178,7 +178,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         else -> Records(actions, sections, options, scroll)
     }
     if (menu && data.view.kind == BaseKind.GRAPH) ModalBottomSheet({ menu = false }) {
-        TextButton({ menu = false; graph.finding = true }) { Text("Find a Note") }
+        TextButton({ menu = false; find.visible = true }) { Text("Find a Note") }
         if (actions.writable) TextButton({ menu = false; yaml() }) { Text("Edit the YAML File") }
     } else if (menu) ViewOptions(data, options, actions.writable, { menu = false }, yaml)
 }

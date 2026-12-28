@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.*
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,115 +35,11 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.IntSize
 import build.mycelium.datalith.core.*
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
-
-private val GraphCamera.pan get() = Offset(panX, panY)
-
-private class Picture(
-    val points: FloatArray, val camera: GraphCamera, val focus: Int?, val held: Boolean,
-    val neighbours: Set<Int>, val labels: List<Int>,
-) {
-    fun point(i: Int) = Offset(points[i * 2], points[i * 2 + 1]) * camera.zoom + camera.pan
-}
-
-private class Scene(val graph: MobileGraph, val model: GraphModel, path: String?) {
-    private var current = model.nodes.indexOfFirst { it.path == path }.takeIf { it >= 0 }
-    private val ranked = model.nodes.indices.sortedByDescending { model.nodes[it].radius }
-    private val updates = Channel<Unit>(Channel.CONFLATED)
-    private var camera = GraphCamera(1f, 0f, 0f)
-    private var fitting = true
-    private var move: Pair<Int, Offset>? = null
-    var pinned: Int? = null
-    var held: Int? = null
-    var picture by mutableStateOf<Picture?>(null)
-    fun refresh() { updates.trySend(Unit) }
-    fun fit() { current = null; fitting = true; refresh() }
-    fun clearFocus() { current = null; refresh() }
-    fun focus(index: Int) {
-        current = index
-        transform(picture?.point(index) ?: Offset.Zero, Offset.Zero, 1f)
-    }
-    fun transform(from: Offset, to: Offset, scale: Float) {
-        fitting = false
-        val world = (from - camera.pan) / camera.zoom
-        val zoom = (camera.zoom * scale).coerceIn(min(.02f, camera.zoom), 8f)
-        val pan = to - world * zoom
-        camera = GraphCamera(zoom, pan.x, pan.y)
-        refresh()
-    }
-
-    fun hit(p: Offset): Int? {
-        val frame = picture ?: return null
-        var distance = Float.POSITIVE_INFINITY
-        var best: Int? = null
-        model.nodes.forEachIndexed { i, node ->
-            val d = (frame.point(i) - p).getDistance()
-            if (d < distance && d <= max(Tokens.rowAndroid.value / 2, node.radius * frame.camera.zoom)) {
-                best = i
-                distance = d
-            }
-        }
-        return best
-    }
-
-    fun drag(i: Int, point: Offset) {
-        fitting = false
-        move = i to (point - camera.pan) / camera.zoom
-        refresh()
-    }
-
-    suspend fun run(width: Float, height: Float, legend: Offset, reduced: Boolean) {
-        var sleeping = false
-        fit()
-        while (currentCoroutineContext().isActive) {
-            if (sleeping) updates.receive()
-            withFrameNanos { }
-            val (frame, settled) = advance(width, height, legend, sleeping)
-            if (fitting) camera = frame.camera
-            picture = frame
-            sleeping = settled || reduced
-        }
-    }
-
-    private suspend fun advance(width: Float, height: Float, legend: Offset, sleeping: Boolean): Pair<Picture, Boolean> {
-            val movement = move
-            move = null
-            val focus = held ?: current
-            val pressed = held != null
-            val pin = pinned?.toUInt()
-            val auto = fitting
-            val view = camera
-            return withContext(Dispatchers.Default) {
-                if (movement != null) graph.moveNode(movement.first.toUInt(), movement.second.x, movement.second.y)
-                val result = graph.advance(if (sleeping && movement == null) 0u else 1000u, pin)
-                val data = ByteBuffer.wrap(result.positions).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                val points = FloatArray(data.remaining()).also { data.get(it) }
-                var lens = if (auto) graph.fit(width, height) else view
-                if (auto && legend.x > 0 && model.nodes.indices.any {
-                    points[2 * it] * lens.zoom + lens.panX < legend.x + Tokens.fib21.value - width / 2 &&
-                        points[2 * it + 1] * lens.zoom + lens.panY < legend.y + Tokens.fib21.value - height / 2
-                }) {
-                    val left = graph.fit(width - legend.x, height)
-                    val below = graph.fit(width, height - legend.y)
-                    lens = if (left.zoom > below.zoom) left.copy(panX = left.panX + legend.x / 2)
-                        else below.copy(panY = below.panY + legend.y / 2)
-                }
-                val neighbours = if (focus == null) emptySet() else graph.neighbours(focus.toUInt()).map { it.toInt() }.toSet()
-                val visible = graph.labels(lens, width, height, null).map { it.toInt() }
-                val candidates = visible.ifEmpty { ranked.take((width * height * min(lens.zoom, 2f) / 14000).toInt()) }
-                val labels = (listOfNotNull(focus) + neighbours + candidates).distinct()
-                Picture(points, lens, focus, pressed, neighbours, labels) to result.settled
-            }
-    }
-}
 
 class GraphControls {
     var fitting by mutableIntStateOf(0)
-    var finding by mutableStateOf(false)
 }
 
 @Composable
@@ -151,37 +50,71 @@ fun Graph(actions: BaseActions, controls: GraphControls) {
         value = withContext(Dispatchers.Default) { actions.data.request.graph()?.let { Scene(it, it.model(), current) } }
     }
     val ready = scene ?: return
-    LaunchedEffect(controls.fitting) { ready.fit() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(ready, controls.fitting) { if (controls.fitting > 0) ready.fit(scope) }
     val access = context.getSystemService(AccessibilityManager::class.java)
-    if (access.isTouchExplorationEnabled) {
-        LazyColumn {
-            items(ready.model.nodes) { node ->
-                ListItem(onClick = { actions.open(node.path) }, supportingContent = { Text(node.path) }) { Text(node.label) }
-            }
-        }
-    } else GraphCanvas(ready, actions.open)
-    if (controls.finding) FindNode(ready) { controls.finding = false }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FindNode(scene: Scene, close: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    ModalBottomSheet(close, sheetState = expandedSheet()) {
-        Column(Modifier.fillMaxWidth().padding(12.dp).imePadding()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                scene.model.nodes.forEachIndexed { index, node ->
-                    if (node.label.contains(query, true)) AssistChip({
-                        scene.focus(index)
-                        close()
-                    }, { Text(node.label) })
+    val find = LocalFind.current
+    Box(Modifier.fillMaxSize()) {
+        if (access.isTouchExplorationEnabled) {
+            LazyColumn {
+                items(ready.model.nodes) { node ->
+                    ListItem(onClick = { actions.open(node.path) }, supportingContent = { Text(node.path) }) { Text(node.label) }
                 }
             }
-            TextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                label = { Text("Find a note") }, singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors())
-            LaunchedEffect(Unit) { focus.requestFocus() }
+        } else GraphCanvas(ready, actions.open)
+        if (find.visible) FindNode(ready, scope) { find.close() }
+    }
+}
+
+@Composable
+private fun BoxScope.FindNode(scene: Scene, motion: CoroutineScope, close: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    fun choose(index: Int) {
+        scene.focus(index, motion)
+        close()
+    }
+    BackHandler(onBack = close)
+    DisposableEffect(scene) { onDispose { scene.query = "" } }
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).imePadding()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (scene.query.isNotBlank() && scene.matches.isEmpty()) Text("No notes found.")
+            scene.matches.take(6).forEach { index ->
+                val node = scene.model.nodes[index]
+                val tint = node.color?.let(::rgba) ?: colors.accent
+                AssistChip({ choose(index) }, { Text(node.label) },
+                    leadingIcon = { Canvas(Modifier.size(9.dp)) { drawCircle(tint) } })
+            }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextField(scene.query, { scene.query = it }, Modifier.weight(1f).focusRequester(focus),
+                keyboardOptions = searchKeyboard,
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { scene.matches.firstOrNull()?.let(::choose) }),
+                placeholder = { Text("Find a note") }, singleLine = true,
+                shape = androidx.compose.foundation.shape.CircleShape, colors = findColors())
+            IconButton(close) { PixelIcon("close", "Close find") }
+        }
+        LaunchedEffect(scene) { scene.clearFocus(); focus.requestFocus() }
+    }
+}
+
+private class Lighting {
+    private var before: Set<Int>? = null
+    var active: Set<Int>? = null
+        private set
+    private val progress = Animatable(1f)
+
+    suspend fun show(next: Set<Int>?) {
+        if (active == next) return
+        before = active
+        active = next
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(220))
+    }
+
+    fun opacity(i: Int): Float {
+        val from = if (before?.contains(i) == false) .22f else 1f
+        val to = if (active?.contains(i) == false) .22f else 1f
+        return from + (to - from) * progress.value
     }
 }
 
@@ -189,6 +122,8 @@ private fun FindNode(scene: Scene, close: () -> Unit) {
 private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
     val model = scene.model
     val palette = colors
+    val light = remember(scene) { Lighting() }
+    LaunchedEffect(scene.lit) { light.show(scene.lit) }
     val context = LocalContext.current
     val scale = LocalDensity.current.density
     val paint = remember(context) {
@@ -220,14 +155,16 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
                 target.nativeCanvas.withScale(scale, scale) {
                     clipRect(0f, 0f, width, height)
                     clipOutRect(0f, 0f, area.x, area.y)
-                    frame.draw(this, model, palette, paint, width, height, area)
+                    GraphDrawing(frame, model, palette, this, paint, width, height, light).draw(area)
                 }
             }
         }
         Column(Modifier.heightIn(max = maxHeight / 3).onSizeChanged { legend = it }
             .verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
-            model.legend.forEach { item ->
-                Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            model.legend.forEachIndexed { index, item ->
+                val active = scene.category == index.toUInt()
+                Row(Modifier.alpha(if (scene.category == null || active) 1f else .45f)
+                    .semantics { selected = active }.clickable { scene.filter(index.toUInt()) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(10.dp)) { drawCircle(item.color?.let(::rgba) ?: palette.accent) }
                     Text(item.name, Modifier.padding(start = 8.dp), style = styles.uiSecondary)
                 }
@@ -250,11 +187,14 @@ private fun Scene.moveGesture(event: PointerEvent, center: Offset, scale: Float)
 private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerInputChange, scale: Float, fromEdge: Boolean,
     scope: CoroutineScope, open: (String) -> Unit, feedback: () -> Unit) {
     val center = Offset(size.width / 2f, size.height / 2f)
+    scene.stop()
+    val glide = Glide()
     scene.pinned = scene.hit((down.position - center) / scale)
     scene.refresh()
     var moved = false
     val press = scene.pinned?.let { node -> scope.launch {
-        delay(viewConfiguration.longPressTimeoutMillis)
+        delay(420L)
+        scene.select(node)
         scene.held = node
         feedback()
         scene.refresh()
@@ -264,6 +204,7 @@ private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerIn
             val event = awaitPointerEvent()
             if (event.changes.any { it.isConsumed }) break
             if (event.changes.none { it.pressed }) {
+                glide.release(scene, scope, event.changes.first().uptimeMillis)
                 if (!moved && scene.held == null) {
                     val node = scene.pinned
                     if (node == null) scene.clearFocus() else open(scene.model.nodes[node].path)
@@ -281,6 +222,7 @@ private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerIn
             if (!moved && fromEdge && delta.x > abs(delta.y)) break
             moved = true
             press?.cancel()
+            glide.track(scene, event, scale)
             scene.moveGesture(event, center, scale)
             event.changes.forEach { it.consume() }
         }
@@ -292,31 +234,28 @@ private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerIn
     }
 }
 
-private fun Picture.draw(canvas: android.graphics.Canvas, model: GraphModel, colors: Colors,
-    paint: Paint, width: Float, height: Float, legend: Offset) {
-    GraphDrawing(this, model, colors, canvas, paint, width, height).draw(legend)
-}
-
 private class GraphDrawing(
     picture: Picture, val model: GraphModel, val colors: Colors, val canvas: android.graphics.Canvas,
-    val paint: Paint, val width: Float, val height: Float,
+    val paint: Paint, val width: Float, val height: Float, val light: Lighting,
 ) {
     private val camera = picture.camera
     private val held = picture.held
     private val focus = picture.focus
     private val neighbours = picture.neighbours
-    private val labels = picture.labels
+    private val labels = light.active?.let { (listOfNotNull(focus) + it + picture.labels).distinct() } ?: picture.labels
     val center = Offset(width / 2, height / 2)
     val points = Array(model.nodes.size) { center + picture.point(it) }
     val radius = FloatArray(points.size) {
         val node = model.nodes[it]
-        max(1f, node.radius * camera.zoom * if (held && it == focus) node.hoverSize else 1f)
+        max(1f, node.radius * camera.zoom * if (it == focus) max(1.25f, node.hoverSize) else 1f)
     }
-    val styles = listOf(model.stroke, model.outgoing, model.incoming, model.both)
-    val lines = Array(4) { Path() }
-    val arrows = Array(4) { Path() }
+    val styles = listOf(model.stroke, model.outgoing, model.incoming, model.both, model.stroke)
+    val lines = Array(styles.size) { Path() }
+    val arrows = Array(styles.size) { Path() }
     val viewport = RectF(0f, 0f, width, height)
     val obstacles = ArrayList<RectF>()
+
+    private var dim = 1f
 
     fun draw(legend: Offset) {
         edges()
@@ -330,7 +269,10 @@ private class GraphDrawing(
         for (edge in model.edges) {
             val a = edge.source.toInt()
             val b = edge.target.toInt()
+            val alpha = min(opacity(a), opacity(b))
+            dim = min(dim, alpha)
             val slot = when {
+                alpha < 1f -> 4
                 a != focus && b != focus -> 0
                 edge.reciprocal -> 3
                 a == focus -> 1
@@ -361,9 +303,9 @@ private class GraphDrawing(
 
     private fun strokes() {
         styles.forEachIndexed { index, stroke ->
-            val color = if (index > 0) colors.text else stroke.color?.let(::rgba) ?: colors.border
+            val color = if (index in 1..3) colors.text else stroke.color?.let(::rgba) ?: colors.border
             paint.color = color.copy(alpha = when {
-                index == 0 && focus != null -> .16f
+                index == 4 -> dim * (if (stroke.color == null) .65f else color.alpha)
                 index == 0 && stroke.color == null -> .65f
                 else -> color.alpha
             }).toArgb()
@@ -375,7 +317,7 @@ private class GraphDrawing(
         }
     }
 
-    private fun opacity(i: Int) = if (focus != null && focus != i && i !in neighbours) .2f else 1f
+    private fun opacity(i: Int) = light.opacity(i)
 
     private fun nodes() {
         model.nodes.forEachIndexed { i, node ->
@@ -428,5 +370,24 @@ private class GraphDrawing(
             box.inset(-Tokens.fib2.value, -Tokens.fib2.value)
             obstacles.add(box)
         }
+    }
+}
+
+private class Glide {
+    private var last = 0L
+    private var velocity = Offset.Zero
+    private var pinched = false
+
+    fun track(scene: Scene, event: PointerEvent, scale: Float) {
+        if (event.changes.size > 1) pinched = true
+        if (pinched || scene.pinned != null) return
+        val finger = event.changes.first()
+        val dt = (finger.uptimeMillis - finger.previousUptimeMillis).coerceAtLeast(4)
+        velocity = (finger.position - finger.previousPosition) * (16f / dt / scale)
+        last = finger.uptimeMillis
+    }
+
+    fun release(scene: Scene, scope: CoroutineScope, now: Long) {
+        if (!pinched && now - last < 60 && velocity != Offset.Zero) scene.coast(scope, velocity)
     }
 }
