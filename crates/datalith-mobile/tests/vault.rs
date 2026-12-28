@@ -2122,9 +2122,9 @@ fn check_provider_dates() {
             reads: Arc::clone(&reads),
             ..Directory::default()
         }),
-        true,
+        false,
     ));
-    let catalog = vault.open_catalog("provider-dates").unwrap();
+    let catalog = vault.clone().open_catalog("provider-dates").unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
     let check = |date: &str| {
         let source = "views: [{type: table, name: Dates, order: [file.name, file.mtime, file.size], sort: [{property: file.name}]}]";
@@ -2141,6 +2141,14 @@ fn check_provider_dates() {
     reads.store(0, Relaxed);
     catalog.refresh().unwrap();
     assert_eq!(reads.load(Relaxed), 1);
+    vault
+        .save("Note.md".into(), "unchanged".into(), "edited")
+        .unwrap();
+    let recent = r#"filters: 'file.mtime > now() - "1 day"'
+views: [{type: table, name: Recent, order: [file.size]}]"#;
+    let rows = base(&catalog, recent, None, BaseState::Ready).rows(0, 2);
+    let edited = rows.iter().find(|row| row.path == "Note.md").unwrap();
+    assert_eq!(edited.cells.first().unwrap().raw, "6");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

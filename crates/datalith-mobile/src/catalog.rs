@@ -62,7 +62,7 @@ pub struct MobileCatalog {
 }
 
 impl MobileVault {
-    pub(crate) fn snapshot_file(&self, path: &str, files: &mut Snapshot) {
+    pub(crate) fn snapshot_file(&self, path: &str, files: &mut Snapshot, size: Option<usize>) {
         let path = Path::new(path);
         if let Some(kind) = FileKind::for_path(path) {
             let text = if kind.capabilities().text_search {
@@ -70,7 +70,14 @@ impl MobileVault {
             } else {
                 None
             };
-            files.insert(path.to_owned(), text.into());
+            files.insert(
+                path.to_owned(),
+                ProviderFile {
+                    body: text,
+                    size_bytes: size.and_then(|len| u64::try_from(len).ok()),
+                    modified_ns: None,
+                },
+            );
         }
     }
 
@@ -288,7 +295,15 @@ impl MobileVault {
             .map_or_default(|active| active.iter().filter_map(Weak::upgrade).collect())
     }
 
-    pub(crate) fn changed(&self, removed: Vec<PathBuf>, files: Snapshot) {
+    pub(crate) fn changed(&self, removed: Vec<PathBuf>, mut files: Snapshot) {
+        // A successful write has no provider timestamp until the next listing.
+        let now = std::time::UNIX_EPOCH
+            .elapsed()
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok());
+        for file in files.values_mut() {
+            file.modified_ns = now;
+        }
         let mut active = self.catalogs().into_iter();
         if let Some(first) = active.next() {
             for other in active {
@@ -298,12 +313,20 @@ impl MobileVault {
         }
     }
 
-    pub(crate) fn saved(&self, path: PathBuf, data: &str) {
+    pub(crate) fn saved(&self, path: PathBuf, data: &[u8]) {
         let Some(kind) = FileKind::for_path(&path) else {
             return;
         };
-        let body = kind.capabilities().text_search.then(|| data.to_owned());
-        self.changed(Vec::new(), Snapshot::from([(path, body.into())]));
+        let file = ProviderFile {
+            body: kind
+                .capabilities()
+                .text_search
+                .then(|| std::str::from_utf8(data).ok().map(str::to_owned))
+                .flatten(),
+            size_bytes: u64::try_from(data.len()).ok(),
+            modified_ns: None,
+        };
+        self.changed(Vec::new(), Snapshot::from([(path, file)]));
     }
 }
 
