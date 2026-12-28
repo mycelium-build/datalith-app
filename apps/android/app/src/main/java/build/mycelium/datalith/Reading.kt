@@ -145,11 +145,24 @@ private fun ParagraphView(reader: Reader, p: Line) {
         when {
             p.rule -> HorizontalDivider()
             p.table.isNotEmpty() -> ReadingTable(reader, p.table)
-            p.code -> Text(highlighted(androidx.compose.ui.text.AnnotatedString(p.runs.joinToString("") { it.value }.trimEnd('\n'))),
-                Modifier.fillMaxWidth().background(colors.codeSurface).horizontalScroll(rememberScrollState())
-                    .padding(Tokens.fib13), style = styles.code.copy(fontFeatureSettings = "liga off"))
+            p.code -> CodeBlock(p.runs.joinToString("") { it.value }.trimEnd('\n'))
             else -> FormattedParagraph(reader, p, ink)
         }
+    }
+}
+
+@Composable
+private fun CodeBlock(code: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val files = LocalFiles.current
+    Row(Modifier.fillMaxWidth().background(colors.codeSurface)) {
+        Text(highlighted(androidx.compose.ui.text.AnnotatedString(code)),
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(Tokens.fib13),
+            style = styles.code.copy(fontFeatureSettings = "liga off"))
+        IconButton({
+            files.copy(context, code)
+            files.notifyUser("Code copied", false)
+        }) { PixelIcon("copy", "Copy code", small = true) }
     }
 }
 
