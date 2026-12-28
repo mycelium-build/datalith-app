@@ -9,10 +9,11 @@ pub use chunker::{
     ChunkConfig, DEFAULT_CHUNK_OVERLAP, DEFAULT_CHUNK_SIZE, MAX_CHUNK_SIZE, MIN_CHUNK_SIZE,
     NoteChunk, chunk_note,
 };
+pub(crate) use store::VectorStoreCache;
 pub use store::{
     VectorChunkHit, VectorStoreConfig, VectorStoreInfo, delete_all_stores, delete_store,
-    find_store, find_store_by_id, has_ready_store, list_stores, prune_store_paths,
-    search_store_chunks, store_db_path, store_id, vectors_dir,
+    find_store, find_store_by_id, has_ready_store, list_stores, prune_store_paths, store_db_path,
+    store_id, vectors_dir,
 };
 pub use sync::{SyncProgress, SyncStats, regen_store, sync_incremental};
 
@@ -132,8 +133,11 @@ mod tests {
         assert_eq!(calls.load(Ordering::Relaxed), before);
 
         // Cosine search ranks Rust note above Pasta for a Rust query.
+        let cache = VectorStoreCache::new();
         let query_vec = fake_embed(&["rust"], None).unwrap().pop().unwrap();
-        let hits = search_store_chunks(&root, &stats.store_id, &query_vec, 5).unwrap();
+        let hits = cache
+            .search_chunks(&root, &stats.store_id, &query_vec, 5)
+            .unwrap();
         assert_eq!(hits.len(), 2);
         assert!(hits[0].path.ends_with("Rust.md"));
         assert!(hits[0].score > hits[1].score);

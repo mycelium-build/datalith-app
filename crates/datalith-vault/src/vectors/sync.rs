@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result, anyhow, ensure};
 
 use crate::catalog::VaultCatalog;
+use crate::db::{remove_db_files, remove_sidecars, run_scoped};
 use crate::path::file_title;
 use crate::source;
 
 use super::chunker::{NoteChunk, chunk_note};
 use super::store::{
-    EmbeddedDocument, StoreInit, StoredDocMeta, VECTOR_WORKER_STACK_SIZE, VectorStore,
-    VectorStoreConfig, remove_db_files, store_db_path, store_id,
+    EmbeddedDocument, StoreInit, StoredDocMeta, VectorStore, VectorStoreConfig, store_db_path,
+    store_id,
 };
 
 /// Target chunk count per embedding request + SQLite write transaction.
@@ -71,11 +72,10 @@ where
 {
     let root = catalog.root();
     let id = store_id(provider, model_id);
-    let db_path = store_db_path(&root, &id)?;
     let searchable = collect_searchable_docs(catalog);
 
-    run_vector_scoped("sync", move || {
-        let store = pollster::block_on(VectorStore::open_writable(&db_path))?;
+    run_scoped("vectors-sync", move || {
+        let store = catalog.vector_stores_cache().open_or_create(&root, &id)?;
         let config = pollster::block_on(store.read_meta())?.map_or_else(
             || default_config.normalized(),
             |meta| {
@@ -170,16 +170,17 @@ where
     let (pending, _) = collect_dirty_documents(&root, &searchable, &HashMap::new(), config);
 
     let tmp_for_worker = tmp_path.clone();
-    let build_result: Result<SyncStats> = run_vector_scoped("regen", move || {
-        let store = pollster::block_on(VectorStore::open_writable(&tmp_for_worker))?;
+    let id_for_worker = id.clone();
+    let build_result: Result<SyncStats> = run_scoped("vectors-regen", move || {
+        let store = pollster::block_on(VectorStore::open_or_create(&tmp_for_worker))?;
         let init = StoreInit {
-            store_id: &id,
+            store_id: &id_for_worker,
             provider,
             model_id,
             config,
         };
         let mut stats = SyncStats {
-            store_id: id.clone(),
+            store_id: id_for_worker.clone(),
             ..SyncStats::default()
         };
         if pending.is_empty() {
@@ -229,6 +230,7 @@ where
     }
     // Remove stale WAL/SHM sidecars from the replaced DB only after the rename succeeds.
     remove_sidecars(&final_path);
+    catalog.evict_vector_store(&id);
     Ok(stats)
 }
 
@@ -378,28 +380,4 @@ fn temp_db_path(final_path: &Path) -> PathBuf {
     let mut os = final_path.as_os_str().to_os_string();
     os.push(".tmp");
     PathBuf::from(os)
-}
-
-fn remove_sidecars(db_path: &Path) {
-    for suffix in ["-wal", "-shm"] {
-        let mut os = db_path.as_os_str().to_os_string();
-        os.push(suffix);
-        let _ = fs::remove_file(PathBuf::from(os));
-    }
-}
-
-fn run_vector_scoped<T, F>(label: &str, work: F) -> Result<T>
-where
-    T: Send,
-    F: FnOnce() -> T + Send,
-{
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .name(format!("vault-vectors-{label}"))
-            .stack_size(VECTOR_WORKER_STACK_SIZE)
-            .spawn_scoped(scope, work)
-            .context("Failed to start vector worker thread")?
-            .join()
-            .map_err(|_| anyhow!("Vector {label} thread panicked"))
-    })
 }
