@@ -52,6 +52,7 @@ struct NoteScreen: View {
   let hideBars: (Bool) -> Void
   @Environment(\.fileCommands) private var commands
   @State private var onTop = true
+  @Namespace private var viewport
   @Environment(\.passage) private var passage
   @State private var finding = false
   @State private var query = ""
@@ -79,6 +80,7 @@ struct NoteScreen: View {
       .padding(.horizontal, Tokens.marginIos)
       .padding(.bottom, Tokens.fib13 + bottom)
     }
+    .coordinateSpace(name: viewport)
     .scrollPosition(Binding(get: { position }, set: onScroll), anchor: .top)
     .task {
       guard initial != .offset(0) else { return }
@@ -109,10 +111,9 @@ struct NoteScreen: View {
       move(0)
     }
     .onScrollGeometryChange(for: CGFloat.self) { geometry in
-      max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+      geometry.contentOffset.y + geometry.contentInsets.top
     } action: { _, offset in
-      if onTop != (offset == 0) { onTop = offset == 0 }
-      if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
+      moved(offset)
     }
     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in
       if position.isPositionedByUser, let id = position.viewID(type: Int.self) {
@@ -124,6 +125,15 @@ struct NoteScreen: View {
     .contentMargins(.top, margin, for: .scrollContent)
     .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
     .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
+  }
+
+  private func moved(_ offset: CGFloat) {
+    if offset < -1 && !position.isPositionedByUser {
+      onScroll(ScrollPosition(edge: .top))
+    }
+    let offset = max(0, offset)
+    if onTop != (offset == 0) { onTop = offset == 0 }
+    if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
   }
 
   private func scroll(_ top: CGFloat) -> DocumentScroll {
@@ -186,13 +196,13 @@ struct NoteScreen: View {
           .passageHighlight(highlighted == index)
           .id(index)
           .onGeometryChange(for: CGFloat?.self) { proxy in
-            let frame = proxy.frame(in: .scrollView)
+            let frame = proxy.frame(in: .named(viewport))
             guard frame.minY <= top, frame.maxY + Tokens.fib13 > top else { return nil }
             // Lazy stacks estimate earlier rows. Restore the visible paragraph at its own anchor.
             let travel = layout.fullHeight - top - frame.height
-            return travel > 0 ? frame.minY / travel : 0
+            return travel > 0 ? (frame.minY - top) / travel : 0
           } action: { anchor in
-            if let anchor { onPlace(.paragraph(index, anchor: anchor)) }
+            if !onTop, let anchor { onPlace(.paragraph(index, anchor: anchor)) }
           }
       }
     case .text(let source):

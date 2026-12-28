@@ -21,6 +21,19 @@ struct PanelLayout {
 
   var column: Bool { !tablet && insets.leading != insets.trailing }
   var phone: Bool { !tablet && !split && !column }
+  // On the phone the inner navigation stack already follows the keyboard.
+  var inputBottom: CGFloat { phone ? 0 : insets.bottom }
+
+  // The phone reader fills the window. Reserve the resting bars even while they slide away.
+  var reading: PanelLayout {
+    guard phone else { return self }
+    let bar: CGFloat = 54
+    var margins = insets
+    margins.top += bar
+    margins.bottom += bar
+    return PanelLayout(insets: margins, size: CGSize(width: size.width, height: size.height - 2 * bar))
+  }
+
   var independent: Bool { tablet && fullWidth > fullHeight && size.width >= 850 }
 
   func toggle(_ side: Panel, in panel: Panel?) -> Panel? {

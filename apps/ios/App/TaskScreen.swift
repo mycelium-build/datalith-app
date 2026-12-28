@@ -150,7 +150,7 @@ struct TaskScreen: View {
   private var tools: some ToolbarContent {
     ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) {
       Button { filtering = true } label: {
-        PixelIcon(.funnel).overlay(alignment: .topTrailing) {
+        Label { Text("Filter Tasks") } icon: { PixelIcon(.funnel) }.overlay(alignment: .topTrailing) {
           if filters.active || filters.sort != .fileOrder || filters.reverse {
             Circle().fill(Colors.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
           }
@@ -159,7 +159,7 @@ struct TaskScreen: View {
       .popover(isPresented: $filtering) { FilterTasks(filters: $filters, tags: tags) }
       .accessibilityLabel("Filter Tasks")
       if !folder.readOnly {
-        Button { adding.toggle() } label: { PixelIcon(.todoPlus) }
+        Button { adding.toggle() } label: { Label { Text("Add a Task") } icon: { PixelIcon(.todoPlus) } }
           .accessibilityLabel("Add a Task")
       }
     }
@@ -169,7 +169,7 @@ struct TaskScreen: View {
     if adding {
       NewTaskForm(tags: tags, draft: $draft, save: add, cancel: { draft = NewTask(); adding = false })
         .background(.regularMaterial)
-        .padding(.bottom, layout.insets.bottom)
+        .padding(.bottom, layout.inputBottom)
         .frame(maxWidth: Tokens.measure)
     } else if !deleted.isEmpty {
       VStack(spacing: Tokens.fib5) {

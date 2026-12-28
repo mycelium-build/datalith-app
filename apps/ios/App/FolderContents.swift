@@ -36,33 +36,33 @@ struct FolderContents: View {
   }
 
   var body: some View {
-    NavigationStack {
-      GeometryReader { proxy in
-        let layout = PanelLayout(proxy: proxy)
-        Group {
-          if let draft, !layout.tablet && !layout.split {
-            editor(draft, layout)
-          } else {
-            workspace(layout)
+    GeometryReader { proxy in
+      let layout = PanelLayout(proxy: proxy)
+      Group {
+        if layout.phone {
+          workspace(layout)
+        } else {
+          NavigationStack {
+            GeometryReader { inner in workspace(PanelLayout(proxy: inner)) }
+              .navigationBarTitleDisplayMode(.inline)
+              .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
           }
         }
-        .onChange(of: navigation.document?.entry.path, initial: true) { _, path in reading(path) }
-        .onChange(of: incoming) { _, destination in
-          guard let destination else { return }
-          afterEditing(layout) {
-            follow(destination)
-            if destination.targets(folder) {
-              if let entry = folder.files[destination.path] { navigation.navigate(.newTab(entry), layout) }
-              else { navigation.fileMissing() }
-            }
-          }
-        }
-        .modifier(fileOperations(layout))
       }
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
-      .tint(Colors.text)
+      .onChange(of: navigation.document?.entry.path, initial: true) { _, path in reading(path) }
+      .onChange(of: incoming) { _, destination in
+        guard let destination else { return }
+        afterEditing(layout) {
+          follow(destination)
+          if destination.targets(folder) {
+            if let entry = folder.files[destination.path] { navigation.navigate(.newTab(entry), layout) }
+            else { navigation.fileMissing() }
+          }
+        }
+      }
+      .modifier(fileOperations(layout))
     }
+    .tint(Colors.text)
     .onChange(of: phase) { _, value in
       if value == .active && cell == nil { directory.refresh(navigation, excluding: draft) }
       if value == .inactive { finishCell {} }
@@ -89,29 +89,17 @@ struct FolderContents: View {
         folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
         settings: { afterEditing(layout) { settings = true } })
     } reader: {
-      reader(layout)
-        .environment(\.imagePreview, $preview)
-        .accessibilityHidden(preview != nil)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) {
-          if let preview {
-            ImageViewport(preview: preview) { self.preview = nil }
-              .overlay(alignment: .topLeading) {
-                Button { self.preview = nil } label: {
-                  Image(systemName: "xmark").frame(width: 32, height: 32)
-                }
-                  .accessibilityLabel("Close")
-                  .buttonStyle(.glass).buttonBorderShape(.circle)
-                  .padding(.leading, Tokens.marginIos)
-                  .padding(.top, layout.insets.top + Tokens.fib8)
-              }
-              .accessibilityAction(.escape) { self.preview = nil }
-          } else if layout.stackedTabs(navigation.panel(layout)) {
-            TabletTabs(tabs: navigation.tabs, actions: actions)
-              .padding(.horizontal, Tokens.fib13)
-              .padding(.top, layout.insets.top)
-          }
+      if layout.phone {
+        NavigationStack {
+          page(layout)
+            .background(Colors.surface)
+            .ignoresSafeArea(.container)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
         }
+      } else {
+        page(layout)
+      }
     } outline: {
       if let draft, navigation.panel(layout)?.shows(.outline) == true {
         DraftOutline(draft: draft, catalog: folder.catalog) {
@@ -124,13 +112,7 @@ struct FolderContents: View {
         }
       }
     }
-    .scrollEdgeEffectHidden(layout.phone, for: .bottom)
     .ignoresSafeArea(.container)
-    .toolbar {
-      if !layout.tablet || !hasViewTools { toolbar(layout) }
-    }
-    .toolbarVisibility(barVisibility(layout), for: .navigationBar)
-    .toolbarVisibility(draft != nil ? .hidden : barVisibility(layout), for: .bottomBar)
     .onChange(of: navigation.document?.entry.path) { preview = nil }
     .onChange(of: navigation.requested) { preview = nil }
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
@@ -152,6 +134,39 @@ struct FolderContents: View {
       }
     }
     .task(id: navigation.requested) { await loadRequested(layout) }
+  }
+
+  private func page(_ layout: PanelLayout) -> some View {
+    let actions = actions(layout)
+    return reader(layout)
+      .environment(\.imagePreview, $preview)
+      .accessibilityHidden(preview != nil)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .overlay(alignment: .top) {
+        if let preview {
+          ImageViewport(preview: preview) { self.preview = nil }
+            .overlay(alignment: .topLeading) {
+              Button { self.preview = nil } label: {
+                Image(systemName: "xmark").frame(width: 32, height: 32)
+              }
+                .accessibilityLabel("Close")
+                .buttonStyle(.glass).buttonBorderShape(.circle)
+                .padding(.leading, Tokens.marginIos)
+                .padding(.top, layout.insets.top + Tokens.fib8)
+            }
+            .accessibilityAction(.escape) { self.preview = nil }
+        } else if layout.stackedTabs(navigation.panel(layout)) {
+          TabletTabs(tabs: navigation.tabs, actions: actions)
+            .padding(.horizontal, Tokens.fib13)
+            .padding(.top, layout.insets.top)
+        }
+      }
+    .scrollEdgeEffectHidden(layout.phone, for: .bottom)
+    .toolbar {
+      if !layout.tablet || !hasViewTools { toolbar(layout) }
+    }
+    .toolbarVisibility(barVisibility(layout), for: .navigationBar)
+    .toolbarVisibility(draft != nil ? .hidden : barVisibility(layout), for: .bottomBar)
   }
 
   private func loadRequested(_ layout: PanelLayout) async {
@@ -206,7 +221,7 @@ struct FolderContents: View {
 
   private func barVisibility(_ layout: PanelLayout) -> Visibility {
     if preview != nil { return .hidden }
-    if !layout.split && !layout.tablet && navigation.panel(layout) != nil { return .hidden }
+    if draft != nil && layout.phone { return .hidden }
     return layout.phone && navigation.barsHidden ? .hidden : .automatic
   }
 
@@ -277,9 +292,9 @@ struct FolderContents: View {
     if let draft {
       editor(draft, layout)
         .padding(.top, layout.insets.top + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0))
-        .padding(.bottom, layout.insets.bottom)
+        .padding(.bottom, layout.inputBottom)
     } else if let document = navigation.document {
-      content(document, layout)
+      content(document, layout.reading)
         .environment(\.passage, navigation.passage)
         .id(document.entry.path)
         .id(navigation.tabs.current.id)

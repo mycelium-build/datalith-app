@@ -70,6 +70,7 @@ final class ReaderNavigation {
   var cursor: Int {
     guard let note = document?.source else { return 0 }
     if case .paragraph(let index, _) = place { return note.position(index) }
+    if place == .offset(0) { return 0 }
     if let first = note.paragraphs.first { return Int(first.block.sourceStart) }
     return note.text.utf16.count
   }
@@ -103,7 +104,8 @@ final class ReaderNavigation {
     }
     if let note = document?.source {
       let row = note.paragraphs.lastIndex { Int($0.block.sourceStart) <= cursor }
-      tabs.save(row.map { .paragraph($0, anchor: 0.15) } ?? .offset(0))
+      if let row, row > 0 { tabs.save(.paragraph(row, anchor: 0.15)) }
+      else { tabs.save(.offset(0)) }
     }
     restore(layout)
   }
