@@ -102,6 +102,7 @@ struct BaseScreen: View {
     selected = nil
     findingNode = false
     finding = false
+    hideBars(false)
     viewName = name
   }
 
