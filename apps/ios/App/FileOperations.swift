@@ -10,6 +10,7 @@ struct FileOperations: ViewModifier {
   let opened: Set<String>
   let editing: Bool
   let afterEditing: (@escaping () -> Void) -> Void
+  let shared: () -> Void
   let newTab: (Entry) -> Void
   let complete: (FileChange.Result) -> Void
 
@@ -78,6 +79,7 @@ struct FileOperations: ViewModifier {
     case .share(let url):
       ShareFile(url: url).onDisappear {
         if folder.provider.embedded != nil { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        else { shared() }
       }
     }
   }

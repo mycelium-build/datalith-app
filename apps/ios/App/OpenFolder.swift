@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 struct OpenFolder: Sendable {
-  static let documentationRoot = URL.cachesDirectory.appending(path: "Documentation")
+  static let documentationRoot = FolderProvider.documentationRoot
   static let documentationID = documentationRoot.standardizedFileURL.path
   let root: URL
   let provider: FolderProvider

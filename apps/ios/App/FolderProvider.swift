@@ -2,6 +2,7 @@ import Foundation
 
 /// File coordination and security-scoped access stay on the Apple side.
 final class FolderProvider: DocumentProvider {
+  static let documentationRoot = URL.cachesDirectory.appending(path: "Documentation")
   private let root: URL
   let inICloud: Bool
   private let scoped: Bool
@@ -11,7 +12,7 @@ final class FolderProvider: DocumentProvider {
     embedded = documentation
     scoped = false
     inICloud = false
-    root = OpenFolder.documentationRoot
+    root = Self.documentationRoot
   }
 
   init(root: URL) throws {

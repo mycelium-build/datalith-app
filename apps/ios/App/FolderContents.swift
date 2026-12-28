@@ -40,6 +40,7 @@ struct FolderContents: View {
         }
         .modifier(FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
           editing: draft != nil, afterEditing: { afterEditing(layout, then: $0) },
+          shared: { directory.refresh(navigation, excluding: draft) },
           newTab: { navigate(.newTab($0), layout) },
           complete: { changed($0, layout) }))
       }

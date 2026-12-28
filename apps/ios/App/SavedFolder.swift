@@ -27,7 +27,7 @@ struct SavedFolder: Codable, Identifiable, Hashable {
   }
 
   static var recent: [Self] {
-    guard let data = defaults.data(forKey: "recentFolders") else { return [] }
+    guard let data = defaults.data(forKey: "recentFolders") ?? UserDefaults.standard.data(forKey: "recentFolders") else { return [] }
     return (try? PropertyListDecoder().decode([Self].self, from: data)) ?? []
   }
 

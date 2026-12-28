@@ -210,7 +210,7 @@ def swift_styles() -> str:
 
 
 def xcode_fonts() -> str:
-    lines = [f"# {HEADER}", "targets:", "  DatalithDuo:", "    info:", "      properties:", "        UIAppFonts:"]
+    lines = [f"# {HEADER}", "targetTemplates:", "  BundledFonts:", "    info:", "      properties:", "        UIAppFonts:"]
     for faces in font_files().values():
         lines += [f"          - fonts/{path}" for _, (path, _) in sorted(faces.items())]
     return "\n".join(lines) + "\n"
