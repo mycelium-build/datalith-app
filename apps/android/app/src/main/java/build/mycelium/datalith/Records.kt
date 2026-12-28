@@ -25,7 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     val data = actions.data
     val table = data.view.kind == BaseKind.TABLE
-    val horizontal = rememberScrollState()
+    val horizontal = rememberScrollState(options.horizontal)
+    DisposableEffect(horizontal) { onDispose { options.horizontal = horizontal.value } }
     val edit = actions.writer.cell
     if (edit != null) {
         val verticalDrag by scroll.interactionSource.collectIsDraggedAsState()
@@ -197,7 +198,13 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
     val board = remember(actions, column) { column?.let { actions.data.request.boardColumn(it) } }
     val tint = if (target) Modifier.background(colors.tintSoft).border(Tokens.focusWidth, colors.accent)
         else Modifier.background(colors.surfaceSidebar)
-    val scroll = rememberLazyListState()
+    val scroll = remember(options, section.name) {
+        val saved = options.columnPositions[section.name]
+        LazyListState(saved?.first ?: 0, saved?.second ?: 0)
+    }
+    DisposableEffect(scroll) {
+        onDispose { options.columnPositions[section.name] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset }
+    }
     val find = LocalFind.current
     Column(Modifier.width(width).fillMaxHeight().then(tint).padding(10.dp).pointerInput(scroll) {
         awaitEachGesture {

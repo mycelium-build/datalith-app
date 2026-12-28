@@ -48,7 +48,9 @@ private fun BaseCell.filterValues(): List<String> {
     return List(array.length()) { array.optString(it) }.ifEmpty { listOf("") }
 }
 
-class BaseOptions {
+class BaseOptions(val name: String?, val source: String) {
+    var horizontal = 0
+    val columnPositions = mutableMapOf<String, Pair<Int, Int>>()
     val filters = mutableStateMapOf<Int, String>()
     var group by mutableIntStateOf(-1)
     var sort by mutableIntStateOf(-1)
@@ -114,7 +116,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
     val source = page.text.orEmpty()
     val request = remember(name, source, writer.generation, commands.folder.catalogRevision) { commands.folder.catalog.graphView(source, name) }
     var data by remember(name, source) { mutableStateOf<BaseData?>(null) }
-    val options = remember(name, source) { BaseOptions() }
+    val options = remember(tab, name, source) { tab.baseOptions(name, source) }
     var issue by remember(request) { mutableStateOf<String?>(null) }
     LaunchedEffect(request) {
         try {

@@ -11,8 +11,15 @@ class Tab {
     var passage by mutableStateOf<Passage?>(null)
     var readingOffset by mutableStateOf<Int?>(null)
     var anchor by mutableStateOf<Pair<String, String>?>(null)
-    private data class Place(val entry: Entry, val index: Int, val offset: Int, val view: String?)
+    private data class Place(val entry: Entry, val index: Int, val offset: Int, val view: String?, val options: BaseOptions?)
     val baseView = mutableStateOf<String?>(null)
+    private var options: BaseOptions? = null
+
+    fun baseOptions(name: String?, source: String): BaseOptions {
+        val current = options
+        if (current != null && current.name == name && current.source == source) return current
+        return BaseOptions(name, source).also { options = it }
+    }
     private val past = mutableStateListOf<Place>()
     private val future = mutableStateListOf<Place>()
     val back get() = past.lastOrNull()?.entry
@@ -33,7 +40,7 @@ class Tab {
     fun reload(next: Page?) { page = next }
 
     fun show(next: Page, action: Visit) {
-        val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, baseView.value) }
+        val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, baseView.value, options) }
         val restore = when (action) {
             Visit.Back -> past.removeAt(past.lastIndex)
             Visit.Forward -> future.removeAt(future.lastIndex)
@@ -46,6 +53,7 @@ class Tab {
         scroll = LazyListState(restore?.index ?: 0, restore?.offset ?: 0)
         readingOffset = null
         baseView.value = restore?.view
+        options = restore?.options
         page = next
     }
 }
