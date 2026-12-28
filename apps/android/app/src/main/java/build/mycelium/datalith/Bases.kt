@@ -32,7 +32,7 @@ class BaseData(val request: BaseRequest, val info: BaseInfo) {
     fun sections(options: BaseOptions, query: String): List<Section> {
         val group = options.group
         fun visible(items: List<BaseRecord>) = options.apply(items, query)
-        if (group >= 0) return visible(rows).groupBy { it.cells[group].text }.map {
+        if (group >= 0) return visible(rows).groupBy { it.cells[group].text }.toSortedMap().map {
             Section(it.key.ifBlank { "None" }, it.value, emptyList())
         }
         if (groups.isEmpty() || group == -2) return listOf(Section("", visible(rows), emptyList()))
@@ -56,19 +56,19 @@ class BaseOptions {
     val active get() = filter >= 0 || sort >= 0 || group != -1 || hidden.isNotEmpty()
 
     fun apply(rows: List<BaseRecord>, query: String): List<BaseRecord> {
-        val shown = rows.filter { row ->
-            (filter < 0 || row.cells[filter].text.contains(value, true)) &&
-                (query.isBlank() || row.cells.any { it.text.contains(query, true) } || row.path.contains(query, true))
-        }
-        if (sort < 0) return shown
-        val order = Comparator<BaseRecord> { a, b ->
-            val left = a.cells[sort].text
-            val right = b.cells[sort].text
-            val x = left.toDoubleOrNull()
-            val y = right.toDoubleOrNull()
-            if (x != null && y != null) x.compareTo(y) else left.compareTo(right, true)
-        }
-        return shown.sortedWith(if (descending) order.reversed() else order)
+        if (query.isEmpty() && filter < 0 && sort < 0) return rows
+        return visibleBaseRows(rows, query, filter.takeIf { it >= 0 }?.toUInt(), value,
+            sort.takeIf { it >= 0 }?.toUInt(), descending)
+    }
+
+    fun reset() {
+        filter = -1
+        value = ""
+        group = -1
+        sort = -1
+        descending = false
+        hidden.clear()
+        collapsed.clear()
     }
 }
 
@@ -92,7 +92,7 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
     val source = page.text.orEmpty()
     val request = remember(name, source, writer.generation) { commands.folder.catalog.graphView(source, name) }
     var data by remember(name, source) { mutableStateOf<BaseData?>(null) }
-    val options = remember(source) { mutableMapOf<String, BaseOptions>() }
+    val options = remember(name, source) { BaseOptions() }
     var issue by remember(request) { mutableStateOf<String?>(null) }
     LaunchedEffect(request) {
         try {
@@ -125,9 +125,8 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
             }
         } else {
             val actions = remember(loaded) { BaseActions(loaded, commands, open) }
-            val settings = options.getOrPut(loaded.view.name) { BaseOptions() }
             Column(Modifier.weight(1f).nestedScroll(autosave)) {
-                BaseContent(page, scroll, actions, settings, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
+                BaseContent(page, scroll, actions, options, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
             }
             writer.cell?.let { edit ->
                 key(edit) { CellEditor(writer, edit) }
@@ -151,7 +150,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
             if (data.view.kind == BaseKind.GRAPH) IconButton({ graph.fitting++ }) { PixelIcon("fit", "Fit") }
             FilterButton(options.active) { actions.writer.finishCell { menu = true } }
         }
-        ViewPicker(data) { name -> actions.writer.finishCell { choose(name) } }
+        ViewPicker(data) { name -> actions.writer.finishCell { find.close(); choose(name) } }
     }
     when (data.view.kind) {
         BaseKind.KANBAN -> Board(actions, sections, options)
@@ -177,7 +176,7 @@ private fun ViewPicker(data: BaseData, choose: (String) -> Unit) {
         }
         DropdownMenu(menu, { menu = false }) {
             data.views.forEach { view ->
-                DropdownMenuItem({ Text(view.name) }, { menu = false; choose(view.name) },
+                DropdownMenuItem({ Text(view.name) }, { menu = false; if (view.name != data.view.name) choose(view.name) },
                     leadingIcon = { PixelIcon(view.icon) })
             }
         }
@@ -194,21 +193,26 @@ private val BaseViewName.icon get() = when (kind) {
 
 @Composable
 private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean, close: () -> Unit, yaml: () -> Unit) {
-    val fields = mapOf(-1 to "Default") + data.names.indices.associateWith { data.names[it] }
+    val fields = mapOf(-1 to "From File") + data.names.indices.associateWith { data.names[it] }
     ModalBottomSheet(close, sheetState = expandedSheet()) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
-            ChoiceMenu("Filter · " + fields[options.filter], fields) { options.filter = it }
+            val filters = fields + (-1 to "All")
+            ChoiceMenu("Filter · " + filters[options.filter], filters) { options.filter = it }
             if (options.filter >= 0) TextField(options.value, { options.value = it }, singleLine = true,
                 label = { Text("Contains") }, shape = MaterialTheme.shapes.medium, colors = findColors())
+            if (options.filter >= 0) TextButton({ options.filter = -1; options.value = "" }) { Text("Clear Filter") }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ChoiceMenu("Sort by · " + fields[options.sort], fields) { options.sort = it }
+                ChoiceMenu("Sort By · " + fields[options.sort], fields) { options.sort = it }
                 if (options.sort >= 0) IconButton({ options.descending = !options.descending }) {
                     PixelIcon(if (options.descending) "arrow-down" else "arrow-up", "Reverse")
                 }
             }
             if (data.view.kind != BaseKind.KANBAN) {
-                val groups = fields + (-2 to "None")
-                ChoiceMenu("Group by · " + groups[options.group], groups) { options.group = it }
+                val groups = mapOf(-1 to "From File", -2 to "None") + fields
+                ChoiceMenu("Group By · " + groups[options.group], groups) {
+                    if (options.group != it) options.collapsed.clear()
+                    options.group = it
+                }
             }
             Text("Columns", style = styles.uiStrong)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -218,7 +222,8 @@ private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean,
                     }, { Text(label) }, enabled = index != data.first)
                 }
             }
-            if (writable) TextButton({ close(); yaml() }) { Text("Edit the YAML file") }
+            if (options.active) TextButton(options::reset) { Text("Reset") }
+            if (writable) TextButton({ close(); yaml() }) { Text("Edit the YAML File") }
             Button(close, Modifier.align(Alignment.End)) { Text("Done") }
         }
     }

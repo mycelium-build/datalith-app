@@ -25,13 +25,13 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = Tokens.barAndroid * 2)) {
         sections.forEach { section ->
             if (section.name.isNotEmpty()) item { GroupRow(section, options) }
-            if (section.name !in options.collapsed) items(section.rows) { row ->
+            if (section.name !in options.collapsed) itemsIndexed(section.rows) { index, row ->
                 if (table) TableLine(actions, row, cols, horizontal)
-                else NumberedRow(actions, row, cols)
+                else NumberedRow(actions, row, cols, index)
                 HorizontalDivider(color = colors.hairline)
             }
         }
-        if (data.info.summaries.isNotEmpty() && sections.sumOf { it.rows.size } == data.rows.size)
+        if (options.group == -1 && data.groups.isEmpty() && data.info.summaries.isNotEmpty() && sections.sumOf { it.rows.size } == data.rows.size)
             item { SummaryRow(data.info.summaries) }
     }
 }
@@ -88,9 +88,9 @@ private fun TableLine(actions: BaseActions, row: BaseRecord?, columns: List<Int>
 }
 
 @Composable
-private fun NumberedRow(actions: BaseActions, row: BaseRecord, columns: List<Int>) {
+private fun NumberedRow(actions: BaseActions, row: BaseRecord, columns: List<Int>, index: Int) {
     Row(Modifier.padding(Tokens.fib13)) {
-        Text("${row.index + 1u}.", color = colors.textMuted)
+        Text(if (actions.data.info.markers == "bullets") "•" else "${index + 1}.", color = colors.textMuted)
         Column {
             Cell(actions, row, actions.data.first)
             columns.forEach { index ->
