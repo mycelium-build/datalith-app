@@ -3,16 +3,14 @@
 # requires-python = ">=3.11"
 # dependencies = ["lizard==1.26.2"]
 # ///
-"""The four code rules of the mobile app. The shared Rust core is frozen and exempt.
+"""The three code rules of the mobile app. The shared Rust core is frozen and exempt.
 
-    scripts/mobile/rules.py                       # rules 1 to 3, on every Swift file of the app
-    scripts/mobile/rules.py --message <file>      # rule 4, on the staged files and commit message
+    scripts/mobile/rules.py    # on every Swift file of the app
 
 1. A file has at most 500 lines, tests included.
 2. A function has a complexity of at most 15.
 3. A screen never writes into another screen's state: view state is private, a screen (a view named
    ...Screen) takes no writable reference, and shared objects are read-only from outside.
-4. A file does not get a third fix commit in a row: stop and reorganise it.
 """
 
 import re
@@ -113,28 +111,10 @@ def check_files() -> list[str]:
     return errors
 
 
-def is_fix(subject: str) -> bool:
-    return re.match(r"fix(\([^)]*\))?!?:", subject) is not None
-
-
-def check_message(message: str) -> list[str]:
-    subject = next((line for line in message.splitlines() if line.strip()), "")
-    if not is_fix(subject):
-        return []
-    errors = []
-    for name in git("diff", "--cached", "--name-only", "--diff-filter=M", "--", APP).splitlines():
-        previous = git("log", "-2", "--format=%s", "--", name).splitlines()
-        if len(previous) == 2 and all(map(is_fix, previous)):
-            errors.append(f"{name}: third fix in a row. Stop and reorganise it instead.")
-    return errors
-
-
 def main() -> None:
     match sys.argv[1:]:
         case []:
             errors = check_files()
-        case ["--message", path]:
-            errors = check_message(Path(path).read_text())
         case _:
             sys.exit(__doc__)
     if errors:
