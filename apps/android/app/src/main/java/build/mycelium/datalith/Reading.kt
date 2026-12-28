@@ -208,10 +208,7 @@ private fun CodeBlock(code: String) {
         Text(highlighted(androidx.compose.ui.text.AnnotatedString(code)),
             Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(Tokens.fib13),
             style = styles.code.copy(fontFeatureSettings = "liga off"))
-        IconButton({
-            files.copy(context, code)
-            files.notifyUser("Code copied", false)
-        }) { PixelIcon("copy", "Copy code", small = true) }
+        IconButton({ files.copy(context, code) }) { PixelIcon("copy", "Copy code", small = true) }
     }
 }
 
