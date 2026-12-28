@@ -9,12 +9,14 @@ struct BaseScreen: View {
   let top: CGFloat
   let opened: Set<String>
   let hideBars: (Bool) -> Void
+  let cell: BaseCellEdit?
+  let setCell: (BaseCellEdit?) -> Void
+  let finishCell: (@escaping () -> Void) -> Void
   let open: (String) -> Void
   let changed: (FileChange.Result) -> Void
   @State private var data: BaseSnapshot?
   @State private var viewName: String?
   @State private var options = BaseOptions()
-  @State private var selected: BaseSelection?
   @State private var issue: String?
   @State private var failure: String?
   @State private var filtering = false
@@ -63,7 +65,10 @@ struct BaseScreen: View {
         }
         header(data)
         if let data {
-          BaseRows(data: data, options: $options, selected: selected, select: { selected = $0 }, open: open,
+          BaseRows(data: data, options: $options, selected: cell?.key, select: { key in
+            guard key != cell?.key else { return }
+            finishCell { setCell(BaseCellEdit(key, in: data)) }
+          }, endEditing: { finishCell {} }, open: open,
             create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
             writable: !folder.readOnly, width: width)
           if data.info.omitted > 0 {
@@ -77,12 +82,13 @@ struct BaseScreen: View {
       .padding(.bottom, layout.insets.bottom + Tokens.fib13)
     }
     .contentMargins(.top, top, for: .scrollContent)
-    .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars) { finding = true })
+    .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars, onDrag: { finishCell {} }) {
+      finding = true
+    })
     .safeAreaInset(edge: .bottom) {
-      if let data, let selected {
-        BaseCellField(data: data, key: selected, vault: folder.vault, cancel: { self.selected = nil }, save: write)
-          .id(selected.row.path + "/" + String(selected.column))
-          .disabled(saving)
+      if let cell {
+        BaseCellField(edit: cell, vault: folder.vault, cancel: { setCell(nil) }, submit: { finishCell {} })
+          .id(ObjectIdentifier(cell))
           .padding(.bottom, layout.insets.bottom)
       }
     }
@@ -98,12 +104,13 @@ struct BaseScreen: View {
   }
 
   private func selectView(_ name: String) {
-    options = BaseOptions()
-    selected = nil
-    findingNode = false
-    finding = false
-    hideBars(false)
-    viewName = name
+    finishCell {
+      options = BaseOptions()
+      findingNode = false
+      finding = false
+      hideBars(false)
+      viewName = name
+    }
   }
 
   @ToolbarContentBuilder private var tools: some ToolbarContent {
@@ -112,8 +119,8 @@ struct BaseScreen: View {
         if data.graph != nil {
           Button { fit += 1 } label: { PixelIcon(.fit) }.accessibilityLabel("Fit")
         }
-        BaseMenu(data: data, options: $options, filter: { filtering = true }, find: { findingNode = true },
-          yaml: { yaml = true }, writable: !folder.readOnly)
+        BaseMenu(data: data, options: $options, filter: { finishCell { filtering = true } }, find: { findingNode = true },
+          yaml: { finishCell { yaml = true } }, writable: !folder.readOnly)
       }
     }
   }
@@ -153,7 +160,6 @@ struct BaseScreen: View {
           try change.apply(folder, opened: opened)
         }.value
         if case .definition = change { viewName = nil; options = BaseOptions(); yaml = false }
-        selected = nil
         changed(result)
         failure = result.warning
       } catch {

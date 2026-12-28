@@ -13,6 +13,7 @@ struct FolderContents: View {
   @State private var settings = false
   @State private var searching = false
   @State private var draft: NoteDraft?
+  @State private var cell: BaseCellEdit?
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
 
@@ -49,7 +50,8 @@ struct FolderContents: View {
       .tint(Colors.text)
     }
     .onChange(of: phase) { _, value in
-      if value == .active { directory.refresh(navigation, excluding: draft) }
+      if value == .active && cell == nil { directory.refresh(navigation, excluding: draft) }
+      if value == .inactive { finishCell {} }
     }
     .alert("This File Could Not Be Opened", isPresented: navigation.errorAlert) {}
   }
@@ -127,7 +129,8 @@ struct FolderContents: View {
 
   private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
     NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
-        navigate: { navigate($0, layout) }, showTabs: navigation.showTabs, search: { searching = true },
+        navigate: { navigate($0, layout) }, showTabs: { finishCell(navigation.showTabs) },
+        search: { finishCell { searching = true } },
         edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
   }
 
@@ -137,7 +140,7 @@ struct FolderContents: View {
 
   private func actions(_ layout: PanelLayout) -> TabActions {
     let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
-    guard draft != nil else { return actions }
+    guard draft != nil || cell != nil else { return actions }
     return TabActions(select: { index in
       if index != navigation.tabs.selected { afterEditing(layout) { actions.select(index) } }
     }, close: { index in
@@ -177,11 +180,23 @@ struct FolderContents: View {
   }
 
   private func afterEditing(_ layout: PanelLayout, then action: @escaping () -> Void) {
-    guard let draft else { action(); return }
+    guard let draft else { finishCell(action); return }
     draft.finish(copy: false) { path in
       Task {
         if await finishEditing(draft, path: path, layout: layout) { action() }
       }
+    }
+  }
+
+  private func finishCell(_ action: @escaping () -> Void) {
+    guard let cell else { action(); return }
+    cell.finish(in: folder, opened: navigation.tabs.opened) { result in
+      if let result {
+        directory.replace(result.folder)
+        for document in result.documents.values { navigation.update(document) }
+      }
+      self.cell = nil
+      action()
     }
   }
 
@@ -239,6 +254,7 @@ struct FolderContents: View {
       } else {
         BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
           top: top, opened: navigation.tabs.opened, hideBars: navigation.hideBars,
+          cell: cell, setCell: { cell = $0 }, finishCell: finishCell,
           open: { path in
             if let entry = folder.files[path] { navigate(.open(entry), layout) }
           }, changed: { changed($0, layout) })

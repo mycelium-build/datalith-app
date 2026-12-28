@@ -3,6 +3,10 @@ import SwiftUI
 struct BaseSelection: Equatable {
   let row: BaseRecord
   let column: Int
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.row.path == rhs.row.path && lhs.column == rhs.column
+  }
 }
 
 struct BaseRows: View {
@@ -10,6 +14,7 @@ struct BaseRows: View {
   @Binding var options: BaseOptions
   let selected: BaseSelection?
   let select: (BaseSelection) -> Void
+  let endEditing: () -> Void
   let open: (String) -> Void
   let create: (UInt32) -> Void
   let move: (BaseRecord, UInt32) -> Void
@@ -58,6 +63,9 @@ struct BaseRows: View {
       }
       .id(ObjectIdentifier(data.request))
       .frame(minWidth: width, alignment: .leading)
+    }
+    .onScrollPhaseChange { _, phase in
+      if phase == .interacting { endEditing() }
     }
   }
 

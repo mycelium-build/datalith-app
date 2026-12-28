@@ -41,6 +41,7 @@ struct FindInView: View {
 struct DocumentScroll: ViewModifier {
   let phone: Bool
   let hideBars: (Bool) -> Void
+  var onDrag: (() -> Void)? = nil
   let find: () -> Void
   @State private var dragging = false
   @State private var pulled = false
@@ -49,11 +50,7 @@ struct DocumentScroll: ViewModifier {
   func body(content: Content) -> some View {
     content
       .scrollDismissesKeyboard(.interactively)
-      .onScrollPhaseChange { _, phase in
-        if dragging && phase != .interacting && pulled { find() }
-        dragging = phase == .interacting
-        if !dragging { pulled = false; decided = false }
-      }
+      .onScrollPhaseChange { _, phase in update(phase) }
       .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { previous, current in
         guard dragging else { return }
         let offset = current.contentOffset.y + current.contentInsets.top
@@ -70,5 +67,12 @@ struct DocumentScroll: ViewModifier {
           hideBars(true)
         }
       }
+  }
+
+  private func update(_ phase: ScrollPhase) {
+    if dragging && phase != .interacting && pulled { find() }
+    dragging = phase == .interacting
+    if dragging { onDrag?() }
+    else { pulled = false; decided = false }
   }
 }
