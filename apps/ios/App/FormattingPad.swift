@@ -26,7 +26,7 @@ struct FormattingPad: View {
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, space)
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 
   private var headings: some View {
@@ -132,13 +132,19 @@ struct FormattingPad: View {
 
   private func key(_ icon: Icon, _ label: LocalizedStringKey, active: Bool = false,
     width: CGFloat = 1, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
+    let repeats = icon == .chevronUp || icon == .chevronDown || icon == .chevronLeft
+      || icon == .chevronRight || icon == .backspace
+    return Button {
+      Feedback.select()
+      action()
+    } label: {
       PixelIcon(icon)
         .frame(width: size * width, height: size)
         .background(active ? Colors.tintSoft : Colors.surface, in: .rect(cornerRadius: Tokens.fib8))
         .foregroundStyle(active ? Colors.accent : Colors.text)
         .contentShape(Rectangle())
     }
+    .buttonRepeatBehavior(repeats ? .enabled : .disabled)
     .accessibilityLabel(label)
     .accessibilityAddTraits(active ? .isSelected : [])
   }
