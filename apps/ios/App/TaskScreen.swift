@@ -96,7 +96,7 @@ struct TaskScreen: View {
   }
 
   private func rows(_ list: TaskList) -> some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
       if finding {
         FindInView(query: $query) { finding = false }.padding(.bottom, Tokens.fib13)
       }
@@ -105,19 +105,21 @@ struct TaskScreen: View {
       if list.rows.isEmpty {
         Text("No tasks found.").foregroundStyle(Colors.textMuted).padding(.vertical, Tokens.fib13)
       }
-      ForEach(list.rows.map { IdentifiedTask(row: $0, id: writes.id(for: $0.line)) }) { task in
-        let row = task.row
-        TaskLine(row: row, collapsed: collapsed.contains(row.line),
-          toggle: { Feedback.tick(); persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
-          edit: { editing = row },
-          fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
-          .disabled(folder.readOnly || adding)
-          .background(glowing && inserted == task.id ? Colors.accent.opacity(0.25) : .clear)
-          .passageHighlight(lit == row.line)
-          .id(task.id)
+      LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(list.rows.map { IdentifiedTask(row: $0, id: writes.id(for: $0.line)) }) { task in
+          let row = task.row
+          TaskLine(row: row, collapsed: collapsed.contains(row.line),
+            toggle: { Feedback.tick(); persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
+            edit: { editing = row },
+            fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
+            .disabled(folder.readOnly || adding)
+            .background(glowing && inserted == task.id ? Colors.accent.opacity(0.25) : .clear)
+            .passageHighlight(lit == row.line)
+            .id(task.id)
+        }
       }
+      .scrollTargetLayout()
     }
-    .scrollTargetLayout()
     .animation(reduceMotion ? nil : Feedback.shift, value: filters)
     .animation(reduceMotion ? nil : Feedback.shift, value: current)
     .animation(reduceMotion ? nil : Feedback.shift, value: collapsed)
@@ -172,7 +174,7 @@ struct TaskScreen: View {
 
   @ViewBuilder private var bottom: some View {
     if adding {
-      NewTaskForm(tags: tags, draft: $draft, save: add, cancel: { draft = NewTask(); adding = false })
+      NewTaskForm(calendarBottom: layout.phone ? layout.insets.bottom : 0, tags: tags, draft: $draft, save: add, cancel: { draft = NewTask(); adding = false })
         .background(.regularMaterial)
         .padding(.bottom, layout.inputBottom)
         .frame(maxWidth: Tokens.measure)

@@ -23,6 +23,7 @@ struct NewTask: Codable, Equatable {
 }
 
 struct NewTaskForm: View {
+  let calendarBottom: CGFloat
   let tags: [String]
   @Binding var draft: NewTask
   let save: (String, Bool) -> Void
@@ -72,11 +73,17 @@ struct NewTaskForm: View {
           .disabled(option == nil && draft.input == nil)
       }
       if option == .due {
-        TaskCalendar(due: draft.due) { day in
+        let calendar = TaskCalendar(due: draft.due) { day in
           draft.due = day
           choose(nil)
         }
-        .frame(maxWidth: 420, maxHeight: 338)
+        .fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .vertical) {
+          calendar
+          ScrollView { calendar }
+        }
+        .frame(maxWidth: 420)
+        .padding(.bottom, calendarBottom)
         .tint(Colors.accent)
       }
     }
