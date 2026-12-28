@@ -196,19 +196,20 @@ fun PhotoViewer(photo: Photo, onTop: Boolean, close: () -> Unit) {
 
 private suspend fun AwaitPointerEventScope.trackPhoto(picture: PhotoTransform, start: Offset, threshold: () -> Unit) {
     var captured = false
+    var pinching = false
     val origin = picture.pull
     do {
         val event = awaitPointerEvent()
         val point = event.changes.first()
         if (point.isConsumed) break
         val delta = point.position - start
-        val multiple = event.changes.size > 1
-        if (!captured && !multiple) {
+        if (event.changes.size > 1) pinching = true
+        if (!captured && !pinching) {
             if (delta.getDistance() <= viewConfiguration.touchSlop) continue
             if (picture.zoom == 1f && abs(delta.x) > abs(delta.y)) return
         }
         captured = true
-        if (multiple || picture.zoom > 1f) {
+        if (pinching || picture.zoom > 1f) {
             picture.pull = 0f
             val center = event.calculateCentroid(false)
             if (center.isSpecified) picture.pinch(center, event.calculateZoom(), event.calculatePan())
