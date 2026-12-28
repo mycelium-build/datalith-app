@@ -88,6 +88,7 @@ struct NoteText: View {
           let part = parts[index]
           if let run = part.first, let media = run.media {
             NoteImage(target: run.target ?? run.value, path: media.path, alt: run.value)
+              .id(media.path)
           } else {
             text(part)
           }
