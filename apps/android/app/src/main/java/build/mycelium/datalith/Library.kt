@@ -51,7 +51,6 @@ private fun RestoreTab(folder: Folder, tabs: NoteTabs) {
 private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var cards by remember { mutableStateOf<Offset?>(null) }
-    var opening by remember { mutableStateOf<Rect?>(null) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
     val tabs = folder.ui.tabs
     RestoreTab(folder, tabs)
@@ -60,6 +59,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         Editor(folder, draft)
         return
     }
+    var opening by remember { mutableStateOf<Rect?>(null) }
     val files = LocalFiles.current
     val writer = files.bases
     val navigate = { entry: Entry, action: Visit ->
