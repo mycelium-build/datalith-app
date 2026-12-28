@@ -267,7 +267,7 @@ private struct Swipe {
   }
 }
 
-private struct HorizontalPan: UIGestureRecognizerRepresentable {
+struct HorizontalPan: UIGestureRecognizerRepresentable {
   let handle: (UIPanGestureRecognizer) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }

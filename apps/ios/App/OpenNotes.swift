@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct OpenNotes: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let tabs: NoteTabs
   let select: (Int) -> Void
   let close: (Int) -> Void
@@ -12,6 +13,7 @@ struct OpenNotes: View {
       LazyVGrid(columns: [column, column], spacing: Tokens.fib13) {
         ForEach(tabs.tabs.enumerated(), id: \.element.id) { index, tab in
           card(tab.document, index: index)
+            .modifier(SwipeTab { remove(index) })
         }
       }
       .padding(.horizontal, Tokens.fib13)
@@ -31,6 +33,10 @@ struct OpenNotes: View {
     }
     .presentationBackground(Colors.surface)
     .presentationDragIndicator(.visible)
+  }
+
+  private func remove(_ index: Int) {
+    withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { close(index) }
   }
 
   private func card(_ document: OpenDocument?, index: Int) -> some View {
@@ -59,7 +65,7 @@ struct OpenNotes: View {
         .accessibilityAddTraits(active ? .isSelected : [])
       }
       .overlay(alignment: .topTrailing) {
-        Button { close(index) } label: {
+        Button { remove(index) } label: {
           PixelIcon(.close, size: Tokens.iconSm)
             .foregroundStyle(Colors.textMuted)
             .frame(width: Tokens.rowIos, height: Tokens.rowIos)
@@ -92,6 +98,35 @@ struct OpenNotes: View {
       .textStyle(.caption)
       .multilineTextAlignment(.leading)
       .foregroundStyle(Colors.textMuted)
+  }
+}
+
+private struct SwipeTab: ViewModifier {
+  let close: () -> Void
+  @State private var width: CGFloat = 1
+  @State private var translation: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
+      .opacity(max(0, 1 - abs(translation) / width))
+      .offset(x: translation)
+      .zIndex(translation == 0 ? 0 : 1)
+      .gesture(HorizontalPan(handle: swipe))
+      .transition(.asymmetric(insertion: .identity, removal: .opacity.combined(
+        with: .offset(x: translation == 0 ? 0 : (translation < 0 ? -width : width)))))
+  }
+
+  private func swipe(_ pan: UIPanGestureRecognizer) {
+    let x = pan.translation(in: nil).x
+    switch pan.state {
+    case .began, .changed:
+      translation = x
+    case .ended where abs(x) > width / 3 || abs(pan.velocity(in: nil).x) > 800:
+      close()
+    default:
+      withAnimation(.snappy(duration: 0.25)) { translation = 0 }
+    }
   }
 }
 
