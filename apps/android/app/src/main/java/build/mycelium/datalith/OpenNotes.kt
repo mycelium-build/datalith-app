@@ -107,7 +107,7 @@ private fun Page.preview(): String {
     if (body != null) {
         if (entry.icon == "todo") return tasks(body, TextKey.ALL, "", TextKey.FILE_ORDER, false, "")
             .rows.take(7).joinToString("\n") { it.description }
-        return readableExcerpt(androidx.compose.ui.text.AnnotatedString(body.take(1200)), entry.icon == "base").text
+        return readableExcerpt(androidx.compose.ui.text.AnnotatedString(body.take(1200)), entry.icon).text
     }
     return note?.paragraphs.orEmpty().asSequence().filterNot { it.rule }.take(8).joinToString("\n") { p ->
         if (p.table.isEmpty()) p.runs.joinToString("") { it.value }

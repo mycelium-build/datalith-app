@@ -123,7 +123,7 @@ private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
             append(hit.snippet)
             hit.highlights.forEach { addStyle(SpanStyle(background = tint), it.start.toInt(), it.end.toInt()) }
         }
-        readableExcerpt(raw, hit.item.icon == "base")
+        readableExcerpt(raw, hit.item.icon)
     }
     ListItem(onClick = open, leadingContent = { PixelIcon(hit.item.icon) }, trailingContent = {
         val tint = when {
@@ -171,19 +171,44 @@ private val metadata = Regex("""^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)""", Rege
 private val markup = Regex(
     """!?\[\[([^\]|]+)(?:\|([^\]]+))?]]|!?\[([^]]+)]\(([^)]*)(?:\)|(?<=…)$)""" +
         """|(?<!\w)(\*\*|__|~~|\x60+)(\S(?:[^\n]*?\S)?)\5(?!\w)""" +
-        """|(?m:^[ \t]*(?:#{1,6}|>|[-*]\s+\[[ xX]]|[-*])(?=\s))|\s+"""
+        """|(?:!?\[\[|!\[)(?=[^]]*…$)|(?<!\S)#{1,6}(?=\s)""" +
+        """|(?m:^[ \t]*(?:>|[-*]\s+\[[ xX]]|[-*])(?=\s))|\s+"""
 )
 
-internal fun readableExcerpt(raw: AnnotatedString, base: Boolean): AnnotatedString {
-    val labels = if (base) viewName.findAll(raw).map { it.groups[1]!!.range }.toList() else emptyList()
-    val body = if (labels.isEmpty()) cleanMarkdown(raw) else buildAnnotatedString {
+private val tableBreak = Regex("""\s*\|(?:\s*(?::?-{2,}:?)?\s*\|)*\s*""")
+private val taskPrefix = Regex("""(?:^|\s+)(?:x\s+)?(?:\([A-Z]\)\s+)?\d{4}-\d\d-\d\d(?:\s+\d{4}-\d\d-\d\d)?\s+""")
+
+private fun AnnotatedString.separateBy(pattern: Regex) = buildAnnotatedString {
+    var start = 0
+    fun copy(end: Int) {
+        if (start >= end) return
+        if (length > 0) append(" · ")
+        append(this@separateBy.subSequence(start, end))
+    }
+    pattern.findAll(this@separateBy).forEach {
+        copy(it.range.first)
+        start = it.range.last + 1
+    }
+    copy(this@separateBy.length)
+}
+
+internal fun readableExcerpt(raw: AnnotatedString, icon: String): AnnotatedString {
+    val labels = if (icon == "base") viewName.findAll(raw).map { it.groups[1]!!.range }.toList() else emptyList()
+    val text = if (labels.isEmpty()) cleanMarkdown(raw) else buildAnnotatedString {
         for (name in labels) {
             if (length > 0) append(" · ")
             append(raw.subSequence(name.first, name.last + 1))
         }
     }
+    val body = when {
+        icon == "todo" -> text.separateBy(taskPrefix)
+        text.count { it == '|' } >= 2 -> text.separateBy(tableBreak)
+        else -> text
+    }
     val missing = raw.spanStyles.map { raw.subSequence(it.start, it.end) }
-        .distinctBy { it.text }.filterNot { it.text in body.text }
+        .distinctBy { it.text }.filterNot { term ->
+            body.spanStyles.any { body.text.substring(it.start, it.end) == term.text }
+        }
     if (missing.isEmpty()) return body
     return buildAnnotatedString {
         append(body)
