@@ -221,57 +221,123 @@ private fun DateDialog(date: String, close: () -> Unit, select: (String) -> Unit
     }, dismissButton = { TextButton({ select(""); close() }) { Text("Clear") } }) { DatePicker(state) }
 }
 
-private fun revised(source: String, row: TaskRow, text: String, priority: String, due: String): String? {
-    val changed = setTaskDescription(source, row.line, text) ?: return null
-    val next = if (priority == row.priority) changed else setTaskPriority(changed, row.line, priority) ?: return null
-    return if (due == row.due) next else setTaskDue(next, row.line, due)
+private data class TaskFields(val title: String, val priority: String, val due: String, val child: String = "")
+
+private class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites, val close: () -> Unit) {
+    private var source = page.text.orEmpty()
+    private var saved = TaskFields(taskDescription(source, row.line) ?: row.description, row.priority, row.due)
+    var fields by mutableStateOf(saved)
+    var error by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+    private var closing = false
+    private var pending = false
+    private var closed = false
+
+    private fun revised(next: TaskFields): String? {
+        val line = row.line
+        var result = source
+        if (next.title != saved.title) result = setTaskDescription(result, line, next.title) ?: return null
+        if (next.priority != saved.priority) result = setTaskPriority(result, line, next.priority) ?: return null
+        if (next.due != saved.due) result = setTaskDue(result, line, next.due) ?: return null
+        return when {
+            next.child == saved.child -> result
+            saved.child.isEmpty() -> addSubtask(result, line, LocalDate.now().toString(), next.child)
+            else -> setTaskDescription(result, line + 1u, next.child)
+        }
+    }
+
+    fun save(finish: Boolean = false) {
+        if (closed) return
+        closing = closing || finish
+        if (busy) {
+            pending = true
+            return
+        }
+        val input = fields
+        val next = input.copy(title = input.title.trim(), child = input.child.trim())
+        if (next.title.isEmpty() || (saved.child.isNotEmpty() && next.child.isEmpty())) {
+            fail("Enter a task description.")
+            return
+        }
+        val result = revised(next) ?: return fail()
+        busy = true
+        error = null
+        writes.submit(page, source, result) { success ->
+            busy = false
+            if (success) {
+                saved = next
+                source = result
+                if (pending || closing && fields != input) {
+                    pending = false
+                    save()
+                } else if (closing) {
+                    closed = true
+                    close()
+                }
+            } else fail()
+        }
+    }
+
+    private fun fail(reason: String = "Couldn’t save. Your changes are still here.") {
+        closing = false
+        pending = false
+        error = reason
+    }
+
+    fun delete() {
+        closed = true
+        writes.delete(page, source, row)
+        close()
+    }
 }
 
-private fun String.taskLine() = lines().joinToString(" ")
+@Composable
+private fun TaskInput(value: String, label: String, form: TaskForm, autofocus: Boolean = false, update: (String) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val manager = androidx.compose.ui.platform.LocalFocusManager.current
+    TextField(value, { update(it.lines().joinToString(" ")) }, Modifier.fillMaxWidth().focusRequester(focus)
+        .onFocusChanged {
+            if (focused && !it.isFocused) form.save()
+            focused = it.isFocused
+        }, label = { Text(label) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { manager.clearFocus() }),
+        shape = MaterialTheme.shapes.medium, colors = findColors())
+    if (autofocus) LaunchedEffect(Unit) { focus.requestFocus() }
+}
 
 @Composable
 fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
-    val commands = LocalFiles.current
-    val source = remember { page.text.orEmpty() }
-    val initial = remember { taskDescription(source, row.line) ?: row.description }
-    var text by remember { mutableStateOf(initial) }
-    var priority by remember { mutableStateOf(row.priority) }
-    var due by remember { mutableStateOf(row.due) }
-    var child by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf(false) }
-    fun finish() {
-        val next = revised(source, row, text.trim(), priority, due)
-        val sub = child.orEmpty().trim()
-        val change = if (sub.isEmpty() || next == null) next else addSubtask(next, row.line, LocalDate.now().toString(), sub)
-        if (change == null || text.isBlank()) error = true
-        else {
-            if (source != change) commands.folder.ui.tasks.change(page) { change.takeIf { _ -> it == source } }
-            close()
-        }
+    val writes = LocalFiles.current.folder.ui.tasks
+    val form = remember(page, row) { TaskForm(page, row, writes, close) }
+    var child by remember { mutableStateOf(false) }
+    val sheet = expandedSheet()
+    val fields = form.fields
+    LaunchedEffect(form.error, sheet.currentValue) {
+        if (form.error != null && !sheet.isVisible) sheet.show()
     }
-    val changed = text != initial || priority != row.priority || due != row.due || !child.isNullOrBlank()
-    EditSheet(changed, "Discard changes?", close) { cancel ->
+    ModalBottomSheet({ form.save(true) }, sheetState = sheet, containerColor = colors.surface) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(cancel) { PixelIcon("close", "Cancel") }
+                IconButton({ form.save(true) }) { PixelIcon("close", "Close task") }
                 Text("Task", Modifier.weight(1f), style = styles.uiSection)
-                FilledIconButton(::finish, enabled = text.isNotBlank()) { PixelIcon("check", "Save task") }
             }
-            TextField(text, { text = it.taskLine() }, Modifier.fillMaxWidth(), singleLine = true, isError = error,
-                shape = MaterialTheme.shapes.medium, colors = findColors())
-            TaskDetails(priority, { priority = it }, due) { due = it }
-            if (child == null) TextButton({ child = "" }) { Text("+  Add a Subtask") }
-            else {
-                val focus = remember { FocusRequester() }
-                TextField(child.orEmpty(), { child = it.taskLine() }, Modifier.focusRequester(focus), singleLine = true,
-                    shape = MaterialTheme.shapes.medium, colors = findColors(), label = { Text("Subtask") })
-                LaunchedEffect(Unit) { focus.requestFocus() }
+            form.error?.let { Text(it, color = colors.danger) }
+            TaskInput(fields.title, "Description", form) { form.fields = form.fields.copy(title = it) }
+            TaskDetails(fields.priority, {
+                form.fields = form.fields.copy(priority = it)
+                form.save()
+            }, fields.due) {
+                form.fields = form.fields.copy(due = it)
+                form.save()
             }
-            TextButton({
-                commands.folder.ui.tasks.delete(page, source, row)
-                close()
-            }) { Text(if (row.hasChildren) "Delete with subtasks" else "Delete", color = colors.danger) }
+            if (!child) TextButton({ child = true }) { Text("+  Add a Subtask") }
+            else TaskInput(fields.child, "Subtask", form, autofocus = true) { form.fields = form.fields.copy(child = it) }
+            TextButton(form::delete, enabled = !form.busy) {
+                Text(if (row.hasChildren || fields.child.isNotEmpty()) "Delete with subtasks" else "Delete", color = colors.danger)
+            }
             if (row.date.isNotEmpty()) Text("Created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
         }
     }
@@ -291,36 +357,6 @@ private fun TaskDetails(priority: String, change: (String) -> Unit, due: String,
         Switch(due.isNotEmpty(), { update(if (it) LocalDate.now().toString() else "") })
     }
     if (calendar) DateDialog(due, { calendar = false }, update)
-}
-
-@Composable
-fun EditSheet(
-    changed: Boolean,
-    discardTitle: String,
-    close: () -> Unit,
-    saving: Boolean = false,
-    content: @Composable ColumnScope.(cancel: () -> Unit) -> Unit,
-) {
-    var confirm by remember { mutableStateOf(false) }
-    val dirty by rememberUpdatedState(changed)
-    val busy by rememberUpdatedState(saving)
-    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        confirmValueChange = { next ->
-            if (next == SheetValue.Hidden && dirty && !busy) confirm = true
-            next != SheetValue.Hidden || (!dirty && !busy)
-        })
-    val cancel = {
-        if (!busy) {
-            if (dirty) confirm = true else close()
-        }
-    }
-    ModalBottomSheet(cancel, sheetState = sheet, containerColor = colors.surface) { content(cancel) }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false }, title = { Text(discardTitle) },
-        confirmButton = { TextButton(close) { Text("Discard", color = colors.danger) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Keep Editing") } },
-    )
 }
 
 @Composable
