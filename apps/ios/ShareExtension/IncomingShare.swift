@@ -21,6 +21,7 @@ struct IncomingShare {
     let providers = items.flatMap { $0.attachments ?? [] }
     let suggested = items.compactMap { $0.attributedTitle?.string }.first ?? ""
     var text = items.compactMap { $0.attributedContentText?.string }.first ?? ""
+    if let page = await webPage(providers, suggested: suggested) { return page }
     // Browsers often include a second attachment for the site's icon.
     for provider in providers {
       if let link = try? await provider.link(), let address = webAddress(link.absoluteString) {
@@ -46,6 +47,15 @@ struct IncomingShare {
     return IncomingShare(title: sharedNoteTitle(title: suggested, content: text), text: text)
   }
 
+  private static func webPage(_ providers: [NSItemProvider], suggested: String) async -> Self? {
+    for provider in providers {
+      if let page = try? await provider.page(), let address = webAddress(page["url"] ?? "") {
+        return IncomingShare(title: sharedNoteTitle(title: page["title"] ?? suggested, content: address), text: address)
+      }
+    }
+    return nil
+  }
+
   private static func webAddress(_ value: String) -> String? {
     let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
@@ -65,6 +75,22 @@ struct IncomingShare {
 }
 
 private extension NSItemProvider {
+  func page() async throws -> [String: String]? {
+    let type = UTType.propertyList.identifier
+    guard hasItemConformingToTypeIdentifier(type) else { return nil }
+    let bytes: Data = try await withCheckedThrowingContinuation { continuation in
+      _ = loadDataRepresentation(for: .propertyList) { data, error in
+        if let data { continuation.resume(returning: data) }
+        else { continuation.resume(throwing: error ?? VaultError.Unavailable) }
+      }
+    }
+    // Safari sends the preprocessing result as an archived dictionary.
+    let info = try NSKeyedUnarchiver.unarchivedObject(
+      ofClasses: [NSDictionary.self, NSString.self], from: bytes
+    ) as? [String: Any]
+    return info?[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: String]
+  }
+
   func link() async throws -> URL? {
     try await object(NSURL.self) as URL?
   }
