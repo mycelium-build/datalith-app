@@ -7,7 +7,8 @@ struct BaseGraph: View {
   let open: (String) -> Void
   @State private var model: GraphModel
   @State private var query = ""
-  @State private var focus: UInt32?
+  @State private var selection = GraphSelection.all
+  @State private var destination: UInt32?
 
   init(graph: MobileGraph, fit: Int, finding: Binding<Bool>, open: @escaping (String) -> Void) {
     self.graph = graph
@@ -18,27 +19,40 @@ struct BaseGraph: View {
   }
 
   var body: some View {
-    GraphInput(graph: graph, model: model, fit: fit, focus: focus, open: open)
+    let matches = matches()
+    GraphInput(graph: graph, model: model, fit: fit, destination: destination,
+      selection: matches.map { .matches(Set($0)) } ?? selection, select: { selection = $0 }, open: open)
       .overlay(alignment: .topLeading) {
         VStack(alignment: .leading, spacing: Tokens.fib8) {
-          ForEach(model.legend, id: \.name) { item in
-            HStack {
-              Circle().fill(Color(graphColor(item.color, Colors.graphNode))).frame(width: 10, height: 10)
-              Text(item.name).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+          ForEach(model.legend.indices, id: \.self) { i in
+            let item = model.legend[i]
+            let group = GraphSelection.group(UInt32(i))
+            Button { selection = selection == group ? .all : group } label: {
+              HStack {
+                Circle().fill(Color(graphColor(item.color, Colors.graphNode))).frame(width: 10, height: 10)
+                Text(item.name).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+              }.frame(minHeight: 32).contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .opacity(selection == group || !selection.isGroup ? 1 : 0.4)
+            .accessibilityAddTraits(selection == group ? .isSelected : [])
           }
         }
         .padding(.horizontal, Tokens.marginIos)
-        .allowsHitTesting(false)
+        .opacity(finding ? 0 : 1)
       }
       .overlay(alignment: .bottom) {
         if finding {
           VStack {
             ScrollView(.horizontal) {
               HStack {
-                ForEach(model.nodes.indices.filter(matches), id: \.self) { i in
-                  Button(model.nodes[i].label) { focus = UInt32(i); finding = false }
-                    .buttonStyle(.glass)
+                if matches?.isEmpty == true { Text("No Notes Found").textStyle(.uiSecondary) }
+                ForEach((matches ?? []).prefix(6), id: \.self) { i in
+                  Button(model.nodes[Int(i)].label) {
+                    selection = .node(i)
+                    destination = i
+                    finding = false
+                  }.buttonStyle(.glass)
                 }
               }
             }.scrollIndicators(.hidden)
@@ -46,11 +60,57 @@ struct BaseGraph: View {
           }.padding(Tokens.fib13)
         }
       }
-      .onChange(of: fit) { focus = nil }
+      .onChange(of: fit) { destination = nil; selection = .all }
+      .onChange(of: finding) {
+        if finding { destination = nil; selection = .all; query = "" }
+      }
   }
 
-  private func matches(_ i: Int) -> Bool {
-    query.isEmpty || model.nodes[i].label.localizedCaseInsensitiveContains(query)
+  private func matches() -> [UInt32]? {
+    let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard finding, !name.isEmpty else { return nil }
+    return model.nodes.indices.filter { model.nodes[$0].label.localizedStandardContains(name) }.map(UInt32.init)
+  }
+}
+
+private struct GraphLight {
+  private var oldNodes: [CGFloat] = []
+  private var oldEdges: [CGFloat] = []
+  private var nodes: [CGFloat] = []
+  private var edges: [CGFloat] = []
+  private var start: CFTimeInterval = 0
+  private var fraction: CGFloat = 1
+
+  var finished: Bool { fraction == 1 }
+
+  mutating func fade(to visible: Set<UInt32>?, focus: UInt32?, model: GraphModel) {
+    oldNodes = model.nodes.indices.map(node)
+    oldEdges = model.edges.indices.map(edge)
+    func lit(_ i: UInt32) -> Bool { visible?.contains(i) ?? true }
+    nodes = model.nodes.indices.map { lit(UInt32($0)) ? 1 : 0.22 }
+    edges = model.edges.map { edge in
+      let linked = focus == edge.source || focus == edge.target
+      return linked || (focus == nil && lit(edge.source) && lit(edge.target)) ? 1 : 0.25
+    }
+    start = CACurrentMediaTime()
+    fraction = UIAccessibility.isReduceMotionEnabled ? 1 : 0
+  }
+
+  mutating func advance(_ time: CFTimeInterval) {
+    guard !finished else { return }
+    fraction = min(1, (time - start) / 0.22)
+  }
+
+  func node(_ i: Int) -> CGFloat { nodes.isEmpty ? 1 : oldNodes[i] + (nodes[i] - oldNodes[i]) * fraction }
+  func edge(_ i: Int) -> CGFloat { edges.isEmpty ? 1 : oldEdges[i] + (edges[i] - oldEdges[i]) * fraction }
+}
+
+private enum GraphSelection: Equatable {
+  case all, node(UInt32), group(UInt32), matches(Set<UInt32>)
+
+  var isGroup: Bool {
+    if case .group = self { return true }
+    return false
   }
 }
 
@@ -64,12 +124,14 @@ private struct GraphInput: UIViewRepresentable {
   let graph: MobileGraph
   let model: GraphModel
   let fit: Int
-  let focus: UInt32?
+  let destination: UInt32?
+  let selection: GraphSelection
+  let select: (GraphSelection) -> Void
   let open: (String) -> Void
 
   func makeUIView(context: Context) -> GraphSurface { GraphSurface(graph: graph, model: model) }
   func updateUIView(_ view: GraphSurface, context: Context) {
-    view.update(fit: fit, focus: focus, open: open)
+    view.update(fit: fit, destination: destination, selection: selection, select: select, open: open)
   }
   static func dismantleUIView(_ view: GraphSurface, coordinator: ()) { view.stop() }
 }
@@ -81,9 +143,15 @@ final class GraphSurface: UIView {
   private var camera = GraphCamera(zoom: 1, panX: 0, panY: 0)
   private var fitting = true
   private var fitID = 0
-  private var target: UInt32?
+  private var destination: UInt32?
+  private var flight: (start: CFTimeInterval, from: GraphCamera, to: GraphCamera)?
+  private var drift = CGPoint.zero
+  private var previousTime = CACurrentMediaTime()
+  private var selection = GraphSelection.all
+  private var select: ((GraphSelection) -> Void)?
+  private var light = GraphLight()
+  private var settled = false
   private var active: UInt32?
-  private var neighbours: Set<UInt32> = []
   private var display: CADisplayLink?
   private var working = false
   private var labels: Set<UInt32> = []
@@ -105,7 +173,7 @@ final class GraphSurface: UIView {
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
     addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
     let hold = UILongPressGestureRecognizer(target: self, action: #selector(drag))
-    hold.minimumPressDuration = 0.3
+    hold.minimumPressDuration = 0.42
     addGestureRecognizer(hold)
     registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
       (view: GraphSurface, _: UITraitCollection) in view.setNeedsDisplay()
@@ -122,33 +190,60 @@ final class GraphSurface: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    if fitting { fitAll() }
+    if fitting && flight == nil { fitAll() }
     refresh()
   }
 
-  func update(fit: Int, focus: UInt32?, open: @escaping (String) -> Void) {
+  fileprivate func update(fit: Int, destination: UInt32?, selection: GraphSelection,
+                          select: @escaping (GraphSelection) -> Void, open: @escaping (String) -> Void) {
     self.open = open
+    self.select = select
+    if self.selection != selection {
+      self.selection = selection
+      updateLight()
+    }
     if fit != fitID {
       fitID = fit
-      fitting = true
-      target = nil
-      select(nil)
-      fitAll()
-      refresh()
-    } else if target != focus, let focus {
-      target = focus
-      fitting = false
-      select(focus)
-      center(focus)
-      refresh()
+      self.destination = nil
+      fly(to: graph.fit(width: Float(bounds.width), height: Float(bounds.height)), fitting: true)
+    } else if self.destination != destination {
+      self.destination = destination
+      guard let destination, positions.indices.contains(Int(destination)) else { return }
+      let p = positions[Int(destination)]
+      let scale = graph.fit(width: Float(bounds.width), height: Float(bounds.height)).zoom * 2
+      fly(to: GraphCamera(zoom: scale, panX: -Float(p.x) * scale, panY: -Float(p.y) * scale), fitting: false)
     }
   }
 
-  private func center(_ index: UInt32) {
-    guard positions.indices.contains(Int(index)) else { return }
-    let p = positions[Int(index)]
-    camera.panX = -Float(p.x) * camera.zoom
-    camera.panY = -Float(p.y) * camera.zoom
+  private func fly(to camera: GraphCamera, fitting: Bool) {
+    self.fitting = fitting
+    drift = .zero
+    if UIAccessibility.isReduceMotionEnabled {
+      flight = nil
+      self.camera = camera
+      refresh()
+    } else {
+      flight = (CACurrentMediaTime(), self.camera, camera)
+      display?.isPaused = false
+    }
+  }
+
+  private func animate(_ time: CFTimeInterval) {
+    defer { previousTime = time }
+    if let flight {
+      let progress = min(1, max(0, (time - flight.start) / 0.48))
+      let fraction = Float(1 - pow(1 - progress, 3))
+      camera.zoom = flight.from.zoom + (flight.to.zoom - flight.from.zoom) * fraction
+      camera.panX = flight.from.panX + (flight.to.panX - flight.from.panX) * fraction
+      camera.panY = flight.from.panY + (flight.to.panY - flight.from.panY) * fraction
+      if progress == 1 { self.flight = nil }
+    } else if drift != .zero {
+      let decay = pow(0.93, min(4, (time - previousTime) * 60))
+      camera.panX += Float(drift.x * (1 - decay) / 0.07)
+      camera.panY += Float(drift.y * (1 - decay) / 0.07)
+      drift = hypot(drift.x, drift.y) * decay < 0.15 ? .zero :
+        CGPoint(x: drift.x * decay, y: drift.y * decay)
+    }
   }
 
   private func fitAll() {
@@ -157,7 +252,16 @@ final class GraphSurface: UIView {
   }
 
   @objc private func tick() {
-    guard !working, window != nil else { return }
+    guard window != nil else { return }
+    let time = CACurrentMediaTime()
+    animate(time)
+    light.advance(time)
+    if settled && held == nil {
+      display?.isPaused = flight == nil && drift == .zero && light.finished
+      refresh()
+      return
+    }
+    guard !working else { return }
     working = true
     Task {
       let frame = await Task.detached { [graph, held] in
@@ -170,8 +274,8 @@ final class GraphSurface: UIView {
             y: CGFloat(bytes.loadUnaligned(fromByteOffset: offset + 4, as: Float.self)))
         }
       }
-      if fitting { fitAll() } else if let target { center(target) }
-      if frame.settled && held == nil { display?.isPaused = true }
+      if fitting && flight == nil { fitAll() }
+      settled = frame.settled
       refresh()
     }
   }
@@ -181,9 +285,28 @@ final class GraphSurface: UIView {
     setNeedsDisplay()
   }
 
-  private func select(_ index: UInt32?) {
-    active = index
-    neighbours = index.map { Set(graph.neighbours(node: $0)) } ?? []
+  private func updateLight() {
+    let choice = held.map(GraphSelection.node) ?? selection
+    active = nil
+    let visible: Set<UInt32>?
+    switch choice {
+    case .all: visible = nil
+    case .node(let index):
+      active = index
+      visible = Set(graph.neighbours(node: index)).union([index])
+    case .group(let group):
+      visible = Set(model.nodes.indices.filter { model.nodes[$0].classIndex == group }.map(UInt32.init))
+    case .matches(let indices): visible = indices
+    }
+    light.fade(to: visible, focus: active, model: model)
+    display?.isPaused = false
+    refresh()
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    flight = nil
+    drift = .zero
+    super.touchesBegan(touches, with: event)
   }
 
   private func screen(_ point: CGPoint) -> CGPoint {
@@ -212,13 +335,14 @@ final class GraphSurface: UIView {
 
   @objc private func tap(_ gesture: UITapGestureRecognizer) {
     if let index = hit(gesture.location(in: self)) { open?(model.nodes[Int(index)].path) }
-    else { target = nil; select(nil); refresh() }
+    else { select?(.all) }
   }
 
   @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
     let point = gesture.location(in: self)
     fitting = false
-    target = nil
+    drift = .zero
+    flight = nil
     if gesture.state == .began { pinchOrigin = world(point) }
     camera.zoom = Float(min(8, max(min(0.02, zoom), zoom * gesture.scale)))
     gesture.scale = 1
@@ -237,16 +361,26 @@ final class GraphSurface: UIView {
       if let held {
         let p = screen(positions[Int(held)])
         dragOffset = CGPoint(x: p.x - start.x, y: p.y - start.y)
+        if pan == nil { select?(.node(held)) }
+        updateLight()
       }
-      select(held)
       fitting = false
-      target = nil
+      drift = .zero
+      flight = nil
     }
     if gesture.state == .ended || gesture.state == .cancelled {
-      held = nil
-      select(nil)
+      if held != nil {
+        held = nil
+        updateLight()
+      } else if let pan, gesture.state == .ended, !UIAccessibility.isReduceMotionEnabled {
+        let v = pan.velocity(in: self)
+        drift = CGPoint(x: v.x / 60, y: v.y / 60)
+        previousTime = CACurrentMediaTime()
+        display?.isPaused = false
+      }
     } else if let held {
       let p = world(CGPoint(x: point.x + dragOffset.x, y: point.y + dragOffset.y))
+      settled = false
       _ = graph.moveNode(node: held, x: Float(p.x), y: Float(p.y))
       display?.isPaused = false
     } else if let pan {
@@ -261,7 +395,7 @@ final class GraphSurface: UIView {
   override func draw(_ rect: CGRect) {
     guard let context = UIGraphicsGetCurrentContext(), positions.count == model.nodes.count else { return }
     let points = positions.map(screen)
-    for edge in model.edges { drawEdge(edge, points, context) }
+    for (i, edge) in model.edges.enumerated() { drawEdge(edge, points, context, i) }
     let font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for:
       UIFont(name: FontFamily.ibmPlexSans.postScriptName(weight: 400), size: 13) ?? .preferredFont(forTextStyle: .caption1))
     for (i, node) in model.nodes.enumerated() {
@@ -272,9 +406,9 @@ final class GraphSurface: UIView {
 
   }
 
-  private func drawEdge(_ edge: GraphEdge, _ points: [CGPoint], _ context: CGContext) {
+  private func drawEdge(_ edge: GraphEdge, _ points: [CGPoint], _ context: CGContext, _ i: Int) {
     let linked = active == edge.source || active == edge.target
-    context.setAlpha(active == nil || linked ? 1 : 0.16)
+    context.setAlpha(light.edge(i))
     let color = linked ? UIColor(Colors.text) : graphColor(model.stroke.color, Colors.graphEdge)
     color.setStroke()
     context.setLineWidth(max(0.75, CGFloat(model.stroke.width)))
@@ -303,8 +437,7 @@ final class GraphSurface: UIView {
 
   private func drawNode(_ node: GraphNode, index: UInt32, at point: CGPoint, context: CGContext) {
     let focus = active == index
-    let visible = active == nil || focus || neighbours.contains(index)
-    context.setAlpha(visible ? 1 : 0.2)
+    context.setAlpha(light.node(Int(index)))
     let radius = max(4, CGFloat(node.radius) * zoom)
     let frame = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
     graphColor(node.color, Colors.graphNode).setFill()
@@ -322,18 +455,16 @@ final class GraphSurface: UIView {
     let overview = labels.isEmpty && active == nil
     for i in model.nodes.indices {
       let index = UInt32(i)
-      guard bounds.contains(points[i]), overview || labels.contains(index),
-        active == nil || active == index || neighbours.contains(index) else { continue }
+      guard bounds.contains(points[i]), overview || labels.contains(index) else { continue }
       let node = model.nodes[i]
       let text = node.label as NSString
       let size = text.size(withAttributes: attributes)
       let x = max(0, min(bounds.width - size.width, points[i].x - size.width / 2))
       let y = points[i].y + max(4, CGFloat(node.radius) * zoom) + 2
       let box = CGRect(origin: CGPoint(x: x, y: y), size: size)
-      if overview {
-        guard box.maxY <= bounds.height, !occupied.contains(where: { $0.intersects(box) }) else { continue }
-        occupied.append(box.insetBy(dx: -4, dy: -2))
-      }
+      guard box.maxY <= bounds.height, !occupied.contains(where: { $0.intersects(box) }) else { continue }
+      occupied.append(box.insetBy(dx: -4, dy: -2))
+      UIGraphicsGetCurrentContext()?.setAlpha(light.node(i))
       text.draw(at: box.origin, withAttributes: attributes)
     }
   }
