@@ -268,16 +268,17 @@ private final class TaskWrites {
   private var nextID: UInt64 = 0
 
   func id(for line: UInt64) -> UInt64 {
-    line < lineIDs.count ? lineIDs[Int(line)] : line
+    line < lineIDs.count ? lineIDs[Int(line)] : nextID + (line - UInt64(lineIDs.count))
   }
 
   private func keepIdentities(from old: String, to new: String) {
     let before = old.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     let after = new.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     guard before.count != after.count else { return }
-    if lineIDs.count != before.count {
-      lineIDs = Array(0..<UInt64(before.count))
-      nextID = UInt64(before.count)
+    if lineIDs.count > before.count { lineIDs.removeLast(lineIDs.count - before.count) }
+    while lineIDs.count < before.count {
+      lineIDs.append(nextID)
+      nextID += 1
     }
     for change in after.difference(from: before) {
       switch change {
