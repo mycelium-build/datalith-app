@@ -119,7 +119,7 @@ final class FolderProvider: DocumentProvider {
   }
 
   private func documents(in directory: URL, prefix: String) throws -> [DocumentInfo] {
-    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
     var found: [DocumentInfo] = []
     for child in try FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: Array(keys), options: [])
@@ -133,7 +133,11 @@ final class FolderProvider: DocumentProvider {
         continue
       }
       let folder = values.isDirectory == true
-      found.append(DocumentInfo(path: path, folder: folder))
+      let modified = values.contentModificationDate.flatMap {
+        Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
+      }
+      found.append(DocumentInfo(path: path, folder: folder,
+        sizeBytes: values.fileSize.flatMap { UInt64(exactly: $0) }, modifiedNs: modified))
       if folder { found += try documents(in: child, prefix: path + "/") }
     }
     return found
