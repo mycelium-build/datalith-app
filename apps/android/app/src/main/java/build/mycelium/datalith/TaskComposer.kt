@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 private enum class Option(val label: String, val prefix: String = "") {
     Priority("Priority"), Date("Due Date"), Project("Project", "+"), Context("Context", "@")
@@ -148,6 +149,17 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
         val keyboard = LocalSoftwareKeyboardController.current
         val manager = LocalFocusManager.current
         val option = active
+        val density = LocalDensity.current
+        val ime = WindowInsets.ime
+        val navigation = WindowInsets.navigationBars
+        val calendar = option == Option.Date
+        var reserved by remember { mutableStateOf(0.dp) }
+        fun activate(next: Option?) {
+            if (next == Option.Date) reserved = with(density) {
+                (ime.getBottom(this) - navigation.getBottom(this)).coerceAtLeast(0).toDp()
+            }
+            open(next)
+        }
         fun back() = if (option == null) close() else open(null)
         fun done(more: Boolean) {
             when {
@@ -164,12 +176,19 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
             } else {
                 focus.requestFocus()
                 keyboard?.show()
+                if (reserved > 0.dp) {
+                    kotlinx.coroutines.withTimeoutOrNull(900) {
+                        snapshotFlow { ime.getBottom(density) }.first { it >= navigation.getBottom(density) + with(density) { reserved.roundToPx() } }
+                    }
+                    reserved = 0.dp
+                }
             }
         }
-        Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+        val bottom = if (calendar || reserved > 0.dp) Modifier else Modifier.imePadding()
+        Box(Modifier.fillMaxSize().navigationBarsPadding().then(bottom), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close))
             Column(Modifier.fillMaxWidth().background(colors.surface).padding(bottom = Tokens.fib8)) {
-                Bubbles(option, ::label, ::open) {
+                Bubbles(option, ::label, ::activate) {
                     if (option != null) Choices(options(option, rows), values[option].orEmpty(), ::choose) { open(null) }
                 }
                 Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
@@ -182,7 +201,10 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
                         PixelIcon("check", if (option == null) "Add Task" else "Done")
                     }
                 }
-                if (option == Option.Date) Surface { TaskCalendar(values[option].orEmpty(), ::choose) }
+                if (calendar) {
+                    val size = if (reserved > 0.dp) Modifier.height(reserved) else Modifier
+                    Surface(size.verticalScroll(rememberScrollState())) { TaskCalendar(values[Option.Date].orEmpty(), ::choose) }
+                } else if (reserved > 0.dp) Spacer(Modifier.height(reserved))
             }
         }
     }
