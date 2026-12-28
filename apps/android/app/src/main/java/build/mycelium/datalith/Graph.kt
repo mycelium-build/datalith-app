@@ -205,11 +205,12 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
         if (width > 0 && height > 0) LaunchedEffect(scene, width, height, area) {
             scene.run(width, height, area, !ValueAnimator.areAnimatorsEnabled())
         }
-        Canvas(Modifier.fillMaxSize().pointerInput(scene, scale) {
+        val density = LocalDensity.current
+        val edge = WindowInsets.systemGestures.getLeft(density, LocalLayoutDirection.current) + with(density) { Tokens.rowAndroid.toPx() }
+        Canvas(Modifier.fillMaxSize().pointerInput(scene, scale, edge) {
             awaitEachGesture {
                 val down = awaitFirstDown(false)
-                if (down.position.x < Tokens.rowAndroid.toPx()) return@awaitEachGesture
-                gesture(scene, down, scale, scope, open) {
+                gesture(scene, down, scale, down.position.x < edge, scope, open) {
                     feedback.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             }
@@ -236,7 +237,17 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
     }
 }
 
-private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerInputChange, scale: Float,
+private fun Scene.moveGesture(event: PointerEvent, center: Offset, scale: Float) {
+    val node = pinned
+    if (node != null) drag(node, (event.changes.first().position - center) / scale)
+    else {
+        val from = (event.calculateCentroid(false) - center) / scale
+        val to = (event.calculateCentroid(true) - center) / scale
+        if (from.isSpecified && to.isSpecified) transform(from, to, event.calculateZoom())
+    }
+}
+
+private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerInputChange, scale: Float, fromEdge: Boolean,
     scope: CoroutineScope, open: (String) -> Unit, feedback: () -> Unit) {
     val center = Offset(size.width / 2f, size.height / 2f)
     scene.pinned = scene.hit((down.position - center) / scale)
@@ -265,16 +276,12 @@ private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerIn
                 scene.held = null
                 moved = true
             }
-            if (!moved && (finger.position - down.position).getDistance() <= viewConfiguration.touchSlop) continue
+            val delta = finger.position - down.position
+            if (!moved && delta.getDistance() <= viewConfiguration.touchSlop) continue
+            if (!moved && fromEdge && delta.x > abs(delta.y)) break
             moved = true
             press?.cancel()
-            val node = scene.pinned
-            if (node != null) scene.drag(node, (finger.position - center) / scale)
-            else {
-                val from = (event.calculateCentroid(false) - center) / scale
-                val to = (event.calculateCentroid(true) - center) / scale
-                if (from.isSpecified && to.isSpecified) scene.transform(from, to, event.calculateZoom())
-            }
+            scene.moveGesture(event, center, scale)
             event.changes.forEach { it.consume() }
         }
     } finally {
