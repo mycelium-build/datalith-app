@@ -50,8 +50,13 @@ fun BoxScope.NavigationBars(
     val tabs = folder.ui.tabs
     val tab = tabs.current
     val scroll = tab.scroll
-    val scrolled by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
     val page = tab.page
+    val inset = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.fib8.roundToPx() }
+    val scrolled by remember(scroll, page, inset) {
+        derivedStateOf {
+            scroll.firstVisibleItemIndex > 0 || (page?.note != null && scroll.firstVisibleItemScrollOffset > inset)
+        }
+    }
     val top = with(androidx.compose.ui.platform.LocalDensity.current) { (Tokens.barAndroid + 8.dp).roundToPx() }
     androidx.compose.animation.AnimatedVisibility(
         visible = bars.visible && scrolled && page != null && page.entry.icon != "base", modifier = Modifier.align(Alignment.TopCenter),
