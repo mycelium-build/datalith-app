@@ -294,8 +294,8 @@ fn verify(owner: &Weak<MobileCatalog>, generation: u64) {
             match c.accept(generation, &path, body) {
                 Ok(true) => {}
                 Ok(false) => break,
-                Err(_) => {
-                    c.failed.store(true, Ordering::Release);
+                Err(error) => {
+                    c.update_failed(&error);
                     return;
                 }
             }
