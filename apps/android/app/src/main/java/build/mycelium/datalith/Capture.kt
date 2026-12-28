@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
@@ -70,7 +71,7 @@ fun Drawing(close: () -> Unit, attach: (Bitmap) -> Unit) {
 }
 
 private fun drawBitmap(size: IntSize, strokes: List<List<Offset>>): Bitmap {
-    val result = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
+    val result = createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(result)
     canvas.drawColor(android.graphics.Color.WHITE)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 6f; strokeCap = Paint.Cap.ROUND }
@@ -126,7 +127,7 @@ private fun rectify(source: Bitmap, corners: List<Offset>, mono: Boolean): Bitma
     val matrix = Matrix()
     val from = p.flatMap { listOf(it.x, it.y) }.toFloatArray()
     matrix.setPolyToPoly(from, 0, floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h), 0, 4)
-    val output = Bitmap.createBitmap(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    val output = createBitmap(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     if (mono) paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
     android.graphics.Canvas(output).drawBitmap(source, matrix, paint)

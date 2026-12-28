@@ -153,8 +153,8 @@ private fun Properties(reader: Reader, properties: List<Field>) {
     }
 }
 
-private fun paragraphTaps(reader: Reader, p: Line, space: androidx.compose.ui.unit.Dp): Modifier {
-    return if (p.runs.isEmpty() || p.code) Modifier else Modifier.pointerInput(reader, p) {
+private fun Modifier.paragraphTaps(reader: Reader, p: Line, space: androidx.compose.ui.unit.Dp): Modifier {
+    return if (p.runs.isEmpty() || p.code) this else pointerInput(reader, p) {
         detectTapGestures { point ->
             val source = reader.page.source
             val offset = when {
@@ -179,7 +179,7 @@ private fun ParagraphView(reader: Reader, p: Line) {
     val indent = (p.listDepth.toInt() - 1).coerceIn(0, 6)
     val find = LocalFind.current
     val accent = if (find.flash != null && find.current?.item == LocalItem.current) Modifier.passageTint(find) else Modifier
-    Row(Modifier.fillMaxWidth().then(paragraphTaps(reader, p, space)).padding(start = margin + Tokens.fib21 * indent,
+    Row(Modifier.fillMaxWidth().paragraphTaps(reader, p, space).padding(start = margin + Tokens.fib21 * indent,
         end = if (p.table.isEmpty()) margin else 0.dp, top = space).then(accent).quote(p.quoteDepth.toInt())) {
         val checked = p.task?.checked
         when {

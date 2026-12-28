@@ -182,7 +182,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, s
         val index = sections.indexOfFirst { section -> section.rows.any { it.path == path } }
         if (index >= 0 && scroll.firstVisibleItemIndex != index) scroll.scrollToItem(index)
     }
-    BoxWithConstraints(Modifier.fillMaxSize().then(drag.boardModifier()).padding(bottom = Tokens.barAndroid + 24.dp)) {
+    BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard() }.padding(bottom = Tokens.barAndroid + 24.dp)) {
         val width = maxWidth * .78f
         LazyRow(Modifier.fillMaxSize(), state = scroll,
             flingBehavior = rememberSnapFlingBehavior(scroll, SnapPosition.Start),
@@ -249,7 +249,7 @@ private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptio
         else data.groups.indices.filter { data.request.moveCardError(row.index, it.toUInt()) == null }
             .toSet()
     }
-    val modifier = drag?.cardModifier(row, destinations) { menu = true } ?: Modifier
+    val modifier = drag?.run { Modifier.draggableCard(row, destinations) { menu = true } } ?: Modifier
     Box {
         CardBody(actions, row, options, modifier.clickable { actions.open(row.path) })
         if (menu) MoveCard(actions, row, current, destinations) { menu = false }

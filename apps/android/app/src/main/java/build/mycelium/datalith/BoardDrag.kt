@@ -38,22 +38,22 @@ class BoardDrag(private val scroll: LazyListState, private val actions: BaseActi
     }
 
     @Composable
-    fun cardModifier(row: BaseRecord, destinations: Set<Int>, menu: () -> Unit): Modifier {
-        if (destinations.isEmpty()) return Modifier
-        val card = remember(this, row) { BoardCard(row, destinations, menu) }
+    fun Modifier.draggableCard(row: BaseRecord, destinations: Set<Int>, menu: () -> Unit): Modifier {
+        if (destinations.isEmpty()) return this
+        val card = remember(this@BoardDrag, row) { BoardCard(row, destinations, menu) }
         DisposableEffect(card) {
             cards.add(card)
             onDispose { cards.remove(card) }
         }
-        return Modifier.onGloballyPositioned { card.layout = it }
+        return onGloballyPositioned { card.layout = it }
             .graphicsLayer { alpha = if (lift?.card === card) .25f else 1f }
             .semantics { onLongClick("Move card") { menu(); true } }
     }
 
     @Composable
-    fun boardModifier(): Modifier {
+    fun Modifier.draggableBoard(): Modifier {
         val scope = rememberCoroutineScope()
-        return Modifier.onGloballyPositioned { board = it }.pointerInput(this@BoardDrag) {
+        return onGloballyPositioned { board = it }.pointerInput(this@BoardDrag) {
             awaitEachGesture {
                 val down = awaitFirstDown(false, PointerEventPass.Initial)
                 val drag = hit(down.position) ?: return@awaitEachGesture

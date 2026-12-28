@@ -124,10 +124,10 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
     val light = remember(scene) { Lighting() }
     val sides = remember(scene) { IntArray(model.nodes.size) { -1 } }
     LaunchedEffect(scene.lit) { light.show(scene.lit) }
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val scale = LocalDensity.current.density
-    val paint = remember(context) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = context.resources.getFont(R.font.ibmplexsans_regular) }
+    val paint = remember(resources) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.ibmplexsans_regular) }
     }
     paint.textSize = with(LocalDensity.current) { 12.sp.toPx() / scale }
     val scope = rememberCoroutineScope()

@@ -1,5 +1,6 @@
 package build.mycelium.datalith
 
+import androidx.core.content.edit
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -113,7 +114,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
     fun rememberTabs() {
         val uri = active ?: return
         val tabs = folder?.ui?.tabs ?: return
-        getApplication<Application>().vaultState(uri).edit().putString("tabs", tabs.snapshot()).apply()
+        getApplication<Application>().vaultState(uri).edit { putString("tabs", tabs.snapshot()) }
     }
 
     private fun restoreTabs(next: Folder) {

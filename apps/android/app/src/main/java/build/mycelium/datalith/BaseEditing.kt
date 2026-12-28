@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package build.mycelium.datalith
 
+import androidx.core.content.edit
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -113,7 +114,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     val field = remember { SourceField(context, draft, yaml = true).apply { typeface = resources.getFont(mono) } }
     var failure by remember { mutableStateOf<String?>(null) }
     var discard by remember { mutableStateOf(false) }
-    fun clear() { prefs.edit().remove(key).apply() }
+    fun clear() { prefs.edit { remove(key) } }
     fun exit() { clear(); close() }
     val cancel: () -> Unit = { if (draft.source == original) exit() else discard = true }
     LaunchedEffect(draft) {
@@ -121,7 +122,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
             if (text == original) clear()
             else {
                 val json = org.json.JSONObject().put("original", original).put("draft", text)
-                prefs.edit().putString(key, json.toString()).apply()
+                prefs.edit { putString(key, json.toString()) }
             }
         }
     }

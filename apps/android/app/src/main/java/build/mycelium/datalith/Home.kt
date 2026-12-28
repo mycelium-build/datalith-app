@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package build.mycelium.datalith
 
+import androidx.core.content.edit
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -12,6 +13,7 @@ import build.mycelium.datalith.core.*
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.geometry.*
@@ -34,13 +36,15 @@ class RecentFolders(private val context: Context) {
     private val prefs = context.getSharedPreferences("folder", 0)
     private val resolver = context.contentResolver
     var last: Uri?
-        get() = prefs.getString("tree", null)?.let(Uri::parse)
-        set(value) { prefs.edit().putString("tree", value?.toString()).apply() }
+        get() = prefs.getString("tree", null)?.toUri()
+        set(value) { prefs.edit { putString("tree", value?.toString()) } }
     var lastShare: Pair<Uri, String>?
-        get() = prefs.getString("shareTree", null)?.let { Uri.parse(it) to prefs.getString("shareFolder", "").orEmpty() }
+        get() = prefs.getString("shareTree", null)?.let { it.toUri() to prefs.getString("shareFolder", "").orEmpty() }
         set(value) {
-            prefs.edit().putString("shareTree", value?.first?.toString())
-                .putString("shareFolder", value?.second).apply()
+            prefs.edit {
+                putString("shareTree", value?.first?.toString())
+                putString("shareFolder", value?.second)
+            }
         }
     var all by mutableStateOf(read())
         private set
@@ -49,14 +53,14 @@ class RecentFolders(private val context: Context) {
         val items = JSONArray(prefs.getString("recents", "[]"))
         return List(items.length()) { index ->
             val item = items.getJSONObject(index)
-            Recent(Uri.parse(item.getString("uri")), item.getString("name"))
+            Recent(item.getString("uri").toUri(), item.getString("name"))
         }
     }
 
     private fun store(items: List<Recent>) {
         val array = JSONArray()
         items.forEach { array.put(JSONObject().put("uri", it.uri.toString()).put("name", it.name)) }
-        prefs.edit().putString("recents", array.toString()).apply()
+        prefs.edit { putString("recents", array.toString()) }
         all = items
     }
 
@@ -74,7 +78,7 @@ class RecentFolders(private val context: Context) {
     }
 
     fun forget(uri: Uri) {
-        context.vaultState(uri).edit().clear().apply()
+        context.vaultState(uri).edit { clear() }
         store(read().filterNot { it.uri == uri })
         if (last == uri) last = null
         if (lastShare?.first == uri) lastShare = null

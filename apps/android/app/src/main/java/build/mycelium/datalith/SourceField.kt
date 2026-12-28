@@ -20,16 +20,21 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** The system field owns composition, selection, suggestions and undo. */
-class SourceField(context: Context, private val draft: Draft, private val yaml: Boolean = false) : EditText(context) {
+class SourceField(context: Context) : EditText(context) {
+    private var draft: Draft? = null
+    private var yaml = false
     private var historyCommand = 0
     private var redos by mutableIntStateOf(0)
     val canRedo get() = redos > 0
-    private val initial = draft.source
     var undoAvailable by mutableStateOf(false)
         private set
     private var palette: Colors? = null
 
-    init {
+    constructor(context: Context, draft: Draft, yaml: Boolean = false) : this(context) {
+        this.draft = draft
+        this.yaml = yaml
+        positioning = !yaml
+        val initial = draft.source
         background = null
         setPadding(0, 0, 0, 0)
         gravity = Gravity.TOP or Gravity.START
@@ -95,8 +100,8 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         if (isAttachedToWindow && selStart >= 0 && selEnd >= 0) {
-            draft.start = selStart
-            draft.end = selEnd
+            draft?.start = selStart
+            draft?.end = selEnd
         }
     }
 
@@ -108,7 +113,7 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
         highlight(text, c, yaml)
     }
 
-    var positioning = !yaml
+    var positioning = false
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)

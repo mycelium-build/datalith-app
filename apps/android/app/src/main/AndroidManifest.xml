@@ -1,14 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Datalith Mobile" android:allowBackup="false"
+    <application android:label="Datalith Mobile" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:enableOnBackInvokedCallback="true">
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.capture" android:exported="false"
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/capture_paths" />
         </provider>
-        <activity android:name=".ShareActivity" android:label="Datalith Mobile" android:exported="true"
+        <activity android:name=".ShareActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
@@ -23,8 +23,9 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="datalith" android:host="open"/>
-                <data android:scheme="datalith" android:host="launch"/>
+                <data android:scheme="datalith"/>
+                <data android:host="open"/>
+                <data android:host="launch"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package build.mycelium.datalith
 
+import androidx.core.content.edit
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -50,7 +51,7 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
         val draft = org.json.JSONObject().put("text", field.text)
         values.forEach { (option, value) -> draft.put(option.name, value) }
         val saved = draft.toString().takeIf { field.text.isNotEmpty() || values.isNotEmpty() }
-        prefs.edit().putString(key, saved).apply()
+        prefs.edit { putString(key, saved) }
     }
 
     private fun input(): String {
