@@ -11,7 +11,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, ParentElement, SharedString,
-    Styled, div,
+    Styled, Task, div,
 };
 
 use datalith_ai::{
@@ -99,8 +99,11 @@ impl SettingsView {
                     Self::invalidate_vector_stores_cache();
                     if let Some(view) = AppState::view(cx) {
                         view.update(cx, |view, cx| {
+                            view.vector_debounce_task = Task::ready(());
+                            view.vector_sync_dirty = false;
+                            let catalog = view.vault_catalog.clone();
                             view.palette
-                                .refresh_vector_availability(view.vault_catalog.as_ref());
+                                .refresh_vector_availability(catalog.as_ref(), cx);
                             vectors::startup_vector_sync(view, cx);
                             cx.notify();
                         });
@@ -195,11 +198,8 @@ impl SettingsView {
                     .into_any_element();
             };
             let config = cached_config();
-            let active_model = config.search.model.as_deref().and_then(|alias| {
-                config
-                    .resolve_model(alias, Capability::Embedding, "Search", "ai.toml")
-                    .ok()
-            });
+            let search_config = vectors::cached_search_config(&vault_root);
+            let active_model = search_config.model;
             let active_id = active_model.as_ref().map(active_store_id);
             let stores = cached_vector_stores(&vault_root);
             let active_has_store = active_id
