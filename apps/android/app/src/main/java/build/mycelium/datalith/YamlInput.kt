@@ -58,3 +58,77 @@ fun yamlViewEnd(source: String, index: Int): Int {
     }
     return 0
 }
+
+private val keys = mapOf(
+    "root" to "filters formulas summaries properties views",
+    "views" to "type name filters limit order sort groupBy summaries markers indentProperties separators rowHeight image imageFit imageAspectRatio cardSize bodyHeight columnWidth display physics classes",
+    "sort" to "property direction",
+    "groupBy" to "property direction",
+    "properties" to "displayName",
+    "filters" to "and or not",
+)
+
+private val propertyNames = "title author status rating pages progress cover file.name file.tags file.links file.backlinks file.mtime file.ctime file.size formula.completion formula.score".split(" ")
+private val choices = mapOf(
+    "type" to listOf("table", "list", "cards", "kanban", "graph"),
+    "direction" to listOf("ASC", "DESC"),
+    "markers" to listOf("bullets", "numbers", "none"),
+    "rowHeight" to listOf("short", "medium", "tall", "extra tall"),
+    "imageFit" to listOf("cover", "contain"),
+    "indentProperties" to listOf("true", "false"),
+    "property" to propertyNames,
+    "image" to listOf("cover"),
+)
+
+private fun block(lines: List<YamlLine>, index: Int): String? {
+    var depth = lines[index].depth
+    if (depth == 0) return "root"
+    for (i in index - 1 downTo 0) {
+        val line = lines[i]
+        if (line.text.isBlank() || line.text.startsWith('#')) continue
+        if (line.key != null && line.depth < depth && line.value.substringBefore('#').isBlank()) {
+            if (line.key in keys || line.key == "order") return line.key
+            depth = line.depth
+        }
+    }
+    return null
+}
+
+private fun usedKeys(lines: List<YamlLine>, index: Int): Set<String> = buildSet {
+    val here = lines[index]
+    for (step in listOf(-1, 1)) {
+        if (step < 0 && here.dash) continue
+        var i = index + step
+        while (i in lines.indices) {
+            val line = lines[i]
+            i += step
+            if (line.text.isBlank() || line.text.startsWith('#')) continue
+            if (line.depth < here.depth || step > 0 && line.dash && line.depth == here.depth) break
+            if (line.depth != here.depth) continue
+            line.key?.let(::add)
+            if (line.dash) break
+        }
+    }
+}
+
+data class YamlWord(val start: Int, val value: String)
+
+fun yamlWords(source: String, cursor: Int): List<YamlWord> {
+    if (cursor !in 0..source.length || cursor < source.length && source[cursor] != '\n') return emptyList()
+    val lines = source.lines().map(::YamlLine)
+    val index = source.take(cursor).count { it == '\n' }
+    val line = lines[index]
+    if (line.text.startsWith('#')) return emptyList()
+    val block = block(lines, index)
+    val prefix = if (line.key != null) line.value else line.text
+    val candidates = when {
+        line.key != null -> if (block == "properties" || ": " !in line.text) emptyList() else choices[line.key].orEmpty()
+        block == "order" && line.dash -> propertyNames
+        else -> {
+            val used = usedKeys(lines, index)
+            keys[block]?.split(" ").orEmpty().filterNot { it in used }.map { "$it: " }
+        }
+    }
+    return candidates.filter { it.startsWith(prefix, true) && it != prefix }
+        .take(12).map { YamlWord(cursor - prefix.length, it) }
+}

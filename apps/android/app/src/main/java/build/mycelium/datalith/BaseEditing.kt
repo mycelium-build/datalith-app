@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toArgb
 import build.mycelium.datalith.core.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.*
@@ -92,7 +93,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     val commands = LocalFiles.current
     val original = remember { page.text.orEmpty() }
     val draft = remember {
-        val error = validateBase(original)
+        val error = yamlIssue(original)
         val cursor = if (error == null) yamlViewEnd(original, view) else yamlLineEnd(original, error.line.toInt() - 1)
         Draft(Page(page.entry, source = original), cursor)
     }
@@ -103,8 +104,8 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     var discard by remember { mutableStateOf(false) }
     val cancel: () -> Unit = { if (draft.source == original) close() else discard = true }
     val issue by produceState<BaseIssue?>(null, draft.source) {
-        delay(150)
-        value = withContext(Dispatchers.Default) { validateBase(draft.source) }
+        delay(85)
+        value = withContext(Dispatchers.Default) { yamlIssue(draft.source) }
     }
     Dialog(cancel, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -120,9 +121,19 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
                     IconButton(cancel) { PixelIcon("close", "Cancel") }
                     Text(page.entry.displayTitle, Modifier.weight(1f), style = styles.uiStrong)
                 }
+                val current = draft.source.take(draft.start).count { it == '\n' } + 1
+                val error = issue
                 AndroidView({ field.apply { post { keyboard(true); positionYaml() } } },
-                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = { it.style(palette) })
-                issue?.let { error ->
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = {
+                        it.style(palette)
+                        it.showYamlIssue(error?.line?.toInt()?.takeUnless { line -> line == current }, palette)
+                        it.isEnabled = !commands.bases.busy
+                    })
+                val words = remember(draft.source, draft.start, draft.end) {
+                    if (draft.start == draft.end) yamlWords(draft.source, draft.start) else emptyList()
+                }
+                if (error == null || current == error.line.toInt() && words.isNotEmpty()) YamlSuggestions(field, words)
+                else {
                     Text("Line ${error.line} · ${error.message}", Modifier.clickable {
                         field.setSelection(yamlLineEnd(draft.source, error.line.toInt() - 1))
                         field.positionYaml()
@@ -156,9 +167,8 @@ private fun YamlBar(field: SourceField) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Key("indent", "Indent") { field.indentYaml(true) }
         Key("outdent", "Outdent") { field.indentYaml(false) }
-        listOf(":", "-").forEach { symbol ->
-            TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = styles.code, color = colors.text) }
-        }
+        TextButton({ field.insert(": ") }, Modifier.weight(1f)) { Text(":", style = styles.code, color = colors.text) }
+        TextButton({ field.toggleDash() }, Modifier.weight(1f)) { Text("-", style = styles.code, color = colors.text) }
         Key("undo", "Undo", enabled = field.undoAvailable) { field.onTextContextMenuItem(android.R.id.undo) }
         Key("redo", "Redo", enabled = field.canRedo) { field.onTextContextMenuItem(android.R.id.redo) }
     }
@@ -179,4 +189,48 @@ private fun SourceField.positionYaml() {
         val top = lines.getLineTop(lines.getLineForOffset(selectionStart))
         scrollTo(0, (top - (70 * resources.displayMetrics.density).toInt()).coerceIn(0, (lines.height - height).coerceAtLeast(0)))
     }
+}
+
+@Composable
+private fun YamlSuggestions(field: SourceField, words: List<YamlWord>) {
+    if (words.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+        words.forEach { word ->
+            SuggestionChip(onClick = {
+                field.setSelection(word.start, field.selectionEnd)
+                field.insert(word.value)
+            }, label = { Text(word.value.removeSuffix(": ")) })
+        }
+    }
+}
+
+private fun SourceField.toggleDash() {
+    val start = text.lastIndexOf('\n', selectionStart - 1) + 1
+    val indent = text.substring(start).takeWhile { it == ' ' }.length
+    val at = start + indent
+    val remove = text.startsWith("- ", at)
+    val cursor = maxOf(at, selectionStart + if (remove) -2 else 2).toUInt()
+    val next = text.toString().replaceRange(at, at + if (remove) 2 else 0, if (remove) "" else "- ")
+    applyChange(EditorChange(next, cursor, cursor))
+}
+
+private fun yamlIssue(source: String): BaseIssue? {
+    val issue = validateBase(source) ?: return null
+    val key = Regex("while scanning a simple key at line ([0-9]+)").find(issue.message)
+    if (key != null) return BaseIssue(key.groupValues[1].toUInt(), 1u, "Expected a colon after this key.")
+    return issue
+}
+
+private class ErrorBackground(color: Int) : android.text.style.BackgroundColorSpan(color)
+
+private fun SourceField.showYamlIssue(line: Int?, palette: Colors) {
+    val source = text.toString()
+    val old = text.getSpans(0, text.length, ErrorBackground::class.java)
+    old.forEach(text::removeSpan)
+    if (line == null) return
+    val end = yamlLineEnd(source, line - 1)
+    val start = source.lastIndexOf('\n', end - 1) + 1
+    if (end > start) text.setSpan(ErrorBackground(palette.danger.copy(alpha = .2f).toArgb()), start, end,
+        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 }
