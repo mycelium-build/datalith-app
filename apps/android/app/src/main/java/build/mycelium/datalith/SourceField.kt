@@ -24,6 +24,9 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
     private var historyCommand = 0
     private var redos by mutableIntStateOf(0)
     val canRedo get() = redos > 0
+    private val initial = draft.source
+    var undoAvailable by mutableStateOf(false)
+        private set
     private var palette: Colors? = null
 
     init {
@@ -47,7 +50,9 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
                     android.R.id.redo -> (redos - 1).coerceAtLeast(0)
                     else -> 0
                 }
-                draft.change(s.toString())
+                val next = s.toString()
+                undoAvailable = historyCommand != android.R.id.undo || next != initial
+                draft.change(next)
                 palette?.let { highlight(s, it, yaml) }
             }
         })
