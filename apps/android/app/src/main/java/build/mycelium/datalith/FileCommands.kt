@@ -159,10 +159,12 @@ class FileCommands(
         })
     }
 
+    private data class ClosedTab(val index: Int, val suffix: String, val tab: Tab)
+
     fun delete(entry: Entry) = perform {
         val closed = folder.ui.tabs.all.mapIndexedNotNull { index, tab ->
             val path = tab.page?.entry?.path ?: return@mapIndexedNotNull null
-            if (path == entry.path || path.startsWith(entry.path + "/")) index to path.removePrefix(entry.path) else null
+            if (path == entry.path || path.startsWith(entry.path + "/")) ClosedTab(index, path.removePrefix(entry.path), tab) else null
         }
         val id = withContext(Dispatchers.IO) {
             folder.catalog.deleteItem(entry.path)
@@ -173,14 +175,16 @@ class FileCommands(
         messages.add(Notice("Deleted “${entry.path}”", false, id?.let { key -> { done -> restore(key, closed, done) } }))
     }
 
-    private fun restore(id: String, closed: List<Pair<Int, String>>, done: () -> Unit) = perform {
+    private fun restore(id: String, closed: List<ClosedTab>, done: () -> Unit) = perform {
         val path = withContext(Dispatchers.IO) { folder.catalog.undoDeleteById(id) }
         done()
         folder.refresh()
         expand(path.substringBeforeLast('/', ""))
-        for ((index, suffix) in closed) {
+        for ((index, suffix, tab) in closed) {
             val file = folder.files[path + suffix] ?: continue
-            folder.ui.tabs.restore(index, folder.read(file))
+            tab.updateHistory { folder.files[it.path] }
+            tab.reload(folder.read(file))
+            folder.ui.tabs.restore(index, tab)
         }
     }
 
@@ -231,9 +235,12 @@ suspend fun Folder.reconcile(old: String, next: String?) {
     ui.recent.clear()
     ui.recent.addAll(recent)
     ui.tabs.all.toList().asReversed().forEach { tab ->
-        tab.updateHistory { entry -> moved(entry.path)?.let(files::get) }
         val path = tab.page?.entry?.path ?: return@forEach
         val entry = moved(path)?.let(files::get)
-        if (entry == null) ui.tabs.close(tab) else tab.reload(read(entry))
+        if (entry == null) ui.tabs.close(tab)
+        else {
+            tab.updateHistory { oldEntry -> moved(oldEntry.path)?.let(files::get) }
+            tab.reload(read(entry))
+        }
     }
 }

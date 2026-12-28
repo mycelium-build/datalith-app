@@ -74,10 +74,8 @@ class NoteTabs {
         else if (current === tab) current = tabs[minOf(index, tabs.lastIndex)]
     }
 
-    fun restore(index: Int, page: Page) {
+    fun restore(index: Int, tab: Tab) {
         if (tabs.size == 1 && current.page == null) tabs.clear()
-        val tab = Tab()
-        tab.show(page, Visit.Open)
         tabs.add(index.coerceAtMost(tabs.size), tab)
         current = tab
     }
