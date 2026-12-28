@@ -5,6 +5,7 @@ struct FileOperations: ViewModifier {
   let layout: PanelLayout
   let opened: Set<String>
   let editing: Bool
+  let inDrawer: Bool
   let afterEditing: (@escaping () -> Void) -> Void
   let shared: () -> Void
   let newTab: (Entry) -> Void
@@ -41,7 +42,7 @@ struct FileOperations: ViewModifier {
         Button("Delete", role: .destructive) { execute(.delete(entry)) }
         Button("Cancel", role: .cancel) {}
       }
-      .modifier(FileMessagePlacement(layout: layout, editing: editing, message: message))
+      .modifier(FileMessagePlacement(layout: layout, editing: editing, inDrawer: inDrawer, message: message))
   }
 
   private var message: FileMessages? {

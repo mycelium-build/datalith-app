@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FileTree: View {
+  @Environment(\.drawerNotice) private var notice
   let rows: [Row]
   @Binding var expanded: Set<String>
   let selected: String?
@@ -37,6 +38,7 @@ struct FileTree: View {
         }
         .padding(.horizontal, Tokens.fib8)
       }
+      .overlay(alignment: .bottom) { notice }
       VStack(alignment: .trailing, spacing: Tokens.fib8) {
         CreateMenu(includeFolder: true)
         HStack {
@@ -46,13 +48,16 @@ struct FileTree: View {
               Text(folderName).textStyle(.uiStrong).lineLimit(1)
               PixelIcon(.chevronDown, size: Tokens.iconSm)
             }
+            .padding(.horizontal, Tokens.fib13)
             .frame(minHeight: Tokens.rowIos)
+            .glassEffect(.regular.interactive())
           }
           .buttonStyle(.plain)
           .accessibilityLabel("Switch Vault, \(folderName)")
           Spacer()
           Button(action: settings) {
-            PixelIcon(.gear).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+            PixelIcon(.gear).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+              .glassEffect(.regular.interactive(), in: .circle)
           }
           .buttonStyle(.plain)
           .accessibilityLabel("Settings")

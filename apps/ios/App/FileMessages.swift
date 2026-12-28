@@ -2,23 +2,26 @@ import SwiftUI
 
 extension EnvironmentValues {
   @Entry var editingNotice: FileMessages?
+  @Entry var drawerNotice: FileMessages?
 }
 
 struct FileMessagePlacement: ViewModifier {
   let layout: PanelLayout
   let editing: Bool
+  let inDrawer: Bool
   let message: FileMessages?
 
   func body(content: Content) -> some View {
-    content.environment(\.editingNotice, editing ? message : nil)
+    content
+      .environment(\.editingNotice, editing ? message : nil)
+      .environment(\.drawerNotice, inDrawer ? message : nil)
     Color.clear
       .allowsHitTesting(false)
       .frame(width: layout.size.width, height: layout.size.height)
       .overlay(alignment: .bottom) {
-        if !editing { message?.padding(.bottom, Tokens.fib13) }
+        if !editing && !inDrawer { message?.padding(.bottom, Tokens.fib13) }
       }
   }
-
 }
 
 struct FileMessages: View {

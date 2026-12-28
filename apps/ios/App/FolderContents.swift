@@ -54,7 +54,8 @@ struct FolderContents: View {
 
   private func fileOperations(_ layout: PanelLayout) -> FileOperations {
     FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
-      editing: draft != nil, afterEditing: { afterEditing(layout, then: $0) },
+      editing: draft != nil, inDrawer: !layout.split && navigation.panel(layout) == .files,
+      afterEditing: { afterEditing(layout, then: $0) },
       shared: { directory.refresh(navigation, excluding: draft) },
       newTab: { navigate(.newTab($0), layout) },
       complete: { changed($0, layout) })
@@ -90,6 +91,7 @@ struct FolderContents: View {
         }
       }
     }
+    .scrollEdgeEffectHidden(layout.phone, for: .bottom)
     .ignoresSafeArea(.container)
     .toolbar {
       if !layout.tablet || !hasViewTools { toolbar(layout) }
