@@ -16,6 +16,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.ui.graphics.ImageBitmap
@@ -109,6 +111,13 @@ private class PhotoTransform(val bitmap: ImageBitmap) {
 
 @Composable
 fun PhotoViewer(photo: Photo, onTop: Boolean, close: () -> Unit) {
+    val window = LocalActivity.current?.window
+    if (window != null && onTop) DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        val previous = bars.isAppearanceLightStatusBars
+        bars.isAppearanceLightStatusBars = false
+        onDispose { bars.isAppearanceLightStatusBars = previous }
+    }
     val picture = remember(photo) { PhotoTransform(photo.bitmap) }
     val scope = rememberCoroutineScope()
     var movement by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
