@@ -73,7 +73,7 @@ pub struct DatalithView {
     vault_transition_task: Task<()>,
     pub(crate) vault_catalog: Option<VaultCatalog>,
     pub(crate) catalog_updates: Option<std::sync::mpsc::Receiver<CatalogEvent>>,
-    vault_load_generation: u64, // prevent bug when switching vault
+    pub(crate) vault_load_generation: u64, // prevent bug when switching vault
     vault_db_ready_notified: bool,
     catalog_load_task: Task<()>,
     catalog_poll_task: Task<()>,
@@ -93,6 +93,7 @@ pub struct DatalithView {
     pub(crate) pending_batch_confirm: Option<ai::BatchSortConfirm>,
     pub(crate) vector_sync: Option<crate::app::vectors::VectorSyncState>,
     pub(crate) vector_debounce_task: Task<()>,
+    pub(crate) vector_sync_dirty: bool,
     pub(crate) drag_drop_target: Option<sidebar::DragDropTarget>,
     pub(crate) expanded_tree_ids: Vec<SharedString>,
     pub(crate) focus_sidebar_requested: bool,
@@ -180,6 +181,7 @@ impl DatalithView {
             pending_batch_confirm: None,
             vector_sync: None,
             vector_debounce_task: Task::ready(()),
+            vector_sync_dirty: false,
             drag_drop_target: None,
             expanded_tree_ids: Vec::new(),
             focus_sidebar_requested: false,
@@ -256,7 +258,7 @@ impl DatalithView {
         self.start_catalog_polling(cx);
         let catalog_ref = self.vault_catalog.clone();
         self.palette
-            .refresh_vector_availability(catalog_ref.as_ref());
+            .refresh_vector_availability(catalog_ref.as_ref(), cx);
         if self.palette.open {
             self.palette
                 .refresh(catalog_ref.as_ref(), &self.tabs.open_paths(), cx);
