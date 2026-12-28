@@ -1,6 +1,9 @@
 package build.mycelium.datalith
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -14,14 +17,25 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.Entry
 
-class Bars : NestedScrollConnection {
+private val barMotion = tween<androidx.compose.ui.unit.IntOffset>(220, easing = CubicBezierEasing(.2f, 0f, 0f, 1f))
+
+class Bars(private val scroll: LazyListState, private val density: Float) : NestedScrollConnection {
+    private var distance = 0f
     var visible by mutableStateOf(true)
         private set
 
-    fun show() { visible = true }
+    fun show() { distance = 0f; visible = true }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (consumed.y != 0f) visible = consumed.y > 0
+        if (consumed.y == 0f) return Offset.Zero
+        val delta = -consumed.y / density
+        distance = if (distance * delta < 0f) delta else distance + delta
+        val nearTop = scroll.layoutInfo.orientation == Orientation.Vertical &&
+            scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < 8 * density
+        when {
+            nearTop || distance < -12 -> visible = true
+            distance > 24 -> visible = false
+        }
         return Offset.Zero
     }
 }
@@ -38,7 +52,8 @@ fun BoxScope.NavigationBars(
     val top = with(androidx.compose.ui.platform.LocalDensity.current) { (Tokens.barAndroid + 8.dp).roundToPx() }
     androidx.compose.animation.AnimatedVisibility(
         visible = bars.visible && scrolled && page != null && page.entry.icon != "base", modifier = Modifier.align(Alignment.TopCenter),
-        enter = slideInVertically(), exit = slideOutVertically(),
+        enter = slideInVertically(barMotion) { -it } + fadeIn(tween(160)),
+        exit = slideOutVertically(barMotion) { -it } + fadeOut(tween(160)),
     ) {
         if (page != null) Box(Modifier.fillMaxWidth().background(colors.surfaceSidebar)
             .statusBarsPadding().heightIn(min = Tokens.barAndroid).padding(horizontal = Tokens.marginAndroid),
@@ -49,7 +64,8 @@ fun BoxScope.NavigationBars(
     if (page?.note != null && folder.writable) {
         androidx.compose.animation.AnimatedVisibility(
             visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
-            enter = slideInVertically(), exit = slideOutVertically(),
+            enter = slideInVertically(barMotion) { -it } + fadeIn(tween(160)),
+            exit = slideOutVertically(barMotion) { -it } + fadeOut(tween(160)),
         ) {
             IconButton(onClick = {
                 val item = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > if (scrolled) top else 0 }
@@ -64,7 +80,8 @@ fun BoxScope.NavigationBars(
     }
     androidx.compose.animation.AnimatedVisibility(
         visible = bars.visible, modifier = Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically { it }, exit = slideOutVertically { it },
+        enter = slideInVertically(barMotion) { it } + fadeIn(tween(160)),
+        exit = slideOutVertically(barMotion) { it } + fadeOut(tween(160)),
     ) {
         Row(
             Modifier.navigationBarsPadding().fillMaxWidth().padding(16.dp),

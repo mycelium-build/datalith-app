@@ -133,7 +133,8 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
     val page = tab.page
     val commands = LocalFiles.current
     var addingTask by remember(tab, page) { mutableStateOf(false) }
-    val bars = remember(tab, page) { Bars() }
+    val density = LocalDensity.current.density
+    val bars = remember(tab.scroll, page, density) { Bars(tab.scroll, density) }
     val find = remember(tab, page) { ViewFind(page) }
     LaunchedEffect(page) { page?.entry?.let(folder.ui::record) }
     HighlightPassage(tab, find)
