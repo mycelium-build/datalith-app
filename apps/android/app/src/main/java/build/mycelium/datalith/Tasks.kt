@@ -76,6 +76,17 @@ class TaskOptions {
     }
 }
 
+private fun Passage.taskIndex(source: String, rows: List<TaskRow>): Int {
+    val lines = source.lines()
+    val terms = query.split(Regex("\\s+"))
+    val items = rows.map { lines.getOrNull(it.line.toInt()).orEmpty() }
+    val exact = items.indexOfFirst { it.contains(query, true) }
+    if (exact >= 0) return exact
+    val every = items.indexOfFirst { line -> terms.all { line.contains(it, true) } }
+    if (every >= 0) return every
+    return items.indexOfFirst { it.contains(excerpt, true) && snippet.contains(it, true) }
+}
+
 @Composable
 fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boolean) -> Unit) {
     val source = page.text.orEmpty()
@@ -87,10 +98,15 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
     val doneLast = LocalPreferences.current.doneLast
     val parsed by remember(source, doneLast) { derivedStateOf { options.rows(source, find.query, doneLast) } }
     val toolbar = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.barAndroid.roundToPx() }
+    var target by remember { mutableStateOf<ULong?>(null) }
     LaunchedEffect(find.flash) {
-        val term = find.flash?.query ?: return@LaunchedEffect
-        val index = parsed.rows.indexOfFirst { it.description.contains(term, true) || it.tags.contains(term, true) }
-        if (index >= 0) scroll.scrollToItem(index + 1, -toolbar)
+        target = null
+        val passage = find.flash ?: return@LaunchedEffect
+        options.reset()
+        options.collapsed.clear()
+        val index = passage.taskIndex(source, parsed.rows)
+        target = parsed.rows.getOrNull(index)?.line
+        scroll.scrollToItem(index + 1, if (index < 0) 0 else -toolbar)
     }
     var selected by remember { mutableStateOf<TaskRow?>(null) }
     var filter by remember { mutableStateOf(false) }
@@ -117,8 +133,10 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
                 parsed.parseErrors.joinToString { (it + 1u).toString() }, color = colors.danger)
         }
         items(parsed.rows, key = { it.line.toLong() }) { row ->
-            TaskItem(row, writable, options, { selected = row }) {
-                commands.folder.ui.tasks.change(page) { toggleTask(it, row.line, LocalDate.now().toString()) }
+            Box(if (target == row.line) Modifier.background(colors.highlight) else Modifier) {
+                TaskItem(row, writable, options, { selected = row }) {
+                    commands.folder.ui.tasks.change(page) { toggleTask(it, row.line, LocalDate.now().toString()) }
+                }
             }
         }
         item { Spacer(Modifier.height(Tokens.barAndroid * 2)) }

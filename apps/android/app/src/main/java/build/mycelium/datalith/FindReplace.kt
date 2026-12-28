@@ -39,10 +39,13 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
             else source.replaceRange(current, replacement)
         val cursor = if (all) 0u else (current.first + replacement.length).toUInt()
         field.applyChange(EditorChange(updated, cursor, cursor))
+        results.selectAfter(updated, cursor.toInt())
     }
     Column(Modifier.padding(Tokens.fib8), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
+                keyboardOptions = searchKeyboard,
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { results.step(matches, 1) }),
                 singleLine = true, placeholder = { Text("Find") }, shape = CircleShape, colors = findColors())
             Text(if (current == null) "0/0" else "${results.position(matches) + 1}/${matches.size}", style = styles.caption)
             IconButton({ results.step(matches, -1) }, enabled = current != null) { PixelIcon("chevron-up", "Previous") }

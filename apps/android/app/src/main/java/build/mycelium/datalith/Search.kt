@@ -13,57 +13,77 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.text.*
 import kotlinx.coroutines.*
 
-data class Passage(val path: String, val query: String, val snippet: String)
+data class Passage(val path: String, val query: String, val snippet: String, val excerpt: String)
+
+private class SearchRow(val entry: Entry, val hit: RankedHit? = null) {
+    fun passage(query: String): Passage {
+        val snippet = hit?.snippet.orEmpty()
+        val match = hit?.highlights?.firstOrNull()
+        val excerpt = match?.let { snippet.substring(it.start.toInt(), it.end.toInt()) } ?: query
+        return Passage(entry.path, query, snippet.trim('…', ' ', '\n'), excerpt)
+    }
+}
+
+private suspend fun Folder.searchRows(term: String, publish: (List<SearchRow>) -> Unit) {
+    val index = files
+    val names = withContext(Dispatchers.Default) { searchNames(index.values.toList(), term) }
+    publish(names.map { SearchRow(it) })
+    while (catalog.state() == IndexState.LOADING) delay(150)
+    val rows = withContext(Dispatchers.IO) {
+        val ranked = catalog.search(term).associateBy { it.item.path }.toMutableMap()
+        names.map { SearchRow(it, ranked.remove(it.path)) } +
+            ranked.values.mapNotNull { hit -> index[hit.item.path]?.let { SearchRow(it, hit) } }
+    }
+    publish(rows)
+}
 
 @Composable
 fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    var hits by remember { mutableStateOf<List<RankedHit>?>(null) }
-    var error by remember { mutableStateOf(false) }
-    LaunchedEffect(query) {
-        hits = null
-        error = false
-        if (query.isBlank()) return@LaunchedEffect
-        delay(120)
+    val term = query.trim()
+    var rows by remember(term) { mutableStateOf(emptyList<SearchRow>()) }
+    var error by remember(term) { mutableStateOf<String?>(null) }
+    var loading by remember(term) { mutableStateOf(term.isNotEmpty()) }
+    fun open(row: SearchRow) = show(row.entry, row.passage(term))
+    LaunchedEffect(term) {
+        if (term.isEmpty()) return@LaunchedEffect
         try {
-            while (folder.catalog.state() == IndexState.LOADING) delay(100)
-            val term = query.trim()
-            hits = withContext(Dispatchers.IO) { folder.catalog.search(term) }
+            folder.searchRows(term) { rows = it }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            error = true
+        } catch (e: Exception) {
+            error = e.vaultMessage()
         }
+        loading = false
     }
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar) {
         Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.fib13)) {
-            LazyColumn(Modifier.weight(1f)) {
-                when {
-                    query.isBlank() -> {
-                        item { Text("Recent notes", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
-                        items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
-                            ListItem(onClick = { show(entry, null) }, leadingContent = { PixelIcon(entry.icon) },
-                                supportingContent = { Text(entry.parent) }) { Text(entry.displayTitle) }
-                        }
+            val state = remember(term) { LazyListState() }
+            LazyColumn(Modifier.weight(1f), state = state) {
+                if (term.isEmpty()) {
+                    item { Text("Recents", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
+                    items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
+                        NameResult(entry) { show(entry, null) }
                     }
-                    error -> item { Text("Search is unavailable.", color = colors.danger) }
-                    hits == null -> item { LinearProgressIndicator() }
-                    hits.isNullOrEmpty() -> item { Text("No results") }
-                    else -> items(hits.orEmpty()) { hit ->
-                        SearchResult(hit) {
-                            val term = hit.highlights.firstOrNull()?.let { hit.snippet.substring(it.start.toInt(), it.end.toInt()) }
-                            show(hit.item, Passage(hit.item.path, term ?: query.trim(), hit.snippet.trim('…', ' ')))
-                        }
+                } else {
+                    items(rows) { row ->
+                        if (row.hit != null) SearchResult(row.hit) { open(row) }
+                        else NameResult(row.entry) { open(row) }
                     }
+                    if (loading) item { LinearProgressIndicator() }
+                    else if (error != null) item { Text(error.orEmpty(), color = colors.danger) }
+                    else if (rows.isEmpty()) item { Text("No Results") }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
                 TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
-                    singleLine = true, placeholder = { Text("Search vault") }, colors = findColors(),
+                    keyboardOptions = searchKeyboard,
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { rows.firstOrNull()?.let(::open) }),
+                    singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
                     shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
                     trailingIcon = if (query.isBlank()) null else {
-                        { IconButton({ query = "" }) { PixelIcon("close", "Clear search", small = true) } }
+                        { IconButton({ query = ""; focus.requestFocus() }) { PixelIcon("close", "Clear search", small = true) } }
                     })
                 FilledIconButton(close, Modifier.size(Tokens.barAndroid), colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = colors.surfaceControl, contentColor = colors.text)) { PixelIcon("close", "Close search") }
@@ -71,6 +91,12 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }
+}
+
+@Composable
+private fun NameResult(entry: Entry, open: () -> Unit) {
+    ListItem(onClick = open, leadingContent = { PixelIcon(entry.icon) },
+        supportingContent = { Text(entry.parent) }) { Text(entry.displayTitle) }
 }
 
 @Composable

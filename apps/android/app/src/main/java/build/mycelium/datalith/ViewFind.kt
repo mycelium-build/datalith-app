@@ -11,6 +11,9 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
@@ -18,12 +21,17 @@ import androidx.compose.ui.text.*
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
+val searchKeyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
+
 class TextMatches(query: String) {
     private val pattern = query.takeIf { it.isNotEmpty() }?.let { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
     private var index by mutableIntStateOf(0)
     fun find(text: CharSequence) = pattern?.findAll(text)?.map { it.range }?.toList().orEmpty()
     fun position(matches: List<IntRange>) = index.coerceAtMost(matches.lastIndex)
     fun current(matches: List<IntRange>) = matches.getOrNull(position(matches))
+    fun selectAfter(text: String, cursor: Int) {
+        index = find(text).indexOfFirst { it.first >= cursor }.coerceAtLeast(0)
+    }
     fun step(matches: List<IntRange>, delta: Int) {
         if (matches.isNotEmpty()) index = (position(matches) + delta).mod(matches.size)
     }
@@ -38,7 +46,7 @@ class ViewFind(val page: Page?) {
     var query by mutableStateOf("")
     var index by mutableIntStateOf(0)
     var flash by mutableStateOf<Passage?>(null)
-    val terms get() = flash?.query ?: query
+    val terms get() = flash?.excerpt ?: query
     val matches by derivedStateOf {
         val note = page?.note
         if (note == null || terms.isEmpty()) return@derivedStateOf emptyList()
@@ -87,6 +95,7 @@ fun FindField(find: ViewFind) {
         .background(colors.surfaceControl, androidx.compose.foundation.shape.CircleShape),
         verticalAlignment = Alignment.CenterVertically) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
+            keyboardOptions = searchKeyboard, keyboardActions = KeyboardActions(onSearch = { find.step(1) }),
             singleLine = true, colors = findColors(), shape = androidx.compose.foundation.shape.CircleShape,
             leadingIcon = { PixelIcon("search", small = true) }, placeholder = { Text("Find") })
         if (find.page?.note != null) {
@@ -114,7 +123,7 @@ fun HighlightPassage(tab: Tab, find: ViewFind) {
         val index = find.matches.indexOfFirst { it.item == exact + 1 }
         find.index = index.coerceAtLeast(0)
         if (find.page.note != null) tab.scroll.scrollToItem(find.current?.item ?: 0, if (find.current == null) 0 else -top)
-        delay(1900)
+        delay(1600)
         find.flash = null
         tab.passage = null
     }
