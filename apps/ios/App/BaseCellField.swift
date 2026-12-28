@@ -113,6 +113,14 @@ struct BaseCellActions: View {
         if let issue = edit.issue { Text(issue).textStyle(.caption).foregroundStyle(Colors.danger) }
       }
       Spacer()
+      if edit.numeric {
+        Button {
+          edit.update(edit.text.hasPrefix("-") ? String(edit.text.dropFirst()) : "-" + edit.text)
+        } label: { Image(systemName: "plusminus") }
+        .buttonStyle(.glass)
+        .accessibilityLabel("Change Sign")
+        .disabled(!edit.ready)
+      }
       Button(action: submit) { PixelIcon(.check) }
         .buttonStyle(.glassProminent).tint(Colors.accent)
         .accessibilityLabel("Save Value").disabled(!edit.ready || edit.issue != nil)
