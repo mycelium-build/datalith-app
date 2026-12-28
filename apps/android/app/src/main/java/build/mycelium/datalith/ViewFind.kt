@@ -19,7 +19,8 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.*
 import kotlin.math.abs
-import kotlinx.coroutines.delay
+import androidx.compose.animation.core.*
+import androidx.compose.ui.draw.drawBehind
 
 val searchKeyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
 
@@ -47,6 +48,7 @@ class ViewFind(val page: Page?) {
     var visible by mutableStateOf(false)
     var query by mutableStateOf("")
     var index by mutableIntStateOf(0)
+    val opacity = Animatable(0f)
     var flash by mutableStateOf<Passage?>(null)
     val terms get() = flash?.excerpt ?: query
     val matches by derivedStateOf {
@@ -126,8 +128,13 @@ fun HighlightPassage(tab: Tab, find: ViewFind) {
         }
         val index = find.matches.indexOfFirst { it.item == exact + 1 }
         find.index = index.coerceAtLeast(0)
-        if (find.page.note != null) tab.scroll.scrollToItem(find.current?.item ?: 0, if (find.current == null) 0 else -top)
-        delay(1600)
+        find.opacity.snapTo(.25f)
+        if (find.page.note != null) {
+            withFrameNanos { }
+            val inset = (tab.scroll.layoutInfo.viewportSize.height * .35f).toInt()
+            tab.scroll.scrollToItem(find.current?.item ?: 0, if (find.current == null) 0 else -inset)
+        }
+        find.opacity.animateTo(0f, tween(durationMillis = 688, delayMillis = 562, easing = LinearOutSlowInEasing))
         find.flash = null
         tab.passage = null
     }
@@ -137,11 +144,17 @@ fun HighlightPassage(tab: Tab, find: ViewFind) {
 }
 
 @Composable
+fun Modifier.passageTint(find: ViewFind): Modifier {
+    val accent = colors.accent
+    return drawBehind { drawRect(accent.copy(alpha = find.opacity.value)) }
+}
+
+@Composable
 fun highlighted(text: AnnotatedString): AnnotatedString {
     val find = LocalFind.current
     val item = LocalItem.current
     val current = find.current
-    if (find.terms.isEmpty() || (find.flash != null && item != current?.item)) return text
+    if (find.terms.isEmpty() || find.flash != null) return text
     val palette = colors
     return remember(text, find.terms, current, item, palette) {
         buildAnnotatedString {

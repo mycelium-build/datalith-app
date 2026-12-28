@@ -124,8 +124,10 @@ private fun ParagraphView(reader: Reader, p: Line) {
         else -> Tokens.fib13
     }
     val indent = (p.listDepth.toInt() - 1).coerceIn(0, 6)
+    val find = LocalFind.current
+    val accent = if (find.flash != null && find.current?.item == LocalItem.current) Modifier.passageTint(find) else Modifier
     Row(Modifier.fillMaxWidth().padding(start = margin + Tokens.fib21 * indent,
-        end = if (p.table.isEmpty()) margin else 0.dp, top = space).quote(p.quoteDepth.toInt())) {
+        end = if (p.table.isEmpty()) margin else 0.dp, top = space).then(accent).quote(p.quoteDepth.toInt())) {
         val checked = p.task?.checked
         when {
             p.task != null -> {

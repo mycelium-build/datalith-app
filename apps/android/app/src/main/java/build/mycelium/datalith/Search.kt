@@ -11,6 +11,9 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.text.*
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.animation.core.*
+import java.text.Normalizer
 import kotlinx.coroutines.*
 
 data class Passage(val path: String, val query: String, val snippet: String, val excerpt: String)
@@ -39,9 +42,14 @@ private suspend fun Folder.searchRows(term: String, publish: (List<SearchRow>) -
 
 @Composable
 fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
-    var query by remember { mutableStateOf("") }
+    var query by remember {
+        val previous = folder.ui.lastSearch
+        mutableStateOf(TextFieldValue(previous, TextRange(0, previous.length)))
+    }
+    var raised by remember { mutableStateOf(query.text.isNotEmpty()) }
+    val height by animateFloatAsState(if (raised) 1f else .5f, tween(300))
     val focus = remember { FocusRequester() }
-    val term = query.trim()
+    val term = query.text.trim()
     var rows by remember(term) { mutableStateOf(emptyList<SearchRow>()) }
     var error by remember(term) { mutableStateOf<String?>(null) }
     var loading by remember(term) { mutableStateOf(term.isNotEmpty()) }
@@ -58,18 +66,18 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
         loading = false
     }
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar) {
-        Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.fib13)) {
+        Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height).padding(horizontal = Tokens.fib13)) {
             val state = remember(term) { LazyListState() }
             LazyColumn(Modifier.weight(1f), state = state) {
                 if (term.isEmpty()) {
                     item { Text("Recents", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
                     items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
-                        NameResult(entry) { show(entry, null) }
+                        NameResult(entry, term) { show(entry, null) }
                     }
                 } else {
                     items(rows) { row ->
-                        if (row.hit != null) SearchResult(row.hit) { open(row) }
-                        else NameResult(row.entry) { open(row) }
+                        if (row.hit != null) SearchResult(row.hit, term) { open(row) }
+                        else NameResult(row.entry, term) { open(row) }
                     }
                     if (loading) item { LinearProgressIndicator() }
                     else if (error != null) item { Text(error.orEmpty(), color = colors.danger) }
@@ -77,13 +85,17 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-                TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
+                TextField(query, {
+                    query = it
+                    folder.ui.lastSearch = it.text
+                    if (it.text.isNotEmpty()) raised = true
+                }, Modifier.weight(1f).focusRequester(focus),
                     keyboardOptions = searchKeyboard,
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { rows.firstOrNull()?.let(::open) }),
                     singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
                     shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
-                    trailingIcon = if (query.isBlank()) null else {
-                        { IconButton({ query = ""; focus.requestFocus() }) { PixelIcon("close", "Clear search", small = true) } }
+                    trailingIcon = if (query.text.isBlank()) null else {
+                        { IconButton({ query = TextFieldValue(); folder.ui.lastSearch = ""; focus.requestFocus() }) { PixelIcon("close", "Clear search", small = true) } }
                     })
                 FilledIconButton(close, Modifier.size(Tokens.barAndroid), colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = colors.surfaceControl, contentColor = colors.text)) { PixelIcon("close", "Close search") }
@@ -94,13 +106,13 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
 }
 
 @Composable
-private fun NameResult(entry: Entry, open: () -> Unit) {
+private fun NameResult(entry: Entry, term: String, open: () -> Unit) {
     ListItem(onClick = open, leadingContent = { PixelIcon(entry.icon) },
-        supportingContent = { Text(entry.parent) }) { Text(entry.displayTitle) }
+        supportingContent = { Text(entry.parent) }) { Text(matchedName(entry.displayTitle, term)) }
 }
 
 @Composable
-private fun SearchResult(hit: RankedHit, open: () -> Unit) {
+private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
     val snippet = buildAnnotatedString {
         append(hit.snippet)
         hit.highlights.forEach { addStyle(SpanStyle(background = colors.highlight), it.start.toInt(), it.end.toInt()) }
@@ -112,6 +124,29 @@ private fun SearchResult(hit: RankedHit, open: () -> Unit) {
             if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
             Text(snippet)
         }
-    }) { Text(hit.item.displayTitle, style = styles.uiStrong) }
+    }) { Text(matchedName(hit.item.displayTitle, term), style = styles.uiStrong) }
     HorizontalDivider(color = colors.hairline)
+}
+
+@Composable
+private fun matchedName(name: String, term: String): AnnotatedString {
+    val tint = colors.highlight
+    return remember(name, term, tint) {
+        fun fold(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD)
+            .filter { it.category != CharCategory.NON_SPACING_MARK }
+        val offsets = mutableListOf<Int>()
+        val plain = buildString {
+            name.forEachIndexed { index, c ->
+                fold(c.toString()).forEach { append(it); offsets.add(index) }
+            }
+        }
+        buildAnnotatedString {
+            append(name)
+            fold(term).split(" ").filter { it.isNotBlank() }.forEach { word ->
+                TextMatches(word).find(plain).forEach {
+                    addStyle(SpanStyle(background = tint), offsets[it.first], offsets[it.last] + 1)
+                }
+            }
+        }
+    }
 }

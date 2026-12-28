@@ -104,7 +104,6 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
     val find = LocalFind.current
     val doneLast = LocalPreferences.current.doneLast
     val parsed by remember(source, doneLast) { derivedStateOf { options.rows(source, find.query, doneLast) } }
-    val toolbar = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.barAndroid.roundToPx() }
     var target by remember { mutableStateOf<ULong?>(null) }
     LaunchedEffect(find.flash) {
         target = null
@@ -113,7 +112,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
         options.collapsed.clear()
         val index = passage.taskIndex(source, parsed.rows)
         target = parsed.rows.getOrNull(index)?.line
-        scroll.scrollToItem(index + 1, if (index < 0) 0 else -toolbar)
+        scroll.scrollToItem(index + 1, if (index < 0) 0 else -(scroll.layoutInfo.viewportSize.height * .35f).toInt())
     }
     var selected by remember { mutableStateOf<TaskRow?>(null) }
     var filter by remember { mutableStateOf(false) }
@@ -158,7 +157,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
         items(parsed.rows, key = { it.line.toLong() }) { row ->
             val accent = colors.accent
             val tint = when (row.line) {
-                target -> Modifier.background(colors.highlight)
+                target -> Modifier.passageTint(find)
                 added -> Modifier.drawBehind { drawRect(accent.copy(alpha = flash.value)) }
                 else -> Modifier
             }
