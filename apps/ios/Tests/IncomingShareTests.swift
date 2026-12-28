@@ -24,3 +24,13 @@ import UIKit
   #expect(note.contains("source: \"\(address)\""))
   #expect(note.hasSuffix(address))
 }
+
+@MainActor @Test func sharingAQuoteKeepsItsLink() async throws {
+  let item = NSExtensionItem()
+  item.attributedContentText = NSAttributedString(string: "Fresh bread")
+  let url = try #require(URL(string: "https://example.org/bread"))
+  item.attachments = [NSItemProvider(object: url as NSURL)]
+  let share = try await IncomingShare.read([item])
+  #expect(share.text.contains("Fresh bread"))
+  #expect(share.text.contains(url.absoluteString))
+}

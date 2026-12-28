@@ -20,20 +20,13 @@ struct IncomingShare {
   static func read(_ items: [NSExtensionItem]) async throws -> Self {
     let providers = items.flatMap { $0.attachments ?? [] }
     let suggested = items.compactMap { $0.attributedTitle?.string }.first ?? ""
-    var text = items.compactMap { $0.attributedContentText?.string }.first ?? ""
-    if let page = await webPage(providers, suggested: suggested) { return page }
-    // Browsers often include a second attachment for the site's icon.
-    for provider in providers {
-      if let link = try? await provider.link(), let address = webAddress(link.absoluteString) {
-        let title = suggested.isEmpty ? provider.suggestedName ?? "" : suggested
-        return IncomingShare(title: sharedNoteTitle(title: title, content: address), text: address)
-      }
-      if text.isEmpty, let value = try? await provider.plainText(),
-        !value.isEmpty, !value.lowercased().hasPrefix("file:") {
-        text = value
-      }
+    let attributed = items.compactMap { $0.attributedContentText?.string }.first ?? ""
+    let text = await sharedText(attributed, providers)
+    if let page = await webPage(providers, suggested: suggested) {
+      if text.isEmpty { return page }
+      let content = text.contains(page.text) ? text : text + "\n\n" + page.text
+      return Self(title: page.title, text: content)
     }
-    if text.lowercased().hasPrefix("file:") { text = "" }
     if let address = webAddress(text) {
       return IncomingShare(title: sharedNoteTitle(title: suggested, content: address), text: address)
     }
@@ -47,10 +40,26 @@ struct IncomingShare {
     return IncomingShare(title: sharedNoteTitle(title: suggested, content: text), text: text)
   }
 
+  private static func sharedText(_ attributed: String, _ providers: [NSItemProvider]) async -> String {
+    var text = attributed
+    for provider in providers {
+      if !text.isEmpty && webAddress(text) == nil { break }
+      if let value = try? await provider.plainText(), !value.isEmpty,
+        !value.lowercased().hasPrefix("file:") { text = value }
+    }
+    return text.lowercased().hasPrefix("file:") ? "" : text
+  }
+
   private static func webPage(_ providers: [NSItemProvider], suggested: String) async -> Self? {
     for provider in providers {
       if let page = try? await provider.page(), let address = webAddress(page["url"] ?? "") {
         return IncomingShare(title: sharedNoteTitle(title: page["title"] ?? suggested, content: address), text: address)
+      }
+    }
+    for provider in providers {
+      if let link = try? await provider.link(), let address = webAddress(link.absoluteString) {
+        let title = suggested.isEmpty ? provider.suggestedName ?? "" : suggested
+        return IncomingShare(title: sharedNoteTitle(title: title, content: address), text: address)
       }
     }
     return nil
