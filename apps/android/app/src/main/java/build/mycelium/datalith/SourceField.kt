@@ -60,6 +60,10 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
 
     // Only an Enter command continues a list. Restoring a newline via undo is a text change.
     private fun continueAtCursor(input: CharSequence?): Boolean {
+        if (yaml && input?.toString() == "\n" && selectionStart >= 0) {
+            applyChange(yamlEnter(text.toString(), minOf(selectionStart, selectionEnd), maxOf(selectionStart, selectionEnd)))
+            return true
+        }
         if (!listEnter(input, selectionStart, selectionEnd, yaml)) return false
         val change = continueList(text.toString(), selectionStart.toUInt()) ?: return false
         applyChange(change)
