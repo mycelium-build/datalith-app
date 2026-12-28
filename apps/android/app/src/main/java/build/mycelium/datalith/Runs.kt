@@ -156,7 +156,6 @@ private fun LinkMenu(reader: Reader, run: Inline, offset: DpOffset, close: () ->
         MenuRow("Copy Link", "link") {
             close()
             files.copy(context, path?.let { datalithLink(reader.folder.name, it) } ?: target.ifBlank { run.value })
-            files.notifyUser("Link copied", false)
         }
     }
 }
