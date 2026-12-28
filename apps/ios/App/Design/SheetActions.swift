@@ -35,6 +35,25 @@ private struct SheetClose: ViewModifier {
   }
 }
 
+struct SheetBack: ViewModifier {
+  var root = false
+  @Environment(\.dismiss) private var dismiss
+
+  func body(content: Content) -> some View {
+    content
+      .horizontalSheetBar()
+      .navigationBarBackButtonHidden()
+      .toolbar {
+        if !root {
+          ToolbarItem(placement: .topBarLeading) {
+            Button { dismiss() } label: { PixelIcon(.chevronLeft).foregroundStyle(Colors.text) }
+              .accessibilityLabel("Back")
+          }
+        }
+      }
+  }
+}
+
 struct SheetSave: View {
   var saving = false
   let action: () -> Void

@@ -5,7 +5,7 @@ struct SettingsView: View {
 
   var body: some View {
     NavigationStack {
-      SettingsPage("Settings") {
+      SettingsPage("Settings", root: true) {
         Text("General").textStyle(.uiSection)
         Text("Open documents in").textStyle(.uiStrong)
         Picker("Open documents in", selection: Binding(get: { settings.opening.mode }, set: settings.openIn)) {
@@ -42,7 +42,6 @@ struct SettingsView: View {
     }
     .tint(Colors.text)
     .presentationBackground(Colors.surface)
-    .preferredColorScheme(settings.scheme)
     .overlay(alignment: .bottom) {
       if let message = settings.failure { FileMessage(message: message, dismiss: settings.dismissError, error: true) }
     }
@@ -55,9 +54,11 @@ struct SettingsView: View {
 
 struct SettingsPage<Content: View>: View {
   let title: String
+  let root: Bool
   let content: Content
 
-  init(_ title: String, @ViewBuilder content: () -> Content) {
+  init(_ title: String, root: Bool = false, @ViewBuilder content: () -> Content) {
+    self.root = root
     self.title = title
     self.content = content()
   }
@@ -70,6 +71,7 @@ struct SettingsPage<Content: View>: View {
     }
     .foregroundStyle(Colors.text)
     .background(Colors.surface)
+    .modifier(SheetBack(root: root))
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .buttonStyle(.plain)
@@ -187,6 +189,7 @@ private struct AboutDatalith: View {
                   ForEach(lines.indices, id: \.self) { index in Text(verbatim: lines[index]).textStyle(.uiSecondary) }
                 }.padding(Tokens.marginIos)
               }
+              .modifier(SheetBack())
               .navigationTitle(licenseTitle(document: document))
               .background(Colors.surface)
             }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FolderContents: View {
   @State private var directory: FolderIndex
+  @Environment(\.colorScheme) private var appearance
   @Environment(\.scenePhase) private var phase
   private var folder: OpenFolder { directory.current }
   let initialFile: String?
@@ -98,7 +99,10 @@ struct FolderContents: View {
     }
     .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
-    .sheet(isPresented: $settings) { SettingsView() }
+    .sheet(isPresented: $settings) {
+      // A presented sheet can retain its previous override when the window returns to System.
+      SettingsView().preferredColorScheme(appearance)
+    }
     .sheet(isPresented: $searching) {
       VaultSearch(folder: folder, recents: navigation.recent.compactMap { folder.files[$0] }) {
         navigate($0, layout)
