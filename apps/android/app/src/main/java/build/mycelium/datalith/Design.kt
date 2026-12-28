@@ -67,7 +67,7 @@ fun DatalithTheme(content: @Composable () -> Unit) {
     )
     CompositionLocalProvider(LocalColors provides c, LocalPreferences provides preferences,
         LocalStyles provides styles) {
-        MaterialTheme(colorScheme = palette, typography = type, content = content)
+        MaterialTheme(colorScheme = palette, motionScheme = MotionScheme.standard(), typography = type, content = content)
     }
 }
 

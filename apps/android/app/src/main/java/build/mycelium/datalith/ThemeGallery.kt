@@ -116,7 +116,7 @@ fun ThemeGallery(prefs: Preferences) {
 @Composable
 private fun ThemeTile(theme: ThemeVariant, selected: String, choose: () -> Unit) {
     val swatch = theme.colors
-    Column(Modifier.fillMaxWidth().clickable(onClick = choose).padding(bottom = 12.dp)) {
+    Column(Modifier.fillMaxWidth().cardPress().clickable(onClick = choose).padding(bottom = 12.dp)) {
         Canvas(Modifier.fillMaxWidth().height(62.dp).border(1.dp, colors.border)) {
             drawRect(rgba(swatch.surface))
             val w = size.width

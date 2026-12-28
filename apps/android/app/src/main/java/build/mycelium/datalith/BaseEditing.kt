@@ -44,6 +44,7 @@ class CellDraft(val input: SelectedCell, val data: BaseData) {
 
 @Composable
 fun CellSession(writer: BaseWriter, edit: CellDraft) {
+    RejectFeedback(edit.failure)
     val folder = LocalFiles.current.folder
     val input = edit.input
     LaunchedEffect(edit) {
@@ -179,6 +180,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
             }
         }
     }
+    RejectFeedback(failure)
     failure?.let { message ->
         AlertDialog({ failure = null }, title = { Text("Could Not Save") }, text = { Text(message) },
             confirmButton = { TextButton({ failure = null }) { Text("OK") } })

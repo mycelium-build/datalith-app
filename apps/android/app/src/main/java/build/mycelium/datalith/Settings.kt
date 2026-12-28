@@ -101,9 +101,10 @@ fun SectionTitle(title: String) {
 
 @Composable
 fun Segments(labels: List<String>, index: Int, select: (Int) -> Unit) {
+    val tick = selectionTick()
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8)) {
         labels.forEachIndexed { i, label ->
-            SegmentedButton(selected = i == index, onClick = { select(i) },
+            SegmentedButton(selected = i == index, onClick = { if (index != i) tick(); select(i) },
                 shape = SegmentedButtonDefaults.itemShape(i, labels.size),
                 modifier = Modifier.heightIn(min = Tokens.rowAndroid),
                 colors = SegmentedButtonDefaults.colors(

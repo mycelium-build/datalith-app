@@ -34,6 +34,7 @@ fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = comma
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.takeLast(3).forEach { notice ->
             key(notice) {
+                if (notice.error) RejectFeedback(notice)
                 if (!notice.error) LaunchedEffect(notice) {
                     val duration = if (notice.undo == null) 5000L else 8000L
                     delay(accessibility?.calculateRecommendedTimeoutMillis(duration,
