@@ -27,7 +27,7 @@ data class Line(
     val runs: List<Inline> = emptyList(), val heading: UInt = 0u,
     val table: List<List<List<Inline>>> = emptyList(), val rule: Boolean = false, val code: Boolean = false,
     val start: Int = 0, val end: Int = 0,
-    val prefix: String = "", val task: Boolean? = null, val listDepth: UInt = 0u, val quoteDepth: UInt = 0u,
+    val prefix: String = "", val task: Checkbox? = null, val listDepth: UInt = 0u, val quoteDepth: UInt = 0u,
 )
 
 class NoteLayout(model: ReaderModel) {
@@ -49,7 +49,7 @@ private fun lines(blocks: List<NoteBlock>): List<Line> = buildList {
     val lists = mutableMapOf<UInt, ListLevel>()
     val quotes = mutableSetOf<UInt>()
     var prefix = ""
-    var task: Boolean? = null
+    var task: Checkbox? = null
     blocks.forEach { block ->
         val depth = block.depth
         lists.keys.removeAll { it >= depth }
@@ -58,7 +58,7 @@ private fun lines(blocks: List<NoteBlock>): List<Line> = buildList {
             is BlockContent.Items -> lists[depth] = ListLevel(item.start)
             is BlockContent.Quote -> quotes.add(depth)
             is BlockContent.Item -> {
-                task = item.checkbox?.checked
+                task = item.checkbox
                 prefix = lists[depth - 1u]?.marker().orEmpty()
             }
             else -> {

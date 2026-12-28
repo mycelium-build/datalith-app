@@ -55,6 +55,18 @@ class FileCommands(
         messages.add(Notice(message, error))
     }
 
+    fun toggle(page: Page, marker: Checkbox) {
+        if (!folder.writable) return readOnly()
+        perform {
+            withContext(Dispatchers.IO) {
+                val next = toggleCheckbox(page.source, marker.offset) ?: throw VaultException.Conflict()
+                folder.vault.save(page.entry.path, page.source, next)
+            }
+            val updated = folder.read(page.entry)
+            folder.ui.tabs.all.filter { it.page?.entry == page.entry }.forEach { it.reload(updated) }
+        }
+    }
+
     fun openNew(entry: Entry) = perform {
         val next = folder.read(entry)
         folder.ui.tabs.show(next, Visit.NewTab)

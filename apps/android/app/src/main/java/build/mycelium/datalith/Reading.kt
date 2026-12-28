@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -125,9 +126,12 @@ private fun ParagraphView(reader: Reader, p: Line) {
     val indent = (p.listDepth.toInt() - 1).coerceIn(0, 6)
     Row(Modifier.fillMaxWidth().padding(start = margin + Tokens.fib21 * indent,
         end = if (p.table.isEmpty()) margin else 0.dp, top = space).quote(p.quoteDepth.toInt())) {
-        val checked = p.task
+        val checked = p.task?.checked
         when {
-            checked != null -> TaskMark(checked)
+            p.task != null -> {
+                val files = LocalFiles.current
+                TaskMark(p.task.checked) { files.toggle(reader.page, p.task) }
+            }
             p.prefix.isNotEmpty() -> Text(p.prefix, Modifier.widthIn(min = Tokens.iconMd), style = styles.body)
         }
         val muted = checked == true || p.heading > 4u
@@ -151,7 +155,7 @@ private fun FormattedParagraph(reader: Reader, p: Line, ink: Color) {
         2 -> styles.h2
         else -> styles.h3
     }
-    val format = if (p.task == true) style.copy(textDecoration = TextDecoration.LineThrough) else style
+    val format = if (p.task?.checked == true) style.copy(textDecoration = TextDecoration.LineThrough) else style
     val marker = if (p.heading > 0u) Modifier.semantics { heading() } else Modifier
     Runs(reader, p.runs, format, ink, marker)
 }
@@ -166,9 +170,10 @@ private fun Modifier.quote(depth: Int): Modifier {
 }
 
 @Composable
-private fun TaskMark(done: Boolean) {
+private fun TaskMark(done: Boolean, toggle: () -> Unit) {
     val fill = if (done) colors.accent else Color.Transparent
-    Box(Modifier.padding(top = Tokens.fib2, end = Tokens.fib13).size(Tokens.checkbox)
+    Box(Modifier.toggleable(done, role = Role.Checkbox) { toggle() }
+        .padding(top = Tokens.fib2, end = Tokens.fib13).size(Tokens.checkbox)
         .background(fill).border(Tokens.checkboxBorder, colors.textMuted)
         .semantics { contentDescription = if (done) "Completed" else "Not completed" }, Alignment.Center) {
         if (done) PixelIcon("check", tint = colors.textOnAccent, small = true)
