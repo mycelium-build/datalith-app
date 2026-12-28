@@ -15,12 +15,51 @@ private struct PriorityPicker: View {
 
 private struct DeadlinePicker: View {
   @Binding var due: String
+  @State private var choosing = false
 
   var body: some View {
     Toggle("Due Date", isOn: Binding(get: { !due.isEmpty }, set: { due = $0 ? TaskDate.today : "" }))
     if !due.isEmpty {
-      DatePicker("Due", selection: Binding(get: { TaskDate.parse(due) ?? .now }, set: { due = TaskDate.stamp($0) }),
-        displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
+      Button { choosing.toggle() } label: {
+        LabeledContent("Due") { Text(TaskDate.short(due)).foregroundStyle(Colors.accent) }
+      }
+      .onDisappear { choosing = false }
+      if choosing {
+        TaskCalendar(due: due) { day in
+          due = day
+          choosing = false
+        }
+      }
+    }
+  }
+}
+
+struct TaskCalendar: UIViewRepresentable {
+  let due: String
+  let pick: (String) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(pick: pick) }
+
+  func makeUIView(context: Context) -> UICalendarView {
+    let calendar = UICalendarView()
+    calendar.calendar = .current
+    let choice = UICalendarSelectionSingleDate(delegate: context.coordinator)
+    calendar.selectionBehavior = choice
+    let date = Calendar.current.dateComponents([.year, .month, .day], from: TaskDate.parse(due) ?? .now)
+    calendar.setVisibleDateComponents(date, animated: false)
+    // Keep every day tappable, including the date already shown in the row.
+    calendar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return calendar
+  }
+
+  func updateUIView(_ view: UICalendarView, context: Context) { context.coordinator.pick = pick }
+
+  final class Coordinator: NSObject, UICalendarSelectionSingleDateDelegate {
+    var pick: (String) -> Void
+    init(pick: @escaping (String) -> Void) { self.pick = pick }
+
+    func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate day: DateComponents?) {
+      if let day, let date = Calendar.current.date(from: day) { pick(TaskDate.stamp(date)) }
     }
   }
 }

@@ -111,9 +111,9 @@ struct TaskScreen: View {
           edit: { editing = row },
           fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
           .disabled(folder.readOnly || adding)
-          .background(glowing && inserted == row.line ? Colors.accent.opacity(0.25) : .clear)
+          .background(glowing && inserted == task.id ? Colors.accent.opacity(0.25) : .clear)
           .passageHighlight(lit == row.line)
-          .id(row.line)
+          .id(task.id)
       }
     }
     .scrollTargetLayout()
@@ -135,7 +135,7 @@ struct TaskScreen: View {
     await Task.yield()
     guard !Task.isCancelled else { return }
     lit = target
-    if let target { position.scrollTo(id: target, anchor: UnitPoint(x: 0.5, y: 0.35)) }
+    if let target { position.scrollTo(id: writes.id(for: target), anchor: UnitPoint(x: 0.5, y: 0.35)) }
     else { position.scrollTo(edge: .top) }
     try? await Task.sleep(for: .milliseconds(563))
     if !Task.isCancelled { lit = nil }
@@ -234,8 +234,9 @@ struct TaskScreen: View {
     filters = TaskFilters(sort: filters.sort, reverse: filters.reverse)
     finding = false
     query = ""
-    inserted = UInt64(next.count(where: \.isNewline) - 1)
+    let line = UInt64(next.count(where: \.isNewline) - 1)
     persist(next)
+    inserted = writes.id(for: line)
     adding = more
     draft = NewTask()
   }

@@ -72,10 +72,12 @@ struct NewTaskForm: View {
           .disabled(option == nil && draft.input == nil)
       }
       if option == .due {
-        DatePicker("Due", selection: Binding(get: { TaskDate.parse(draft.due) ?? .now }, set: {
-          draft.due = TaskDate.stamp($0)
-        }), displayedComponents: .date)
-        .datePickerStyle(.graphical).labelsHidden().tint(Colors.accent)
+        TaskCalendar(due: draft.due) { day in
+          draft.due = day
+          choose(nil)
+        }
+        .frame(maxWidth: 420, maxHeight: 338)
+        .tint(Colors.accent)
       }
     }
     .padding(Tokens.fib13)
