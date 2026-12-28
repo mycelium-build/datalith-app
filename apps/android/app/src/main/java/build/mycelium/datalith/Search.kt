@@ -168,18 +168,34 @@ private fun matchedName(name: String, term: String): AnnotatedString {
 }
 
 private val viewName = Regex("""\bname:\s*["']?(.+?)["']?(?=\s+(?:- |[\w.]+:)|…?$)""")
-private val metadata = Regex("""^(?:…\s*)?(?:---\s+|[\w.-]+:\s+).*?\s+---(?:\s+|$)""")
-private val markup = Regex("""!?\[\[([^\]|]+)(?:\|([^\]]+))?]]|!?\[([^]]+)]\([^)]*\)|\s+|\|+|:?-{3,}:?|\[\[|]]|\*\*|~~|\x60+|(?<!\S)(?:#{1,6}|>|[-*]\s+\[[ xX]]|[-*])(?=\s)""")
+private val metadata = Regex("""^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)""", RegexOption.DOT_MATCHES_ALL)
+private val markup = Regex(
+    """!?\[\[([^\]|]+)(?:\|([^\]]+))?]]|!?\[([^]]+)]\(([^)]*)(?:\)|(?<=…)$)""" +
+        """|(?<!\w)(\*\*|__|~~|\x60+)(\S(?:[^\n]*?\S)?)\5(?!\w)""" +
+        """|(?m:^[ \t]*(?:#{1,6}|>|[-*]\s+\[[ xX]]|[-*])(?=\s))|\s+"""
+)
 
-internal fun readableExcerpt(raw: AnnotatedString, base: Boolean): AnnotatedString = buildAnnotatedString {
-    if (base) {
-        viewName.findAll(raw).forEach {
-            val name = it.groups[1]!!.range
+internal fun readableExcerpt(raw: AnnotatedString, base: Boolean): AnnotatedString {
+    val labels = if (base) viewName.findAll(raw).map { it.groups[1]!!.range }.toList() else emptyList()
+    val body = if (labels.isEmpty()) cleanMarkdown(raw) else buildAnnotatedString {
+        for (name in labels) {
             if (length > 0) append(" · ")
             append(raw.subSequence(name.first, name.last + 1))
         }
-        return@buildAnnotatedString
     }
+    val missing = raw.spanStyles.map { raw.subSequence(it.start, it.end) }
+        .distinctBy { it.text }.filterNot { it.text in body.text }
+    if (missing.isEmpty()) return body
+    return buildAnnotatedString {
+        append(body)
+        for (term in missing) {
+            if (length > 0) append(" · ")
+            append(term)
+        }
+    }
+}
+
+private fun cleanMarkdown(raw: AnnotatedString): AnnotatedString = buildAnnotatedString {
     var start = metadata.find(raw)?.value?.length ?: 0
     var space = false
     fun copy(from: Int, end: Int) {
@@ -190,9 +206,14 @@ internal fun readableExcerpt(raw: AnnotatedString, base: Boolean): AnnotatedStri
     }
     markup.findAll(raw, start).forEach { match ->
         copy(start, match.range.first)
-        val label = match.groups[2] ?: match.groups[1] ?: match.groups[3]
+        val label = match.groups[2] ?: match.groups[1] ?: match.groups[3] ?: match.groups[6]
         if (label != null) copy(label.range.first, label.range.last + 1)
-        else if (match.value.first().isWhitespace() || match.value.startsWith('|')) space = true
+        else if (match.value.first().isWhitespace()) space = true
+        val target = match.groups[4] ?: match.groups[1]?.takeIf { match.groups[2] != null }
+        if (target != null && raw.spanStyles.any { it.start <= target.range.last && it.end > target.range.first }) {
+            space = true
+            copy(target.range.first, target.range.last + 1)
+        }
         start = match.range.last + 1
     }
     copy(start, raw.length)
