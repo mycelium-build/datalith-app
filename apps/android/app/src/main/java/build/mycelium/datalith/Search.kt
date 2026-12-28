@@ -118,9 +118,13 @@ private fun NameResult(entry: Entry, term: String, open: () -> Unit) {
 
 @Composable
 private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
-    val snippet = buildAnnotatedString {
-        append(hit.snippet)
-        hit.highlights.forEach { addStyle(SpanStyle(background = colors.highlight), it.start.toInt(), it.end.toInt()) }
+    val tint = colors.highlight
+    val snippet = remember(hit, tint) {
+        val raw = buildAnnotatedString {
+            append(hit.snippet)
+            hit.highlights.forEach { addStyle(SpanStyle(background = tint), it.start.toInt(), it.end.toInt()) }
+        }
+        readableExcerpt(raw, hit.item.icon == "base")
     }
     ListItem(onClick = open, leadingContent = { PixelIcon(hit.item.icon) }, trailingContent = {
         val tint = when {
@@ -134,7 +138,7 @@ private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
     }, supportingContent = {
         Column {
             if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
-            Text(snippet)
+            if (snippet.isNotBlank()) Text(snippet)
         }
     }) { Text(matchedName(hit.item.displayTitle, term), style = styles.uiStrong) }
     HorizontalDivider(color = colors.hairline)
@@ -161,4 +165,35 @@ private fun matchedName(name: String, term: String): AnnotatedString {
             }
         }
     }
+}
+
+private val viewName = Regex("""\bname:\s*["']?(.+?)["']?(?=\s+(?:- |[\w.]+:)|…?$)""")
+private val metadata = Regex("""^(?:…\s*)?(?:---\s+|[\w.-]+:\s+).*?\s+---(?:\s+|$)""")
+private val markup = Regex("""!?\[\[([^\]|]+)(?:\|([^\]]+))?]]|!?\[([^]]+)]\([^)]*\)|\s+|\|+|:?-{3,}:?|\[\[|]]|\*\*|~~|\x60+|(?<!\S)(?:#{1,6}|>|[-*]\s+\[[ xX]]|[-*])(?=\s)""")
+
+internal fun readableExcerpt(raw: AnnotatedString, base: Boolean): AnnotatedString = buildAnnotatedString {
+    if (base) {
+        viewName.findAll(raw).forEach {
+            val name = it.groups[1]!!.range
+            if (length > 0) append(" · ")
+            append(raw.subSequence(name.first, name.last + 1))
+        }
+        return@buildAnnotatedString
+    }
+    var start = metadata.find(raw)?.value?.length ?: 0
+    var space = false
+    fun copy(from: Int, end: Int) {
+        if (from >= end) return
+        if (space && length > 0) append(" ")
+        append(raw.subSequence(from, end))
+        space = false
+    }
+    markup.findAll(raw, start).forEach { match ->
+        copy(start, match.range.first)
+        val label = match.groups[2] ?: match.groups[1] ?: match.groups[3]
+        if (label != null) copy(label.range.first, label.range.last + 1)
+        else if (match.value.first().isWhitespace() || match.value.startsWith('|')) space = true
+        start = match.range.last + 1
+    }
+    copy(start, raw.length)
 }

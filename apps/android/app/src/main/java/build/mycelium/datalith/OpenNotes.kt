@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import androidx.compose.foundation.*
+import build.mycelium.datalith.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.gestures.*
@@ -86,7 +87,7 @@ private fun Modifier.swipeToClose(close: () -> Unit): Modifier {
 private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: () -> Unit) {
     val title = page?.entry?.displayTitle ?: "Empty Tab"
     val line = if (active) BorderStroke(Tokens.focusWidth, colors.accent) else BorderStroke(Tokens.borderWidth, colors.border)
-    Column(Modifier.fillMaxWidth().height(190.dp).background(colors.surfaceControl)
+    Column(Modifier.fillMaxWidth().height(190.dp).cardPress().background(colors.surfaceControl)
         .border(line).semantics { selected = active }.clickable(onClick = select).padding(start = Tokens.fib13)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(page?.entry?.icon ?: "plus")
@@ -98,8 +99,7 @@ private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: ()
             Image(page.image, title, Modifier.height(125.dp))
         } else {
             val excerpt = remember(page, page?.text) {
-                page?.text?.take(600) ?: page?.note?.paragraphs.orEmpty().filter { it.heading == 0u }
-                    .take(8).joinToString("\n") { p -> p.runs.joinToString("") { it.value } }
+                page?.preview().orEmpty()
             }
             Text(excerpt, Modifier.padding(end = Tokens.fib13, bottom = Tokens.fib13),
                 style = styles.caption, color = colors.textMuted, maxLines = 7, overflow = TextOverflow.Ellipsis)
@@ -122,5 +122,18 @@ fun EmptyTab() {
                 }
             }
         }
+    }
+}
+
+private fun Page.preview(): String {
+    val body = text
+    if (body != null) {
+        if (entry.icon == "todo") return tasks(body, TextKey.ALL, "", TextKey.FILE_ORDER, false, "")
+            .rows.take(7).joinToString("\n") { it.description }
+        return readableExcerpt(androidx.compose.ui.text.AnnotatedString(body.take(1200)), entry.icon == "base").text
+    }
+    return note?.paragraphs.orEmpty().asSequence().filterNot { it.rule }.take(8).joinToString("\n") { p ->
+        if (p.table.isEmpty()) p.runs.joinToString("") { it.value }
+        else p.table.take(4).joinToString("\n") { row -> row.joinToString(" · ") { cell -> cell.joinToString("") { it.value } } }
     }
 }
