@@ -18,6 +18,8 @@ class Bars : NestedScrollConnection {
     var visible by mutableStateOf(true)
         private set
 
+    fun show() { visible = true }
+
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         if (consumed.y != 0f) visible = consumed.y > 0
         return Offset.Zero

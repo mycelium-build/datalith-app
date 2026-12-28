@@ -136,7 +136,7 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
         Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
             if (page != null) key(page) {
                 when (page.entry.icon) {
-                    "base" -> BasePage(page, tab.scroll) { path ->
+                    "base" -> BasePage(page, tab.scroll, bars::show) { path ->
                         folder.files[path]?.let { navigate(it, Visit.Open) }
                             ?: commands.notifyUser("The linked file is unavailable.")
                     }

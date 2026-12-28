@@ -84,7 +84,7 @@ class BaseActions(val data: BaseData, val commands: FileCommands, val open: (Str
 }
 
 @Composable
-fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
+fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (String) -> Unit) {
     val commands = LocalFiles.current
     var name by remember { mutableStateOf<String?>(null) }
     val writer = commands.bases
@@ -126,7 +126,7 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
         } else {
             val actions = remember(loaded) { BaseActions(loaded, commands, open) }
             Column(Modifier.weight(1f).nestedScroll(autosave)) {
-                BaseContent(page, scroll, actions, options, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
+                BaseContent(page, scroll, actions, options, { name = it; showBars(); scroll.requestScrollToItem(0) }, { yaml = true })
             }
             writer.cell?.let { edit ->
                 key(edit) { CellEditor(writer, edit) }
@@ -134,7 +134,7 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
             }
         }
     }
-    if (yaml) YamlEditor(page) { yaml = false; name = null }
+    if (yaml) YamlEditor(page, close = { yaml = false }, saved = { yaml = false; name = null })
 }
 
 @Composable
@@ -143,6 +143,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
     var menu by remember { mutableStateOf(false) }
     val graph = remember(data) { GraphControls() }
     val find = LocalFind.current
+    SideEffect { find.supportsPull = data.view.kind != BaseKind.GRAPH }
     val sections by remember(data, options) { derivedStateOf { data.sections(options, find.query) } }
     Column(Modifier.padding(horizontal = Tokens.fib13)) {
         if (data.view.kind != BaseKind.GRAPH) FindField(find)
@@ -201,7 +202,7 @@ private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean,
             ChoiceMenu("Filter · " + filters[options.filter], filters) { options.filter = it }
             if (options.filter >= 0) TextField(options.value, { options.value = it }, singleLine = true,
                 label = { Text("Contains") }, shape = MaterialTheme.shapes.medium, colors = findColors())
-            if (options.filter >= 0) TextButton({ options.filter = -1; options.value = "" }) { Text("Clear Filter") }
+            if (options.filter >= 0) TextButton({ options.filter = -1; options.value = ""; close() }) { Text("Clear Filter") }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChoiceMenu("Sort By · " + fields[options.sort], fields) { options.sort = it }
                 if (options.sort >= 0) IconButton({ options.descending = !options.descending }) {
@@ -223,7 +224,8 @@ private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean,
                     }, { Text(label) }, enabled = index != data.first)
                 }
             }
-            if (options.active) TextButton(options::reset) { Text("Reset") }
+            val find = LocalFind.current
+            if (options.active) TextButton({ options.reset(); find.close() }) { Text("Reset") }
             if (writable) TextButton({ close(); yaml() }) { Text("Edit the YAML File") }
             Button(close, Modifier.align(Alignment.End)) { Text("Done") }
         }

@@ -42,6 +42,7 @@ val LocalFind = staticCompositionLocalOf<ViewFind> { error("View missing") }
 val LocalItem = compositionLocalOf { -1 }
 
 class ViewFind(val page: Page?) {
+    var supportsPull by mutableStateOf(true)
     var visible by mutableStateOf(false)
     var query by mutableStateOf("")
     var index by mutableIntStateOf(0)
@@ -66,7 +67,8 @@ class ViewFind(val page: Page?) {
 
 @Composable
 fun Modifier.pullForFind(find: ViewFind, scroll: LazyListState): Modifier {
-    if (find.page == null || find.page.image != null || find.visible) return this
+    if (!find.supportsPull || find.page == null || find.page.image != null || find.visible) return this
+    val writer = LocalFiles.current.bases
     return pointerInput(find, scroll) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
@@ -78,7 +80,7 @@ fun Modifier.pullForFind(find: ViewFind, scroll: LazyListState): Modifier {
                 val delta = point.position - down.position
                 if (abs(delta.x) > 32.dp.toPx() || delta.y < -viewConfiguration.touchSlop) break
                 if (delta.y > 68.dp.toPx()) {
-                    find.visible = true
+                    writer.finishCell { find.visible = true }
                     break
                 }
             }

@@ -71,18 +71,19 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
             keyboardActions = KeyboardActions(onDone = { writer.finishCell() }),
             label = { Text(label) }, isError = issue != null,
             supportingText = issue?.let { { Text(it) } })
-        FilledIconButton({ writer.finishCell() }, enabled = ready && edit.validation == null) { PixelIcon("check", "Save value") }
+        FilledIconButton({ writer.finishCell() }, enabled = ready && issue == null) { PixelIcon("check", "Save value") }
     }
 }
 
 @Composable
-fun YamlEditor(page: Page, close: () -> Unit) {
+fun YamlEditor(page: Page, close: () -> Unit, saved: () -> Unit) {
     val commands = LocalFiles.current
     val original = remember { page.text.orEmpty() }
     val draft = remember { Draft(Page(page.entry, source = original), 0) }
     val context = LocalContext.current
     val mono = styles.codeResource
     val field = remember { SourceField(context, draft, yaml = true).apply { typeface = resources.getFont(mono) } }
+    var failure by remember { mutableStateOf<String?>(null) }
     var discard by remember { mutableStateOf(false) }
     val cancel: () -> Unit = { if (draft.source == original) close() else discard = true }
     val issue by produceState<BaseIssue?>(null, draft.source) {
@@ -117,13 +118,17 @@ fun YamlEditor(page: Page, close: () -> Unit) {
                         color = colors.surfaceControl, contentColor = colors.text) { YamlBar(field) }
                     FilledIconButton({
                         val next = draft.source
-                        if (validateBase(next) == null) commands.bases.saveYaml(page, original, next, close)
+                        if (validateBase(next) == null) commands.bases.saveYaml(page, original, next, saved) { failure = it }
                     }, Modifier.size(Tokens.barAndroid), enabled = issue == null && !commands.bases.busy) {
                         PixelIcon("check", "Save YAML")
                     }
                 }
             }
         }
+    }
+    failure?.let { message ->
+        AlertDialog({ failure = null }, title = { Text("Could Not Save") }, text = { Text(message) },
+            confirmButton = { TextButton({ failure = null }) { Text("OK") } })
     }
     if (discard) AlertDialog({ discard = false }, title = { Text("Discard changes?") },
         confirmButton = { TextButton(close) { Text("Discard") } },

@@ -21,7 +21,7 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
             return next()
         }
         val expected = edit.expected ?: return
-        if (edit.validation != null) return
+        if (edit.issue != null) return
         val key = edit.input
         val replacement = edit.value.text
         perform {
@@ -33,7 +33,7 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
         }
     }
 
-    private fun perform(action: suspend () -> Unit) {
+    private fun perform(failure: ((String) -> Unit)? = null, action: suspend () -> Unit) {
         if (busy) {
             folder.ui.notices.add(Notice("Wait for the current edit to finish.", true))
             return
@@ -47,15 +47,18 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
             } catch (e: Exception) {
                 val message = e.vaultMessage()
                 val editing = cell
-                if (editing == null) folder.ui.notices.add(Notice(message, true))
-                else editing.failure = message
+                when {
+                    failure != null -> failure(message)
+                    editing != null -> editing.failure = message
+                    else -> folder.ui.notices.add(Notice(message, true))
+                }
             } finally {
                 busy = false
             }
         }
     }
 
-    fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit) = perform {
+    fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit, failure: (String) -> Unit) = perform(failure) {
         withContext(Dispatchers.IO) {
             folder.vault.editBase(page.entry.path, expected, next).use { it.save() }
         }
