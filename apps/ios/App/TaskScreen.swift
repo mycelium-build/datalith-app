@@ -86,11 +86,11 @@ struct TaskScreen: View {
           editing = nil
           persist(change.source)
         }
-        .alert("Task Could Not Be Saved", isPresented: errorAlert) { retry } message: { Text(failure ?? "") }
+        .alert("Couldn’t Save Task", isPresented: errorAlert) { retry } message: { Text(failure ?? "") }
       }
     }
     .onChange(of: failure) { if failure != nil { Feedback.reject() } }
-    .alert("Task Could Not Be Saved", isPresented: editing == nil ? errorAlert : .constant(false)) { retry } message: {
+    .alert("Couldn’t Save Task", isPresented: editing == nil ? errorAlert : .constant(false)) { retry } message: {
       Text(failure ?? "")
     }
   }

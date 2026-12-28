@@ -205,7 +205,7 @@ struct FolderScreen: View {
       if external { pending = destination } else { accept(destination) }
     case .launch: break
     case .unknownVault: failure = "Open this vault first."
-    case .invalid: failure = "This Datalith link could not be opened."
+    case .invalid: failure = "This Datalith link couldn’t be opened."
     }
   }
 
@@ -272,7 +272,7 @@ struct FolderScreen: View {
         folder = next
       } catch {
         loading = nil
-        if let item { lost = item } else { failure = "This folder could not be opened." }
+        if let item { lost = item } else { failure = "This folder couldn’t be opened." }
       }
     }
   }

@@ -85,7 +85,7 @@ struct TaskFilters: Equatable {
   var reverse = false
 
   enum Deadline: String, CaseIterable {
-    case all = "All", overdue = "Overdue", today = "Today", week = "Next 7 days"
+    case all = "All", overdue = "Overdue", today = "Today", week = "Next 7 Days"
     case month = "This Month", later = "After This Month", none = "No Due Date"
 
     var bounds: (from: String, before: String) {

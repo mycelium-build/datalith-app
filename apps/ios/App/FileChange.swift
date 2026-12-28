@@ -90,7 +90,7 @@ extension VaultError {
   var message: String {
     switch self {
     case .Conflict: "A file with that name already exists or was changed elsewhere."
-    case .ReadOnly: "This folder is read-only."
+    case .ReadOnly: "This vault is read-only."
     case .Unavailable: "The file is unavailable. Check the folder and try again."
     case .UnlistedChildren: "This folder contains hidden or unsupported files."
     case .Indexing: "The folder is still being indexed. Try again in a moment."

@@ -64,10 +64,10 @@ struct BaseScreen: View {
           }
         }
         .disabled(saving)
-        .alert("Could Not Save", isPresented: errorAlert) {} message: { Text(failure ?? "") }
+        .alert("Couldn’t Save", isPresented: errorAlert) {} message: { Text(failure ?? "") }
     }
     .onChange(of: failure) { if failure != nil { Feedback.reject() } }
-    .alert("Base", isPresented: yaml ? .constant(false) : errorAlert) {} message: { Text(failure ?? "") }
+    .alert("Couldn’t Save Base", isPresented: yaml ? .constant(false) : errorAlert) {} message: { Text(failure ?? "") }
   }
 
   private func rows(_ size: CGSize) -> some View {
@@ -211,7 +211,7 @@ struct BaseScreen: View {
           yaml = false
         }
         if case .definition(_, _, let text) = change {
-          if validateBase(source: text) != nil { commands?.perform(.notice("Saved with an error.")) }
+          if validateBase(source: text) != nil { commands?.perform(.notice("Saved with a YAML error.")) }
         }
         changed(result)
         failure = result.warning

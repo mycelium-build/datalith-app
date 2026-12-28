@@ -92,7 +92,7 @@ struct NewTaskForm: View {
 
   @ViewBuilder private var field: some View {
     if option == .due {
-      Text(draft.due.isEmpty ? "Which day?" : TaskDate.short(draft.due))
+      Text(draft.due.isEmpty ? "Choose a day" : TaskDate.short(draft.due))
     } else {
       let prefix = option?.prefix ?? ""
       let tag = !prefix.isEmpty

@@ -71,7 +71,7 @@ struct FolderContents: View {
       if value == .active && cell == nil { directory.refresh(navigation, excluding: draft) }
       if value == .inactive { finishCell {} }
     }
-    .alert("This File Could Not Be Opened", isPresented: navigation.errorAlert) {}
+    .alert("Couldn’t Open File", isPresented: navigation.errorAlert) {}
   }
 
   private func fileOperations(_ layout: PanelLayout) -> FileOperations {
