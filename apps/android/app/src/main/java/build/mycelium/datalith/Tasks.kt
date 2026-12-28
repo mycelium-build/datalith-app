@@ -12,7 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.text.TextLayoutResult
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -103,7 +104,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
     val writable = commands.folder.writable
     val find = LocalFind.current
     val doneLast = LocalPreferences.current.doneLast
-    val parsed by remember(source, doneLast) { derivedStateOf { options.rows(source, find.query, doneLast) } }
+    val parsed = remember(source, doneLast, options, find) { derivedStateOf { options.rows(source, find.query, doneLast) } }.value
     var target by remember { mutableStateOf<ULong?>(null) }
     LaunchedEffect(find.flash) {
         target = null
@@ -129,6 +130,16 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
         }
         added = null
     }
+    val keyedRows = remember(parsed.rows) {
+        val counts = mutableMapOf<String, Int>()
+        parsed.rows.map {
+            val label = it.description + "\u0000" + it.tags
+            val number = counts.getOrDefault(label, 0)
+            counts[label] = number + 1
+            "$number:$label" to it
+        }
+    }
+    val motion = MaterialTheme.motionScheme
     val space = with(androidx.compose.ui.platform.LocalDensity.current) { (height / 2).toDp() }
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
         .padding(bottom = if (adding) 128.dp else 0.dp).onSizeChanged { height = it.height }, state = scroll,
@@ -139,14 +150,14 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
             ViewTitle(page) { TaskTools(page) { setAdding(!adding) } }
             TaskStatus(parsed, options)
         }
-        items(parsed.rows, key = { it.line.toLong() }) { row ->
+        items(keyedRows, key = { it.first }) { (_, row) ->
             val accent = colors.accent
             val tint = when (row.line) {
                 target -> Modifier.passageTint(find)
                 added -> Modifier.drawBehind { drawRect(accent.copy(alpha = flash.value)) }
                 else -> Modifier
             }
-            Box(tint) {
+            Column(tint.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
                 TaskItem(row, writable, options, { selected = row }) {
                     commands.folder.ui.tasks.change(page) { toggleTask(it, row.line, LocalDate.now().toString()) }
                 }
@@ -176,7 +187,8 @@ fun TaskTools(page: Page, add: () -> Unit) {
         FilterButton(options.active) { filter = true }
         if (filter) TaskFilters(options, allTasks(page.text.orEmpty())) { filter = false }
     }
-    if (folder.writable) IconButton(add) { PixelIcon("todo-plus", "Add a task") }
+    if (folder.writable) FilledIconButton(add, colors = IconButtonDefaults.filledIconButtonColors(
+        containerColor = colors.accent, contentColor = colors.textOnAccent)) { PixelIcon("plus", "Add a task") }
 }
 
 @Composable
@@ -198,7 +210,7 @@ fun FilterButton(active: Boolean, click: () -> Unit) {
 
 @Composable
 fun FilterChips(filters: Map<String, () -> Unit>) {
-    if (filters.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Tokens.fib5)) {
+    FlowRow(Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5)) {
         filters.forEach { (name, clear) ->
             InputChip(true, clear, { Text(name) }, trailingIcon = { PixelIcon("close", "Remove", small = true) })
         }
@@ -220,12 +232,15 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
     HorizontalDivider(color = colors.hairline)
     Row(Modifier.fillMaxWidth().clickable(enabled = writable, onClick = edit)
         .padding(start = Tokens.fib21 * row.depth.toInt(), top = Tokens.fib3, bottom = Tokens.fib3)) {
-        Checkbox(row.done, { toggle() }, enabled = writable)
+        val change = toggleAction(row.done, toggle)
+        Checkbox(row.done, { change() }, enabled = writable)
         if (row.priority.isNotEmpty()) Text(row.priority, Modifier.padding(top = 12.dp, end = 7.dp),
             color = priorityColor(row.priority), style = styles.uiStrong)
         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.description)), color = if (row.done) colors.textMuted else colors.text,
-                textDecoration = if (row.done) TextDecoration.LineThrough else null)
+            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            val ink = if (row.done) colors.textMuted else colors.text
+            Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.description)), Modifier.strike(row.done, ink) { layout },
+                color = ink, onTextLayout = { layout = it })
             if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = styles.uiSecondary)
         }
         Column(Modifier.padding(top = 12.dp, start = 6.dp, end = 6.dp), horizontalAlignment = Alignment.End) {
@@ -245,7 +260,7 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
 
 @Composable
 private fun TaskStatus(parsed: TaskList, options: TaskOptions) {
-    Text(parsed.progress.replace("complete", "done"), Modifier.padding(Tokens.fib8), colors.textMuted, style = styles.caption)
+    Text(parsed.progress.replace("complete", "done"), Modifier.padding(horizontal = Tokens.fib8, vertical = Tokens.fib2), colors.textMuted, style = styles.caption)
     FilterChips(options.filters)
     if (parsed.rows.isEmpty()) Text("No tasks found.", Modifier.padding(Tokens.fib13), color = colors.textMuted)
     if (parsed.parseErrors.isNotEmpty()) Text("Unreadable lines: " +
