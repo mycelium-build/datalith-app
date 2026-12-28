@@ -177,6 +177,11 @@ fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions
 @Composable
 fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     val drag = remember(actions) { BoardDrag(scroll, actions) }
+    LaunchedEffect(actions) {
+        val path = options.movedPath ?: return@LaunchedEffect
+        val index = sections.indexOfFirst { section -> section.rows.any { it.path == path } }
+        if (index >= 0 && scroll.firstVisibleItemIndex != index) scroll.scrollToItem(index)
+    }
     BoxWithConstraints(Modifier.fillMaxSize().then(drag.boardModifier()).padding(bottom = Tokens.barAndroid + 24.dp)) {
         val width = maxWidth * .78f
         LazyRow(Modifier.fillMaxSize(), state = scroll,
@@ -193,7 +198,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, s
 
 @Composable
 private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOptions, drag: BoardDrag, target: Boolean, width: Dp) {
-    val rows = actions.boardRows(section)
+    val rows = section.rows
     val column = section.board?.toUInt()
     val board = remember(actions, column) { column?.let { actions.data.request.boardColumn(it) } }
     val tint = if (target) Modifier.background(colors.tintSoft).border(Tokens.focusWidth, colors.accent)
@@ -204,6 +209,16 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
     }
     DisposableEffect(scroll) {
         onDispose { options.columnPositions[section.name] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset }
+    }
+    LaunchedEffect(actions, section.name) {
+        val path = options.movedPath ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it.path == path }
+        if (index >= 0) {
+            val info = scroll.layoutInfo
+            val visible = info.visibleItemsInfo.any { it.index == index && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+            if (!visible) scroll.scrollToItem(index, -info.viewportSize.height / 3)
+            options.movedPath = null
+        }
     }
     val find = LocalFind.current
     Column(Modifier.width(width).fillMaxHeight().then(tint).padding(10.dp).pointerInput(scroll, find) {

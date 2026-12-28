@@ -50,6 +50,7 @@ private fun BaseCell.filterValues(): List<String> {
 
 class BaseOptions(val name: String?, val source: String) {
     var horizontal = 0
+    var movedPath: String? = null
     val columnPositions = mutableMapOf<String, Pair<Int, Int>>()
     val filters = mutableStateMapOf<Int, String>()
     var group by mutableIntStateOf(-1)
@@ -78,25 +79,13 @@ class BaseOptions(val name: String?, val source: String) {
     }
 }
 
-class BaseActions(val data: BaseData, val commands: FileCommands, val open: (String) -> Unit) {
+class BaseActions(val data: BaseData, val commands: FileCommands, val open: (String) -> Unit, val options: BaseOptions) {
     val writer get() = commands.bases
     val selected get() = writer.cell?.input
     val writable get() = commands.folder.writable
-    private var moving by mutableStateOf<Pair<BaseRecord, Int>?>(null)
-
     fun move(row: BaseRecord, column: Int, failed: () -> Unit = {}) {
-        if (writer.busy || moving != null) return
-        moving = row to column
-        writer.moveCard(data, row, column) {
-            moving = null
-            failed()
-        }
-    }
-
-    fun boardRows(section: Section): List<BaseRecord> {
-        val (row, column) = moving ?: return section.rows
-        if (section.board == column) return listOf(row) + section.rows
-        return section.rows.filterNot { it.path == row.path }
+        if (writer.busy) return
+        writer.moveCard(data, row, column, { options.movedPath = row.path }, failed)
     }
 
     fun cell(row: BaseRecord, column: Int) {
@@ -140,7 +129,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
                 if (name != null && validateBase(source) == null) TextButton({ name = null }) { Text("First view") }
             }
         } else {
-            val actions = remember(loaded) { BaseActions(loaded, commands, open) }
+            val actions = remember(loaded) { BaseActions(loaded, commands, open, options) }
             Column(Modifier.weight(1f)) {
                 BaseContent(page, scroll, actions, options, { name = it; showBars(); scroll.requestScrollToItem(0) }, { yaml = true })
             }
