@@ -144,7 +144,7 @@ pub fn sync_vault_vectors<P>(
     on_progress: P,
 ) -> Result<SyncStats>
 where
-    P: FnMut(SyncProgress),
+    P: FnMut(SyncProgress) + Send,
 {
     let client = AiClient::new(model, EMBEDDING_TIMEOUT)?;
     sync_incremental(
@@ -171,7 +171,7 @@ pub fn regen_vault_vectors<P>(
     on_progress: P,
 ) -> Result<SyncStats>
 where
-    P: FnMut(SyncProgress),
+    P: FnMut(SyncProgress) + Send,
 {
     let client = AiClient::new(model, EMBEDDING_TIMEOUT)?;
     regen_store(
