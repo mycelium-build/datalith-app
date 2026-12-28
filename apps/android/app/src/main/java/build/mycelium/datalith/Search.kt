@@ -118,7 +118,14 @@ private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
         hit.highlights.forEach { addStyle(SpanStyle(background = colors.highlight), it.start.toInt(), it.end.toInt()) }
     }
     ListItem(onClick = open, leadingContent = { PixelIcon(hit.item.icon) }, trailingContent = {
-        Text(hit.displayScore.toString(), Modifier.background(colors.tintSoft).padding(5.dp), style = styles.caption)
+        val tint = when {
+            hit.displayScore >= 66u -> colors.prioCInk
+            hit.displayScore >= 33u -> colors.prioBInk
+            else -> colors.prioDInk
+        }
+        Text(String.format(java.util.Locale.ROOT, "%.2f", hit.score),
+            Modifier.background(tint.copy(alpha = .15f)).padding(horizontal = Tokens.fib8, vertical = Tokens.fib2),
+            style = styles.caption, color = tint)
     }, supportingContent = {
         Column {
             if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
