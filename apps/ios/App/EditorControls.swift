@@ -183,9 +183,29 @@ final class EditorControls {
   func replaceAll(_ ranges: [NSRange], with text: String) {
     guard let first = ranges.first else { return }
     command { editor in
-      for range in ranges.reversed() { editor.replaceRange(range, with: text) }
+      replaceMatches(ranges.map { ($0, text) }, in: editor)
       editor.selectedRange = NSRange(location: first.location + text.utf16.count, length: 0)
     }
+  }
+
+  // UITextInput can apply keyboard substitutions outside a match when Find has focus.
+  private func replaceMatches(_ edits: [(NSRange, String)], in editor: UITextView) {
+    let storage = editor.textStorage
+    let original = storage.string as NSString
+    var delta = 0
+    var inverse: [(NSRange, String)] = []
+    for (range, text) in edits {
+      let inserted = NSRange(location: range.location + delta, length: text.utf16.count)
+      inverse.append((inserted, original.substring(with: range)))
+      delta += inserted.length - range.length
+    }
+    editor.undoManager?.registerUndo(withTarget: self) { controls in
+      if let editor = controls.editor { controls.replaceMatches(inverse, in: editor) }
+    }
+    storage.beginEditing()
+    for (range, text) in edits.reversed() { storage.replaceCharacters(in: range, with: text) }
+    storage.endEditing()
+    editor.delegate?.textViewDidChange?(editor)
   }
 
   private func command(_ edit: (UITextView) -> Void) {

@@ -92,7 +92,7 @@ struct EditorFind: View {
 
   private func replace() {
     guard let range = matches.selected else { return }
-    controls.replace(range, with: replacement)
+    controls.replaceAll([range], with: replacement)
     update(from: range.location + replacement.utf16.count)
   }
 
