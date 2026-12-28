@@ -71,7 +71,10 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
     }
 
     suspend fun reloadNotes() {
-        if (ui.editing.draft != null) return
+        ui.editing.draft?.let {
+            if (!it.finishing) it.checkForChanges(this)
+            return
+        }
         val opened = ui.tabs.all.mapNotNull { it.page }.filter { it.note != null }.groupBy { it.entry }
         for ((entry, pages) in opened) {
             if (entry.path !in files) continue

@@ -12,7 +12,7 @@ class Draft(val page: Page, cursor: Int) {
         private set
     var start by mutableIntStateOf(cursor)
     var end by mutableIntStateOf(cursor)
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<VaultException?>(null)
     var finishing by mutableStateOf(false)
     private var expected = page.source
     private val lock = Mutex()
@@ -22,26 +22,38 @@ class Draft(val page: Page, cursor: Int) {
     suspend fun save(write: suspend (String, String) -> Unit) = lock.withLock {
         val next = source
         if (next != expected) {
-            write(expected, next)
-            expected = next
+            withContext(NonCancellable) {
+                write(expected, next)
+                expected = next
+            }
+        }
+    }
+
+    suspend fun checkForChanges(folder: Folder): Boolean = lock.withLock {
+        try {
+            val current = withContext(Dispatchers.IO) { folder.vault.readText(page.entry.path) }
+            if (current != expected) throw VaultException.Conflict()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e as? VaultException ?: VaultException.Unavailable()
+            false
         }
     }
 
     suspend fun flush(folder: Folder): Boolean {
         return try {
             save { previous, next ->
-                withContext(Dispatchers.IO + NonCancellable) {
+                withContext(Dispatchers.IO) {
                     folder.vault.save(page.entry.path, previous, next)
                 }
             }
             true
         } catch (e: CancellationException) {
             throw e
-        } catch (_: VaultException.Conflict) {
-            error = "This file changed elsewhere. Save your changes in a separate note?"
-            false
-        } catch (_: Exception) {
-            error = "The note could not be saved. You can keep a separate copy."
+        } catch (e: Exception) {
+            error = e as? VaultException ?: VaultException.Unavailable()
             false
         }
     }
@@ -64,24 +76,29 @@ class Editing(private val folder: Folder) {
         }
     }
 
-    suspend fun finish(copy: Boolean = false) {
+    suspend fun finish(copy: Boolean = false, useOther: Boolean = false) {
         val current = draft ?: return
         if (current.finishing) return
         current.finishing = true
         try {
             val entry = current.page.entry
-            if (copy) {
+            val copyPage = if (copy) {
                 val path = withContext(Dispatchers.IO) { folder.vault.saveCopy(entry.path, current.source) }
                 folder.refresh()
-                folder.ui.tabs.show(folder.read(folder.files.getValue(path)), Visit.NewTab)
-            } else if (!current.flush(folder)) return
+                folder.read(folder.files.getValue(path))
+            } else null
+            if (!copy && !useOther) {
+                if (current.error != null && !current.checkForChanges(folder)) return
+                if (!current.flush(folder)) return
+            }
             val updated = folder.read(entry)
             folder.ui.tabs.all.filter { it.page?.entry == entry }.forEach { it.reload(updated) }
+            if (copyPage != null) folder.ui.tabs.show(copyPage, Visit.Open)
             draft = null
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            current.error = "Could not finish saving. Your text is still open."
+            current.error = VaultException.Unavailable()
         } finally {
             current.finishing = false
         }

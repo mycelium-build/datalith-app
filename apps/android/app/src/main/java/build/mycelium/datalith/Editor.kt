@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun Editor(folder: Folder, draft: Draft) {
@@ -29,8 +30,8 @@ fun Editor(folder: Folder, draft: Draft) {
     val keyboard = { pad = false; find = false; field.keyboard(true) }
     BackHandler { if (pad || find) keyboard() else done() }
     LaunchedEffect(draft) {
-        snapshotFlow { draft.source }.collect {
-            delay(300)
+        snapshotFlow { draft.source }.collectLatest {
+            delay(450)
             if (draft.error == null && !draft.finishing) draft.flush(folder)
         }
     }
@@ -44,6 +45,7 @@ fun Editor(folder: Folder, draft: Draft) {
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.marginAndroid),
             update = { it.style(ink); it.isEnabled = !draft.finishing },
         )
+        if (draft.error != null) SaveError(folder.ui.editing, draft)
         if (find) {
             FindReplace(field, draft.source, keyboard)
         } else {
@@ -55,14 +57,36 @@ fun Editor(folder: Folder, draft: Draft) {
             if (pad) Gamepad(field, draft)
         }
     }
-    draft.error?.let { message ->
-        AlertDialog(onDismissRequest = { draft.error = null }, text = { Text(message) },
-            confirmButton = {
-                TextButton(onClick = { scope.launch { folder.ui.editing.finish(copy = true) } }) { Text("Save a copy") }
-            },
-            dismissButton = { TextButton({ draft.error = null }) { Text("Keep editing") } },
-        )
+}
+
+@Composable
+private fun SaveError(editing: Editing, draft: Draft) {
+    val scope = rememberCoroutineScope()
+    val conflict = draft.error is VaultException.Conflict
+    var asking by remember(conflict) { mutableStateOf(conflict) }
+    Column(Modifier.padding(horizontal = Tokens.marginAndroid)) {
+        Text(if (conflict) "Changed elsewhere. Your draft is still here." else "Couldn’t save. Your draft is still here.",
+            color = colors.danger, style = styles.uiSecondary)
+        if (conflict) TextButton({ asking = true }) { Text("Resolve") }
+        else Row {
+            TextButton({ scope.launch { editing.finish(copy = true) } }) { Text("Save a Copy") }
+            TextButton({ scope.launch { editing.finish() } }) { Text("Try Again") }
+        }
     }
+    if (asking) AlertDialog(onDismissRequest = { asking = false },
+        title = { Text("“${draft.page.entry.title}” changed elsewhere") },
+        text = { Text("Another device changed this note while you were writing. Which version do you want to keep?") },
+        confirmButton = {
+            TextButton({ scope.launch { editing.finish(copy = true) } }) { Text("Keep Both") }
+        },
+        dismissButton = {
+            Column {
+                TextButton({ scope.launch { editing.finish(useOther = true) } }) {
+                    Text("Use the Other Version", color = colors.danger)
+                }
+                TextButton({ asking = false }) { Text("Keep Writing") }
+            }
+        })
 }
 
 @Composable
