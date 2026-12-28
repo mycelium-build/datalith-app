@@ -197,7 +197,7 @@ struct VaultSearch: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .contentShape(Rectangle())
     }
-    .buttonStyle(SearchResultStyle())
+    .buttonStyle(TouchStyle())
     .overlay(alignment: .bottom) { Colors.hairline.frame(height: Tokens.borderWidth) }
   }
 
@@ -209,15 +209,43 @@ struct VaultSearch: View {
     return result
   }
 
-  private func snippet(_ hit: RankedHit) -> AttributedString {
-    var result = AttributedString(hit.snippet)
-    for match in hit.highlights { result.highlight(match.bounds) }
-    return result
+  private func readable(_ entry: Entry, body: String, original: String, terms: [String]) -> String {
+    if entry.icon == "todo" {
+      let descriptions = body.replacing(/(?:^|\s)(?:x\s+)?(?:\([A-Z]\)\s+)?(?:\d{4}-\d\d-\d\d\s+){1,2}/, with: " · ")
+      if terms.allSatisfy({ descriptions.localizedStandardContains($0) }) { return descriptions }
+    }
+    if entry.path.hasSuffix(".base") {
+      let names = body.matches(of: /\bname:\s*["']?([^"'\[\]{}:]+?)(?=\s+[\w.-]+:|\s+- |["'…]|$)/)
+        .map { String($0.1) }
+      return (names + terms.filter { word in !names.contains { $0.localizedStandardContains(word) } })
+        .joined(separator: " · ")
+    }
+    if !terms.isEmpty && !terms.contains(where: { body.localizedStandardContains($0) }) {
+      return terms.joined(separator: " · ")
+    }
+    return body
   }
-}
 
-private struct SearchResultStyle: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.background(configuration.isPressed ? Color.gray.opacity(0.28) : .clear)
+  private func snippet(_ hit: RankedHit) -> AttributedString {
+    let raw = hit.snippet
+    let terms = hit.highlights.map { (raw as NSString).substring(with: $0.bounds) }
+    let body = raw.replacing(/^\s*---\s+.*?\s+---\s*/, with: "")
+    let words = readable(hit.item, body: body, original: raw, terms: terms)
+    let text = words
+      .replacing(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/) { String($0.2) }
+      .replacing(/!?\[([^\]]+)\]\([^)]+\)/) { String($0.1) }
+      .replacing(/(?:^|\s)(?:#{1,6}|[-*] \[[ xX]\]|---+|>\s|\x60{3}[^ ]*)\s*/, with: " ")
+      .replacing(/(?:\|\s*:?-+:?\s*)+\|?/, with: " ")
+      .replacing(/\s*\|+\s*/, with: " · ")
+      .replacing(/\[\[|\]\]|\*\*|__|\x60/, with: "")
+      .replacing(/\s+/, with: " ")
+      .trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+    var result = AttributedString(text)
+    for word in Set(terms) where !word.isEmpty {
+      for range in TextMatches(word, in: text, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
+        result.highlight(range)
+      }
+    }
+    return result
   }
 }

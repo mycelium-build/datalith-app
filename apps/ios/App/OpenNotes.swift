@@ -54,13 +54,13 @@ struct OpenNotes: View {
             }
             .foregroundStyle(Colors.text)
             .padding(.trailing, Tokens.iconLg)
-            if let document { preview(document.content) }
+            if let document { preview(document) }
           }
           .padding(Tokens.fib13)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TouchStyle(card: true))
         .accessibilityLabel(title)
         .accessibilityAddTraits(active ? .isSelected : [])
       }
@@ -71,7 +71,7 @@ struct OpenNotes: View {
             .frame(width: Tokens.rowIos, height: Tokens.rowIos)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TouchStyle())
         .accessibilityLabel("Close \(title)")
       }
       .overlay {
@@ -81,15 +81,24 @@ struct OpenNotes: View {
       }
   }
 
-  @ViewBuilder private func preview(_ content: OpenDocument.Content) -> some View {
-    switch content {
+  @ViewBuilder private func preview(_ document: OpenDocument) -> some View {
+    switch document.content {
     case .image(let image):
       if let image { Image(uiImage: image).resizable().scaledToFit() }
     case .text(let source):
-      excerpt(source)
+      if document.entry.icon == "todo" {
+        let list = tasks(source: source, filter: .all, priority: "", sort: .fileOrder, reverse: false, query: "")
+        excerpt(list.rows.prefix(8).map(\.description).joined(separator: "\n"))
+      } else {
+        let names = source.split(whereSeparator: \.isNewline).compactMap { line in
+          line.firstMatch(of: /^\s*(?:-\s*)?name:\s*(.+)$/).map {
+            String($0.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+          }
+        }
+        excerpt(names.prefix(8).joined(separator: "\n"))
+      }
     case .note(let reading):
-      let lines = reading.paragraphs.prefix(8).map { $0.prefix + $0.runs.map(\.value).joined() }
-      excerpt(lines.joined(separator: "\n"))
+      excerpt(reading.paragraphs.lazy.map(\.previewText).filter { !$0.isEmpty }.prefix(8).joined(separator: "\n"))
     }
   }
 
@@ -219,7 +228,7 @@ struct TabletTabs: View {
           .background(Colors.surfaceControl, in: Circle())
           .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .buttonStyle(TouchStyle())
       .accessibilityLabel("New Tab")
     }.frame(height: Tokens.rowIos)
   }
@@ -238,7 +247,7 @@ struct TabletTabs: View {
         .frame(maxWidth: .infinity, minHeight: Tokens.fib34 - 4)
         .contentShape(Capsule())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
     .foregroundStyle(active ? Colors.text : Colors.textMuted)
     .background(active ? Colors.surfaceBar : .clear, in: Capsule())
     .accessibilityAddTraits(active ? .isSelected : [])

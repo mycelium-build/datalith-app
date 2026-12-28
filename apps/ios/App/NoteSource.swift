@@ -52,6 +52,17 @@ struct ReadingRow {
     return 0
   }
 
+  var previewText: String {
+    switch block.content {
+    case .code(_, let value): return value
+    case .table(let headers, let rows):
+      return ([headers] + rows.prefix(3)).map { cells in
+        cells.map { $0.map(\.value).joined() }.joined(separator: " · ")
+      }.joined(separator: "\n")
+    default: return runs.map(\.value).joined()
+    }
+  }
+
   var runs: [NoteSpan] {
     switch block.content {
     case .heading(_, let spans), .paragraph(let spans): spans
