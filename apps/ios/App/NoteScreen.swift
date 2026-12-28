@@ -84,9 +84,7 @@ struct NoteScreen: View {
       await Task.yield()
       if !Task.isCancelled { onScroll(initial.position) }
     }
-    .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars) {
-      if document.headings != nil { finding = true }
-    })
+    .modifier(scroll(top))
     .overlay(alignment: .top) {
       if finding {
         FindInView(query: $query, count: matches.count, move: move) {
@@ -125,6 +123,13 @@ struct NoteScreen: View {
     .contentMargins(.top, margin, for: .scrollContent)
     .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
     .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
+  }
+
+  private func scroll(_ top: CGFloat) -> DocumentScroll {
+    let canFind = !finding && document.headings != nil
+    return DocumentScroll(phone: layout.phone, searchTop: canFind ? top : nil, hideBars: hideBars) {
+      finding = true
+    }
   }
 
   private func reveal() async {

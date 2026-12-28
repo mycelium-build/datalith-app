@@ -22,7 +22,7 @@ final class ReaderNavigation {
   func closeDrawer() { drawer = nil }
 
   func hideBars(_ hidden: Bool) {
-    if barsHidden != hidden { withAnimation(.snappy) { barsHidden = hidden } }
+    if barsHidden != hidden { withAnimation(.easeInOut(duration: 0.22)) { barsHidden = hidden } }
   }
 
   func panel(_ layout: PanelLayout) -> Panel? {

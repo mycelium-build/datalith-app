@@ -84,7 +84,7 @@ struct BaseScreen: View {
       .frame(height: data?.view.kind == .kanban ? max(Tokens.rowIos * 5, size.height - top) : nil, alignment: .top)
     }
     .contentMargins(.top, top, for: .scrollContent)
-    .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars, onDrag: { finishCell {} }) {
+    .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars, onDrag: { finishCell {} }) {
       finding = true
     })
     .safeAreaInset(edge: .bottom) {

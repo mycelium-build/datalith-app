@@ -66,7 +66,7 @@ struct TaskScreen: View {
       if let passage { await reveal(passage) }
     }
     .contentMargins(.top, top, for: .scrollContent)
-    .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars) { finding = true })
+    .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars) { finding = true })
     .safeAreaInset(edge: .bottom) { bottom }
     .toolbar {
       tools
