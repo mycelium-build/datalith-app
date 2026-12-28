@@ -72,7 +72,7 @@ struct NoteEditor: View {
     .onChange(of: phase) { _, value in
       if value != .active { draft.flush() }
     }
-    .onChange(of: draft.error) { _, error in
+    .onChange(of: draft.error, initial: true) { _, error in
       if error != nil { Feedback.reject() }
       conflict = error == .Conflict
     }

@@ -19,3 +19,8 @@ struct FileDraft<Value: Codable> {
 
   func clear() { UserDefaults.standard.removeObject(forKey: key) }
 }
+
+struct StoredText: Codable {
+  let original: String
+  let text: String
+}

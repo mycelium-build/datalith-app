@@ -21,7 +21,7 @@ struct BaseScreen: View {
   @State private var failure: String?
   @State private var yaml = false
   @State private var conflict = false
-  private var storedDraft: FileDraft<YAMLDraft> { FileDraft(folder, entry) }
+  private var storedDraft: FileDraft<StoredText> { FileDraft(folder, entry) }
   @State private var finding = false
   @State private var saving = false
   @State private var moving = false

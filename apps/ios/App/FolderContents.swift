@@ -286,7 +286,7 @@ struct FolderContents: View {
   private func beginEditing(_ cursor: Int) {
     guard let document = navigation.document, let source = document.source else { return }
     navigation.beforeEditing()
-    draft = NoteDraft(entry: document.entry, source: source.text, cursor: cursor, vault: folder.vault)
+    draft = NoteDraft(entry: document.entry, source: source.text, cursor: cursor, folder: folder)
   }
 
   @discardableResult private func finishEditing(_ draft: NoteDraft, path: String, layout: PanelLayout) async -> Bool {

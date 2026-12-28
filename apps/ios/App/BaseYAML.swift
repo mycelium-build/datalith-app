@@ -1,22 +1,17 @@
 import SwiftUI
 
-struct YAMLDraft: Codable {
-  let original: String
-  let text: String
-}
-
 struct BaseYAML: View {
   let entry: Entry
   @State private var original: String
   @Environment(\.scenePhase) private var phase
   @Binding private var conflict: Bool
-  let stored: FileDraft<YAMLDraft>
+  let stored: FileDraft<StoredText>
   let save: (BaseChange) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var draft: YAMLText
   @State private var discard = false
 
-  init(entry: Entry, original: String, data: BaseSnapshot?, stored: FileDraft<YAMLDraft>,
+  init(entry: Entry, original: String, data: BaseSnapshot?, stored: FileDraft<StoredText>,
     conflict: Binding<Bool>, save: @escaping (BaseChange) -> Void) {
     self.entry = entry
     self.stored = stored
@@ -86,7 +81,7 @@ struct BaseYAML: View {
       .onChange(of: phase) { _, value in
         if value != .active {
           if draft.text.utf8.elementsEqual(original.utf8) { stored.clear() }
-          else { stored.save(YAMLDraft(original: original, text: draft.text)) }
+          else { stored.save(StoredText(original: original, text: draft.text)) }
         }
       }
       .alert("“\(entry.title)” changed elsewhere", isPresented: $conflict) {

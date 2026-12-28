@@ -45,6 +45,8 @@ final class NoteDraft {
   let entry: Entry
   @ObservationIgnored private(set) var cursor: Int
   private let writer: DraftWriter
+  private let stored: FileDraft<StoredText>
+  @ObservationIgnored private var original: String
   @ObservationIgnored private weak var controls: EditorControls?
   @ObservationIgnored private var pending: Task<Void, Never>?
   @ObservationIgnored private var revision = 0
@@ -52,11 +54,20 @@ final class NoteDraft {
   private(set) var error: VaultError?
   private(set) var finishing = false
 
-  init(entry: Entry, source: String, cursor: Int, vault: MobileVault) {
+  init(entry: Entry, source: String, cursor: Int, folder: OpenFolder) {
     self.entry = entry
-    self.source = source
-    self.cursor = min(cursor, source.utf16.count)
-    writer = DraftWriter(vault: vault, path: entry.path, original: source)
+    let storage = FileDraft<StoredText>(folder, entry)
+    stored = storage
+    let copy = storage.read()
+    let text = copy?.text ?? source
+    original = source
+    self.source = text
+    self.cursor = min(cursor, text.utf16.count)
+    writer = DraftWriter(vault: folder.vault, path: entry.path, original: source)
+    if let copy, !text.utf8.elementsEqual(source.utf8) {
+      if copy.original.utf8.elementsEqual(source.utf8) { edited(text) }
+      else { original = copy.original; error = .Conflict }
+    } else if copy != nil { storage.clear() }
   }
 
   func rememberCursor(_ location: Int) { if location != NSNotFound { cursor = location } }
@@ -71,7 +82,6 @@ final class NoteDraft {
     source = text
     revision += 1
     pending?.cancel()
-    guard error == nil else { return }
     pending = Task {
       try? await Task.sleep(for: .milliseconds(450))
       if !Task.isCancelled { await persist() }
@@ -79,21 +89,43 @@ final class NoteDraft {
   }
 
   func flush() {
-    guard !finishing, error == nil else { return }
+    guard !finishing else { return }
     pending?.cancel()
+    storeChanges()
     pending = Task { await persist() }
   }
 
+  private func storeChanges() {
+    if source.utf8.elementsEqual(original.utf8) { stored.clear() }
+    else { stored.save(StoredText(original: original, text: source)) }
+  }
+
   private func persist() async {
+    guard !finishing, !Task.isCancelled else { return }
+    storeChanges()
+    guard error != .Conflict else { return }
     let version = revision
-    do { try await writer.save(source, revision: version) }
-    catch {
-      if version == revision && !Task.isCancelled { self.error = error as? VaultError ?? .Unavailable }
+    let text = source
+    do {
+      try await writer.save(text, revision: version)
+      guard !finishing else { return }
+      original = text
+      storeChanges()
+      if version == revision && error != .Conflict { error = nil }
+    } catch {
+      guard version == revision, !Task.isCancelled else { return }
+      self.error = error as? VaultError ?? .Unavailable
+      if self.error != .Conflict {
+        pending = Task { [weak self] in
+          do { try await Task.sleep(for: .seconds(3)) } catch { return }
+          await self?.persist()
+        }
+      }
     }
   }
 
   func checkForChanges() {
-    guard !finishing else { return }
+    guard !finishing, error != .Conflict else { return }
     Task {
       do { try await writer.checkForChanges() }
       catch { if !finishing { self.error = error as? VaultError ?? .Unavailable } }
@@ -110,28 +142,34 @@ final class NoteDraft {
     pending?.cancel()
     finishing = true
     controls?.resign()
+    stored.clear()
     done(entry.path)
   }
 
   func finish(copy: Bool, done: @escaping (String) -> Void) {
-    guard !finishing else { return }
+    guard !finishing, copy || error != .Conflict else { return }
     controls?.resign()
     pending?.cancel()
     finishing = true
-    let retrying = error != nil
+    storeChanges()
+    let previousError = error
     error = nil
     Task {
       do {
         if copy {
-          done(try await writer.copy(source))
+          let path = try await writer.copy(source)
+          stored.clear()
+          done(path)
         } else {
-          if retrying { try await writer.checkForChanges() }
+          if previousError != nil { try await writer.checkForChanges() }
           try await writer.save(source, revision: revision)
+          stored.clear()
           done(entry.path)
         }
       } catch {
         finishing = false
-        self.error = error as? VaultError ?? .Unavailable
+        self.error = copy && previousError == .Conflict ? .Conflict : (error as? VaultError ?? .Unavailable)
+        if self.error != .Conflict { flush() }
       }
     }
   }
