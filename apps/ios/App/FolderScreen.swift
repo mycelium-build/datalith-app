@@ -185,7 +185,11 @@ struct FolderScreen: View {
   private func remember(_ folder: OpenFolder, replacing item: SavedFolder?) {
     do {
       let saved = try SavedFolder(folder.root, cloud: folder.provider.inICloud)
-      recent = [saved] + SavedFolder.recent.filter { $0.id != item?.id && $0.id != saved.id }
+      recent = [saved] + SavedFolder.recent.filter { previous in
+        guard previous.id != item?.id, previous.id != saved.id else { return false }
+        let currentPath = try? previous.resolve().standardizedFileURL.path
+        return currentPath != saved.id
+      }
       try SavedFolder.save(recent)
     } catch { failure = "This folder couldn’t be added to Recents." }
   }
