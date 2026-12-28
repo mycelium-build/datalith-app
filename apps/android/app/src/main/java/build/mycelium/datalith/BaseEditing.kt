@@ -88,10 +88,14 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
 }
 
 @Composable
-fun YamlEditor(page: Page, close: () -> Unit, saved: () -> Unit) {
+fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     val commands = LocalFiles.current
     val original = remember { page.text.orEmpty() }
-    val draft = remember { Draft(Page(page.entry, source = original), 0) }
+    val draft = remember {
+        val error = validateBase(original)
+        val cursor = if (error == null) yamlViewEnd(original, view) else yamlLineEnd(original, error.line.toInt() - 1)
+        Draft(Page(page.entry, source = original), cursor)
+    }
     val context = LocalContext.current
     val mono = styles.codeResource
     val field = remember { SourceField(context, draft, yaml = true).apply { typeface = resources.getFont(mono) } }
@@ -116,12 +120,12 @@ fun YamlEditor(page: Page, close: () -> Unit, saved: () -> Unit) {
                     IconButton(cancel) { PixelIcon("close", "Cancel") }
                     Text(page.entry.displayTitle, Modifier.weight(1f), style = styles.uiStrong)
                 }
-                AndroidView({ field.apply { post { keyboard(true) } } },
+                AndroidView({ field.apply { post { keyboard(true); positionYaml() } } },
                     Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = { it.style(palette) })
                 issue?.let { error ->
                     Text("Line ${error.line} · ${error.message}", Modifier.clickable {
-                        val layout = field.layout ?: return@clickable
-                        field.setSelection(layout.getLineStart((error.line.toInt() - 1).coerceIn(0, layout.lineCount - 1)))
+                        field.setSelection(yamlLineEnd(draft.source, error.line.toInt() - 1))
+                        field.positionYaml()
                     }.padding(Tokens.fib13), color = colors.danger)
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
@@ -155,7 +159,7 @@ private fun YamlBar(field: SourceField) {
         listOf(":", "-").forEach { symbol ->
             TextButton({ field.insert(symbol) }, Modifier.weight(1f)) { Text(symbol, style = styles.code, color = colors.text) }
         }
-        Key("undo", "Undo") { field.onTextContextMenuItem(android.R.id.undo) }
+        Key("undo", "Undo", enabled = field.undoAvailable) { field.onTextContextMenuItem(android.R.id.undo) }
         Key("redo", "Redo", enabled = field.canRedo) { field.onTextContextMenuItem(android.R.id.redo) }
     }
 }
@@ -167,4 +171,12 @@ private fun SourceField.indentYaml(indent: Boolean) {
         if (indent) "  $it" else it.removePrefix("  ")
     }
     text.replace(start, end, replacement)
+}
+
+private fun SourceField.positionYaml() {
+    post {
+        val lines = layout ?: return@post
+        val top = lines.getLineTop(lines.getLineForOffset(selectionStart))
+        scrollTo(0, (top - (70 * resources.displayMetrics.density).toInt()).coerceIn(0, (lines.height - height).coerceAtLeast(0)))
+    }
 }

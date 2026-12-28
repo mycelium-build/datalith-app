@@ -147,7 +147,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
             writer.cell?.let { edit -> key(edit) { CellSession(writer, edit) } }
         }
     }
-    if (yaml) YamlEditor(page, close = { yaml = false }, saved = { yaml = false; name = null })
+    if (yaml) YamlEditor(page, data?.info?.selected?.toInt() ?: 0, close = { yaml = false }, saved = { yaml = false })
 }
 
 @Composable

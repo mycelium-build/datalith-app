@@ -31,3 +31,30 @@ fun yamlEnter(source: String, cursor: Int, end: Int): EditorChange {
     val at = (from + insert.length).toUInt()
     return EditorChange(source.replaceRange(from, end, insert), at, at)
 }
+
+fun yamlLineEnd(source: String, line: Int): Int {
+    var start = 0
+    repeat(line.coerceAtLeast(0)) {
+        val next = source.indexOf('\n', start)
+        if (next < 0) return source.length
+        start = next + 1
+    }
+    return source.indexOf('\n', start).takeIf { it >= 0 } ?: source.length
+}
+
+fun yamlViewEnd(source: String, index: Int): Int {
+    val lines = source.lines()
+    val root = lines.indexOfFirst { it.substringBefore('#').trimEnd() == "views:" }
+    if (root < 0) return 0
+    var count = 0
+    var depth: Int? = null
+    for (i in root + 1 until lines.size) {
+        val line = YamlLine(lines[i])
+        if (line.text.isBlank() || line.text.startsWith('#')) continue
+        if (!line.dash && line.indent.isEmpty()) break
+        if (!line.dash) continue
+        if (depth == null) depth = line.depth
+        if (depth == line.depth && count++ == index) return yamlLineEnd(source, i)
+    }
+    return 0
+}
