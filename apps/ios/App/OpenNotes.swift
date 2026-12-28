@@ -84,7 +84,7 @@ struct OpenNotes: View {
   @ViewBuilder private func preview(_ content: OpenDocument.Content) -> some View {
     switch content {
     case .image(let image):
-      Image(uiImage: image).resizable().scaledToFit()
+      if let image { Image(uiImage: image).resizable().scaledToFit() }
     case .text(let source):
       excerpt(source)
     case .note(let reading):

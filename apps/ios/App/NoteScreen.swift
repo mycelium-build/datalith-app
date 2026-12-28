@@ -4,7 +4,7 @@ struct OpenDocument {
   enum Content {
     case note(NoteSource)
     case text(String)
-    case image(UIImage)
+    case image(UIImage?)
   }
 
   let entry: Entry
@@ -26,10 +26,7 @@ extension OpenDocument {
     self.entry = entry
     switch entry.icon {
     case "image":
-      guard let image = UIImage(data: try folder.provider.read(path: entry.path)) else {
-        throw VaultError.Unavailable
-      }
-      content = .image(image)
+      content = .image(UIImage(data: try folder.provider.read(path: entry.path)))
       headings = nil
     case "note":
       let text = try folder.vault.readText(path: entry.path)
@@ -195,7 +192,9 @@ struct NoteScreen: View {
       }
     case .text(let source):
       Text(source).textStyle(.body)
-    case .image(let image):
+    case .image(nil):
+      MissingImage(target: document.entry.path)
+    case .image(let image?):
       ZoomableImage(bitmap: image, label: document.entry.title)
         .frame(maxWidth: .infinity, minHeight: max(0, layout.fullHeight - 2 * (top + Tokens.barIos)))
     }

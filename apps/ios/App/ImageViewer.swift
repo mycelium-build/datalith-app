@@ -27,15 +27,7 @@ struct NoteImage: View {
     if let bitmap {
       ZoomableImage(bitmap: bitmap, label: alt.isEmpty ? target : alt)
     } else if failed {
-      HStack(spacing: Tokens.fib13) {
-        PixelIcon(.image)
-        VStack(alignment: .leading) {
-          Text("Image unavailable").textStyle(.uiStrong)
-          Text(target).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
-        }
-      }
-      .padding(Tokens.fib13).frame(maxWidth: .infinity, alignment: .leading)
-      .background(Colors.surfaceSunken)
+      MissingImage(target: target)
     } else {
       placeholder.task(id: path) {
         let data = await Task.detached { [provider, path] in
@@ -56,6 +48,21 @@ struct NoteImage: View {
     } else {
       ProgressView()
     }
+  }
+}
+
+struct MissingImage: View {
+  let target: String
+  var body: some View {
+    HStack(spacing: Tokens.fib13) {
+      PixelIcon(.image)
+      VStack(alignment: .leading) {
+        Text("Image unavailable").textStyle(.uiStrong)
+        Text(target).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+      }
+    }
+    .padding(Tokens.fib13).frame(maxWidth: .infinity, alignment: .leading)
+    .background(Colors.surfaceSunken)
   }
 }
 
@@ -80,9 +87,10 @@ struct ImagePreview {
 
 struct ImageViewport: UIViewRepresentable {
   let preview: ImagePreview
+  let close: () -> Void
 
   func makeUIView(context: Context) -> ImageScrollView {
-    ImageScrollView(bitmap: preview.bitmap, filename: preview.filename)
+    ImageScrollView(bitmap: preview.bitmap, filename: preview.filename, close: close)
   }
   func updateUIView(_ view: ImageScrollView, context: Context) {}
 }
@@ -91,10 +99,17 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
   private let picture: UIImageView
   private var viewport = CGSize.zero
 
-  init(bitmap: UIImage, filename: String) {
+  private let close: () -> Void
+  private lazy var pull = UIPanGestureRecognizer(target: self, action: #selector(pullDown))
+
+  init(bitmap: UIImage, filename: String, close: @escaping () -> Void) {
+    self.close = close
     picture = UIImageView(image: bitmap)
     super.init(frame: .zero)
     delegate = self
+    backgroundColor = .black
+    pull.maximumNumberOfTouches = 1
+    addGestureRecognizer(pull)
     contentInsetAdjustmentBehavior = .never
     maximumZoomScale = 8
     bouncesZoom = false
@@ -112,6 +127,27 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
   }
   required init?(coder: NSCoder) { nil }
 
+  override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+    guard gesture === pull else { return super.gestureRecognizerShouldBegin(gesture) }
+    let velocity = pull.velocity(in: self)
+    return zoomScale == minimumZoomScale && velocity.y > abs(velocity.x)
+  }
+
+  @objc private func pullDown() {
+    let y = max(0, pull.translation(in: self).y)
+    if pull.state == .ended && y > 90 { close(); return }
+    if pull.state == .changed || pull.state == .began {
+      layer.sublayerTransform = CATransform3DMakeTranslation(0, y, 0)
+      backgroundColor = UIColor.black.withAlphaComponent(max(0.35, 1 - y / 400))
+    } else {
+      UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.22,
+                     delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+        self.layer.sublayerTransform = CATransform3DIdentity
+        self.backgroundColor = .black
+      }
+    }
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     // The native toolbar can resize the viewport during a pan on Duo. Keep
@@ -128,7 +164,10 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
   }
 
   func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
-  func scrollViewDidZoom(_ scrollView: UIScrollView) { centerPicture() }
+  func scrollViewDidZoom(_ scrollView: UIScrollView) {
+    pull.isEnabled = zoomScale == minimumZoomScale
+    centerPicture()
+  }
 
   private func centerPicture() {
     let x = max(0, (bounds.width - picture.frame.width) / 2)

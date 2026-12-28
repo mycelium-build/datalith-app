@@ -80,10 +80,13 @@ struct FolderContents: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .top) {
           if let preview {
-            ImageViewport(preview: preview).background(Color.black)
+            ImageViewport(preview: preview) { self.preview = nil }
               .overlay(alignment: .topLeading) {
-                Button("Close", systemImage: "xmark") { self.preview = nil }
-                  .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
+                Button { self.preview = nil } label: {
+                  Image(systemName: "xmark").frame(width: 32, height: 32)
+                }
+                  .accessibilityLabel("Close")
+                  .buttonStyle(.glass).buttonBorderShape(.circle)
                   .padding(.leading, Tokens.marginIos)
                   .padding(.top, layout.insets.top + Tokens.fib8)
               }
