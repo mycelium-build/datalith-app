@@ -1,5 +1,29 @@
 import SwiftUI
 
+struct BaseViewMenu: View {
+  let views: [BaseViewName]
+  let current: BaseViewName
+  let select: (String) -> Void
+
+  var body: some View {
+    Menu {
+      ForEach(views, id: \.name) { view in
+        Button {
+          if view.name != current.name { select(view.name) }
+        } label: { Label { Text(view.name) } icon: { view.kind.icon.image() } }
+      }
+    } label: {
+      HStack(spacing: Tokens.fib8) {
+        PixelIcon(current.kind.icon, size: Tokens.iconSm)
+        Text(current.name).textStyle(.ui)
+        PixelIcon(.chevronDown, size: Tokens.iconSm)
+      }
+      .frame(minHeight: Tokens.rowIos)
+      .foregroundStyle(Colors.textMuted)
+    }
+  }
+}
+
 struct BaseMenu: View {
   let data: BaseSnapshot
   @Binding var options: BaseOptions

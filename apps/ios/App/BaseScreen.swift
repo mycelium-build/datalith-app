@@ -92,28 +92,17 @@ struct BaseScreen: View {
     VStack(alignment: .leading, spacing: Tokens.fib13) {
       FileTitle(entry: entry)
       if let snapshot {
-        Menu {
-          ForEach(snapshot.views, id: \.name) { view in
-            Button {
-              guard view.name != snapshot.view.name else { return }
-              options = BaseOptions()
-              selected = nil
-              findingNode = false
-              finding = false
-              viewName = view.name
-            } label: { Label { Text(view.name) } icon: { view.kind.icon.image() } }
-          }
-        } label: {
-          HStack(spacing: Tokens.fib8) {
-            PixelIcon(snapshot.view.kind.icon, size: Tokens.iconSm)
-            Text(snapshot.view.name).textStyle(.ui)
-            PixelIcon(.chevronDown, size: Tokens.iconSm)
-          }
-          .frame(minHeight: Tokens.rowIos)
-          .foregroundStyle(Colors.textMuted)
-        }
+        BaseViewMenu(views: snapshot.views, current: snapshot.view, select: selectView)
       }
     }.padding(.horizontal, Tokens.marginIos)
+  }
+
+  private func selectView(_ name: String) {
+    options = BaseOptions()
+    selected = nil
+    findingNode = false
+    finding = false
+    viewName = name
   }
 
   @ToolbarContentBuilder private var tools: some ToolbarContent {
