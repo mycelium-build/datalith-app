@@ -74,7 +74,7 @@ struct FolderScreen: View {
   }
 
   @ViewBuilder private var content: some View {
-    if let loading {
+    if let loading, folder == nil {
       loadingView(loading)
     } else if let lost {
       missing(lost)
@@ -86,6 +86,17 @@ struct FolderScreen: View {
           switching = true
         })
       .id(folder.root)
+      .disabled(loading != nil)
+      .overlay {
+        if let loading, loading.showProgress {
+          loadingView(loading).background(Colors.surface, in: RoundedRectangle(cornerRadius: Tokens.fib13))
+        }
+      }
+      .task(id: loading.map(ObjectIdentifier.init)) {
+        guard let loading else { return }
+        do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+        loading.revealProgress()
+      }
     } else {
       VaultHome(recent: recent, current: nil, pick: choose, forget: forget, notice: feedback)
     }
@@ -268,6 +279,8 @@ struct FolderScreen: View {
 }
 
 @MainActor @Observable private final class FolderLoad {
+  private(set) var showProgress = false
+  func revealProgress() { showProgress = true }
   let name: String
   private(set) var task: Task<OpenFolder, Error>?
   private(set) var cloud: (done: Int, total: Int)?
