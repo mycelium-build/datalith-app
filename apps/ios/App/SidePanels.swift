@@ -195,7 +195,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
         .opacity(titleOpacity(side, offset: offset))
       content
     }
-    .padding(.top, !layout.tablet && besideToggle(side) ? max(0, margins.top - 58) : margins.top)
+    .padding(.top, max(0, margins.top - (layout.tablet ? (layout.split ? Tokens.fib8 : 0) : besideToggle(side) ? 58 : 0)))
     .padding(.bottom, side == .files ? margins.bottom : 0)
     .contentMargins(.bottom, side == .outline ? margins.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
