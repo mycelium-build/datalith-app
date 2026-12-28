@@ -132,7 +132,7 @@ struct BaseYAML: View {
   private var prefix = 0
   private(set) var issue: BaseIssue?
   func report(_ result: BaseIssue?) { issue = result }
-  var showIssue: Bool { words.isEmpty || errorLine != current }
+  var showIssue: Bool { errorLine != current }
   private var errorLine: Int? { issue.map { max(0, Int($0.line) - 1) } }
 
   init(_ text: String, index: Int, properties: [String]) {
