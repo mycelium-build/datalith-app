@@ -3,19 +3,23 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use conv::ConvUtil as _;
 use turso::Value;
 
+use crate::catalog::VaultCatalog;
+use crate::db::{FileIdentity, LocalDb, db_disk_size, remove_db_files, run_blocking, run_scoped};
+
 use super::chunker::{ChunkConfig, DEFAULT_CHUNK_OVERLAP, DEFAULT_CHUNK_SIZE, NoteChunk};
-use super::schema::{encode_vector_json, initialize_schema, verify_schema_version};
+use super::schema::{SCHEMA, encode_vector_blob};
 
 const VECTORS_DIR_NAME: &str = "vectors";
-pub(super) const VECTOR_WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
 const MAX_SLUG_CHARS: usize = 24;
 const DELETE_BATCH_SIZE: usize = 64;
+const CONTENT_FETCH_BATCH_SIZE: usize = 64;
 
 /// Configuration stored on one vector database (editing triggers regeneration).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +204,7 @@ pub fn list_stores(root: &Path) -> Result<Vec<VectorStoreInfo>> {
     }
     paths.sort();
 
-    run_vector_blocking("list", move || {
+    run_blocking("vectors-list", move || {
         let mut stores = Vec::new();
         for path in paths {
             match pollster::block_on(read_store_info(&path)) {
@@ -239,7 +243,9 @@ pub fn find_store_by_id(root: &Path, id: &str) -> Result<Option<VectorStoreInfo>
     if !path.is_file() {
         return Ok(None);
     }
-    run_vector_blocking("info", move || pollster::block_on(read_store_info(&path)))?
+    run_blocking("vectors-info", move || {
+        pollster::block_on(read_store_info(&path))
+    })?
 }
 
 /// Whether a usable vector DB (with at least one indexed chunk) exists for `(provider, model_id)`.
@@ -286,152 +292,160 @@ pub fn delete_all_stores(root: &Path) -> Result<usize> {
 
 /// Prune removed vault paths from the vector DB identified by `id` (no AI call).
 ///
+/// Reuses `catalog`'s cached [`LocalDb`] handle so pruning and search share one open database.
+///
 /// # Errors
 ///
 /// Returns an error if the database cannot be opened or updated.
-pub fn prune_store_paths(root: &Path, id: &str, removed: &[PathBuf]) -> Result<usize> {
+pub fn prune_store_paths(catalog: &VaultCatalog, id: &str, removed: &[PathBuf]) -> Result<usize> {
     if removed.is_empty() {
         return Ok(0);
     }
-    let db_path = store_db_path(root, id)?;
+    let root = catalog.root();
+    let db_path = store_db_path(&root, id)?;
     if !db_path.is_file() {
         return Ok(0);
     }
-    let root = root.to_path_buf();
+    let catalog = catalog.clone();
+    let id = id.to_string();
     let removed = removed.to_vec();
-    run_vector_blocking("prune", move || {
-        pollster::block_on(async {
-            let store = VectorStore::open_writable(&db_path).await?;
-            store.prune_paths(&root, &removed).await
-        })
+    run_blocking("vectors-prune", move || {
+        let Some(store) = catalog.vector_stores_cache().open_existing(&root, &id)? else {
+            return Ok(0);
+        };
+        pollster::block_on(store.prune_paths(&root, &removed))
     })?
 }
 
-/// Query a vector DB by cosine distance for the top `chunk_limit` chunks.
+struct CachedVectorStore {
+    identity: FileIdentity,
+    store: VectorStore,
+}
+
+/// Per-vault cache of warm [`VectorStore`] handles, keyed by `store_id`
+/// and validated against each `.db` file's [`FileIdentity`].
 ///
-/// # Errors
-///
-/// Returns an error if the DB is missing, vector dimensions mismatch, or the query fails.
-pub fn search_store_chunks(
-    root: &Path,
-    id: &str,
-    query_vector: &[f32],
-    chunk_limit: usize,
-) -> Result<Vec<VectorChunkHit>> {
-    if chunk_limit == 0 {
-        return Ok(Vec::new());
+/// Both search reads and incremental/prune writes go through this cache so each `.db` file
+/// keeps a single in-process [`LocalDb`] handle and shared page cache.
+#[derive(Default)]
+pub struct VectorStoreCache {
+    entries: Mutex<HashMap<String, CachedVectorStore>>,
+}
+
+impl VectorStoreCache {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
     }
-    let db_path = store_db_path(root, id)?;
-    ensure!(
-        db_path.is_file(),
-        "No vector database found for id {id}. Build it first."
-    );
-    let root = root.to_path_buf();
-    let query_vector = query_vector.to_vec();
-    run_vector_blocking("search", move || {
-        pollster::block_on(async {
-            let store = VectorStore::open_read_only(&db_path).await?;
-            store.search_chunks(&root, &query_vector, chunk_limit).await
-        })
-    })?
-}
 
-pub(super) fn remove_db_files(db_path: &Path) -> Result<()> {
-    for suffix in ["", "-wal", "-shm"] {
-        let mut os = db_path.as_os_str().to_os_string();
-        os.push(suffix);
-        let candidate = PathBuf::from(os);
-        if let Err(error) = fs::remove_file(&candidate)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err(error)
-                .with_context(|| format!("Failed to remove vector file {}", candidate.display()));
+    /// Drop any cached handle for `store_id`.
+    pub(crate) fn evict(&self, store_id: &str) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(store_id);
+    }
+
+    /// Query `store_id` using a cached [`VectorStore`] handle,
+    /// automatically reopening if the underlying `.db` file was atomically replaced (regen) or deleted.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database is missing, unreadable, or the query fails.
+    pub fn search_chunks(
+        &self,
+        root: &Path,
+        store_id: &str,
+        query_vector: &[f32],
+        limit: usize,
+    ) -> Result<Vec<VectorChunkHit>> {
+        if limit == 0 {
+            return Ok(Vec::new());
         }
+        run_scoped("vectors-search", || {
+            let store = self.open_existing(root, store_id)?.ok_or_else(|| {
+                anyhow!("No vector database found for id {store_id}. Build it first.")
+            })?;
+            pollster::block_on(store.search_chunks(root, query_vector, limit))
+        })?
     }
-    Ok(())
+
+    /// Return the cached handle for an existing vector DB, opening it on the caller's worker thread
+    /// if not cached or replaced on disk.
+    pub(super) fn open_existing(&self, root: &Path, store_id: &str) -> Result<Option<VectorStore>> {
+        let db_path = store_db_path(root, store_id)?;
+        let Some(identity) = FileIdentity::of(&db_path) else {
+            self.evict(store_id);
+            return Ok(None);
+        };
+        if let Some(store) = self.cached_if_matching(store_id, identity) {
+            return Ok(Some(store));
+        }
+        let store = pollster::block_on(VectorStore::open_existing(&db_path))?;
+        self.insert_cached(store_id, identity, &store);
+        Ok(Some(store))
+    }
+
+    /// Return the cached handle for `store_id`, or open/create it on the caller's worker thread.
+    pub(super) fn open_or_create(&self, root: &Path, store_id: &str) -> Result<VectorStore> {
+        let db_path = store_db_path(root, store_id)?;
+        if let Some(identity) = FileIdentity::of(&db_path)
+            && let Some(store) = self.cached_if_matching(store_id, identity)
+        {
+            return Ok(store);
+        }
+        let store = pollster::block_on(VectorStore::open_or_create(&db_path))?;
+        if let Some(identity) = FileIdentity::of(&db_path) {
+            self.insert_cached(store_id, identity, &store);
+        }
+        Ok(store)
+    }
+
+    fn cached_if_matching(&self, store_id: &str, identity: FileIdentity) -> Option<VectorStore> {
+        let cache = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        cache
+            .get(store_id)
+            .filter(|cached| cached.identity == identity)
+            .map(|cached| cached.store.clone())
+    }
+
+    fn insert_cached(&self, store_id: &str, identity: FileIdentity, store: &VectorStore) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                store_id.to_string(),
+                CachedVectorStore {
+                    identity,
+                    store: store.clone(),
+                },
+            );
+    }
 }
 
-/// Open handle to one per-model Turso vector database.
-pub(super) struct VectorStore {
-    connection: turso::Connection,
+/// Unified handle to one per-model Turso vector database.
+#[derive(Clone)]
+pub struct VectorStore {
+    db: LocalDb,
 }
 
 impl VectorStore {
-    /// Open an existing vector database for read-only inspection or search (no DDL or WAL writes).
-    pub(super) async fn open_read_only(db_path: &Path) -> Result<Self> {
-        ensure!(
-            db_path.is_file(),
-            "Vector database {} does not exist",
-            db_path.display()
-        );
-        let db_path_text = db_path
-            .to_str()
-            .ok_or_else(|| anyhow!("Vector database path is not UTF-8"))?;
-        let database = turso::Builder::new_local(db_path_text)
-            .build()
-            .await
-            .with_context(|| format!("Failed to open vector database {}", db_path.display()))?;
-        let connection = database.connect()?;
-        drop(database);
-        connection.busy_timeout(Duration::from_secs(5))?;
-        verify_schema_version(&connection, db_path).await?;
-        Ok(Self { connection })
+    /// Open an existing vector database without creating files, changing `journal_mode`, or running DDL.
+    pub async fn open_existing(db_path: &Path) -> Result<Self> {
+        let db = LocalDb::open_existing(db_path, SCHEMA.version).await?;
+        Ok(Self { db })
     }
 
-    /// Open (or create) a vector database for write operations (sync, regen, prune).
-    pub(super) async fn open_writable(db_path: &Path) -> Result<Self> {
-        if let Some(parent) = db_path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create vectors directory {}", parent.display())
-            })?;
-        }
-        let db_path_text = db_path
-            .to_str()
-            .ok_or_else(|| anyhow!("Vector database path is not UTF-8"))?;
-        let database = turso::Builder::new_local(db_path_text)
-            .build()
-            .await
-            .with_context(|| format!("Failed to open vector database {}", db_path.display()))?;
-        let connection = database.connect()?;
-        drop(database);
-        connection.busy_timeout(Duration::from_secs(5))?;
-        connection.execute("PRAGMA foreign_keys = ON", ()).await?;
-        connection
-            .execute("PRAGMA synchronous = NORMAL", ())
-            .await?;
-        initialize_schema(&connection, db_path).await?;
-        Ok(Self { connection })
+    /// Open an existing vector database or initialize a new one on disk.
+    pub(super) async fn open_or_create(db_path: &Path) -> Result<Self> {
+        let db = LocalDb::open_or_create(db_path, SCHEMA).await?;
+        Ok(Self { db })
     }
 
     pub(super) async fn read_meta(&self) -> Result<Option<StoreMetaRow>> {
-        let mut rows = self
-            .connection
-            .query(
-                "SELECT store_id, provider, model_id, requested_dimensions, dimensions, \
-                 chunk_size, chunk_overlap, created_ns, updated_ns \
-                 FROM store_meta WHERE id = 1",
-                (),
-            )
-            .await?;
-        let Some(row) = rows.next().await? else {
-            return Ok(None);
-        };
-        let requested_dimensions = match row.get_value(3)? {
-            Value::Null => None,
-            Value::Integer(value) => Some(usize::try_from(value).context("Negative dimensions")?),
-            other => anyhow::bail!("Unexpected requested_dimensions value: {other:?}"),
-        };
-        Ok(Some(StoreMetaRow {
-            store_id: row.get::<String>(0)?,
-            provider: row.get::<String>(1)?,
-            model_id: row.get::<String>(2)?,
-            requested_dimensions,
-            dimensions: usize::try_from(row.get::<i64>(4)?).context("Negative dimensions")?,
-            chunk_size: usize::try_from(row.get::<i64>(5)?).context("Negative chunk_size")?,
-            chunk_overlap: usize::try_from(row.get::<i64>(6)?).context("Negative chunk_overlap")?,
-            created_ns: row.get::<i64>(7)?,
-            updated_ns: row.get::<i64>(8)?,
-        }))
+        self.db
+            .read(async |connection| read_meta_on(connection).await)
+            .await
     }
 
     pub(super) async fn ensure_meta(
@@ -439,79 +453,33 @@ impl VectorStore {
         init: &StoreInit<'_>,
         detected_dimensions: usize,
     ) -> Result<()> {
-        let now = now_ns();
-        let existing = self.read_meta().await?;
-        if let Some(meta) = existing {
-            if meta.dimensions == 0 && detected_dimensions > 0 {
-                self.connection
-                    .execute(
-                        "UPDATE store_meta SET dimensions = ?1, updated_ns = ?2 WHERE id = 1",
-                        (i64::try_from(detected_dimensions).unwrap_or(i64::MAX), now),
-                    )
-                    .await?;
-            } else if detected_dimensions > 0 {
-                ensure!(
-                    meta.dimensions == detected_dimensions,
-                    "Vector dimension mismatch for {}: store has {}, model returned {detected_dimensions}",
-                    meta.store_id,
-                    meta.dimensions
-                );
-            }
-            return Ok(());
-        }
-
-        let requested_val = init
-            .config
-            .requested_dimensions
-            .map_or(Value::Null, |dims| {
-                Value::Integer(i64::try_from(dims).unwrap_or(i64::MAX))
-            });
-        let dims = if detected_dimensions > 0 {
-            detected_dimensions
-        } else {
-            init.config.requested_dimensions.unwrap_or(0)
-        };
-        self.connection
-            .execute(
-                "INSERT INTO store_meta(\
-                    id, store_id, provider, model_id, requested_dimensions, dimensions, \
-                    chunk_size, chunk_overlap, created_ns, updated_ns\
-                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                turso::params_from_iter([
-                    Value::Text(init.store_id.to_string()),
-                    Value::Text(init.provider.to_string()),
-                    Value::Text(init.model_id.to_string()),
-                    requested_val,
-                    Value::Integer(i64::try_from(dims).unwrap_or(i64::MAX)),
-                    Value::Integer(i64::try_from(init.config.chunk_size).unwrap_or(i64::MAX)),
-                    Value::Integer(i64::try_from(init.config.chunk_overlap).unwrap_or(i64::MAX)),
-                    Value::Integer(now),
-                    Value::Integer(now),
-                ]),
-            )
-            .await?;
-        Ok(())
+        self.db
+            .write(async |connection| ensure_meta_on(connection, init, detected_dimensions).await)
+            .await
     }
 
     pub(super) async fn stored_meta(&self) -> Result<HashMap<String, StoredDocMeta>> {
-        let mut rows = self
-            .connection
-            .query(
-                "SELECT path, size_bytes, modified_ns FROM indexed_documents",
-                (),
-            )
-            .await?;
-        let mut map = HashMap::new();
-        while let Some(row) = rows.next().await? {
-            map.insert(
-                row.get::<String>(0)?,
-                StoredDocMeta {
-                    size_bytes: row.get::<i64>(1)?,
-                    modified_ns: row.get::<i64>(2)?,
-                },
-            );
-        }
-        Ok(map)
+        self.db
+            .read(async |connection| {
+                let mut rows = connection
+                    .query(
+                        "SELECT path, size_bytes, modified_ns FROM indexed_documents",
+                        (),
+                    )
+                    .await?;
+                let mut map = HashMap::new();
+                while let Some(row) = rows.next().await? {
+                    map.insert(
+                        row.get::<String>(0)?,
+                        StoredDocMeta {
+                            size_bytes: row.get::<i64>(1)?,
+                            modified_ns: row.get::<i64>(2)?,
+                        },
+                    );
+                }
+                Ok(map)
+            })
+            .await
     }
 
     pub(super) async fn upsert_documents(
@@ -542,61 +510,70 @@ impl VectorStore {
             return Ok(0);
         }
         let now = now_ns();
-        self.connection.execute("BEGIN IMMEDIATE", ()).await?;
-        let result = async {
-            self.ensure_meta(init, detected_dims).await?;
-            for doc in documents {
-                self.connection
-                    .execute(
-                        "INSERT INTO indexed_documents(path, size_bytes, modified_ns, updated_ns) \
-                         VALUES (?1, ?2, ?3, ?4) \
-                         ON CONFLICT(path) DO UPDATE SET \
-                            size_bytes = excluded.size_bytes, \
-                            modified_ns = excluded.modified_ns, \
-                            updated_ns = excluded.updated_ns",
-                        (doc.relative_path, doc.meta.size_bytes, doc.meta.modified_ns, now),
-                    )
-                    .await?;
-                self.connection
-                    .execute("DELETE FROM chunks WHERE path = ?1", [doc.relative_path])
-                    .await?;
-                for (chunk, vector) in &doc.chunks {
-                    let encoded = encode_vector_json(vector)?;
-                    self.connection
+        self.db
+            .write(async |connection| {
+                ensure_meta_on(connection, init, detected_dims).await?;
+                for doc in documents {
+                    connection
                         .execute(
-                            "INSERT INTO chunks(\
-                                path, chunk_index, heading, content, char_start, char_end, embedding\
-                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, vector32(?7))",
+                            "INSERT INTO indexed_documents(path, size_bytes, modified_ns, updated_ns) \
+                             VALUES (?1, ?2, ?3, ?4) \
+                             ON CONFLICT(path) DO UPDATE SET \
+                                size_bytes = excluded.size_bytes, \
+                                modified_ns = excluded.modified_ns, \
+                                updated_ns = excluded.updated_ns",
                             (
                                 doc.relative_path,
-                                i64::try_from(chunk.chunk_index).unwrap_or(i64::MAX),
-                                chunk.heading.as_str(),
-                                chunk.content.as_str(),
-                                i64::try_from(chunk.char_start).unwrap_or(i64::MAX),
-                                i64::try_from(chunk.char_end).unwrap_or(i64::MAX),
-                                encoded.as_str(),
+                                doc.meta.size_bytes,
+                                doc.meta.modified_ns,
+                                now,
                             ),
                         )
                         .await?;
+                    // Cascading FK removes matching rows from `chunk_contents`.
+                    connection
+                        .execute(
+                            "DELETE FROM chunk_vectors WHERE path = ?1",
+                            [doc.relative_path],
+                        )
+                        .await?;
+                    for (chunk, vector) in &doc.chunks {
+                        let blob = encode_vector_blob(vector)?;
+                        connection
+                            .execute(
+                                "INSERT INTO chunk_vectors(path, chunk_index, embedding) \
+                                 VALUES (?1, ?2, vector8(?3))",
+                                turso::params_from_iter([
+                                    Value::Text(doc.relative_path.to_string()),
+                                    Value::Integer(
+                                        i64::try_from(chunk.chunk_index).unwrap_or(i64::MAX),
+                                    ),
+                                    Value::Blob(blob),
+                                ]),
+                            )
+                            .await?;
+                        let chunk_id = connection.last_insert_rowid();
+                        connection
+                            .execute(
+                                "INSERT INTO chunk_contents(chunk_id, heading, content, char_start, char_end) \
+                                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                                (
+                                    chunk_id,
+                                    chunk.heading.as_str(),
+                                    chunk.content.as_str(),
+                                    i64::try_from(chunk.char_start).unwrap_or(i64::MAX),
+                                    i64::try_from(chunk.char_end).unwrap_or(i64::MAX),
+                                ),
+                            )
+                            .await?;
+                    }
                 }
-            }
-            self.connection
-                .execute("UPDATE store_meta SET updated_ns = ?1 WHERE id = 1", [now])
-                .await?;
-            Ok::<_, anyhow::Error>(detected_dims)
-        }
-        .await;
-
-        match result {
-            Ok(dims) => {
-                self.connection.execute("COMMIT", ()).await?;
-                Ok(dims)
-            }
-            Err(error) => {
-                let _ = self.connection.execute("ROLLBACK", ()).await;
-                Err(error)
-            }
-        }
+                connection
+                    .execute("UPDATE store_meta SET updated_ns = ?1 WHERE id = 1", [now])
+                    .await?;
+                Ok(detected_dims)
+            })
+            .await
     }
 
     pub(super) async fn prune_paths(&self, root: &Path, removed: &[PathBuf]) -> Result<usize> {
@@ -616,109 +593,225 @@ impl VectorStore {
             return Ok(0);
         }
         let now = now_ns();
-        self.connection.execute("BEGIN IMMEDIATE", ()).await?;
-        let result = async {
-            let mut deleted: usize = 0;
-            for batch in relative_paths.chunks(DELETE_BATCH_SIZE) {
-                let placeholders = (1..=batch.len())
-                    .map(|index| format!("?{index}"))
-                    .collect::<Vec<_>>()
-                    .join(",");
-                let sql = format!("DELETE FROM indexed_documents WHERE path IN ({placeholders})");
-                let params: Vec<Value> = batch.iter().map(|p| Value::Text(p.clone())).collect();
-                let changed = self
-                    .connection
-                    .execute(sql, turso::params_from_iter(params))
-                    .await?;
-                deleted = deleted.saturating_add(usize::try_from(changed).unwrap_or(0));
-            }
-            if deleted > 0 {
-                self.connection
-                    .execute("UPDATE store_meta SET updated_ns = ?1 WHERE id = 1", [now])
-                    .await?;
-            }
-            Ok::<_, anyhow::Error>(deleted)
-        }
-        .await;
-
-        match result {
-            Ok(deleted) => {
-                self.connection.execute("COMMIT", ()).await?;
+        self.db
+            .write(async |connection| {
+                let mut deleted: usize = 0;
+                for batch in relative_paths.chunks(DELETE_BATCH_SIZE) {
+                    let placeholders = (1..=batch.len())
+                        .map(|index| format!("?{index}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let sql =
+                        format!("DELETE FROM indexed_documents WHERE path IN ({placeholders})");
+                    let params: Vec<Value> = batch.iter().map(|p| Value::Text(p.clone())).collect();
+                    let changed = connection
+                        .execute(sql, turso::params_from_iter(params))
+                        .await?;
+                    deleted = deleted.saturating_add(usize::try_from(changed).unwrap_or(0));
+                }
+                if deleted > 0 {
+                    connection
+                        .execute("UPDATE store_meta SET updated_ns = ?1 WHERE id = 1", [now])
+                        .await?;
+                }
                 Ok(deleted)
-            }
-            Err(error) => {
-                let _ = self.connection.execute("ROLLBACK", ()).await;
-                Err(error)
-            }
-        }
+            })
+            .await
     }
 
+    /// Two-phase semantic retrieval:
+    /// 1. Hot scan over narrow `chunk_vectors` (`id`, `path`, `Float8` blob),
+    ///    streaming in ascending cosine distance and keeping the best chunk per distinct note up to `limit`.
+    /// 2. Cold primary-key lookup into `chunk_contents` only for the winning `<= limit` IDs.
     pub(super) async fn search_chunks(
         &self,
         vault_root: &Path,
         query_vector: &[f32],
         limit: usize,
     ) -> Result<Vec<VectorChunkHit>> {
-        if let Some(meta) = self.read_meta().await?
-            && meta.dimensions > 0
-        {
+        self.db
+            .read(async |connection| {
+                if let Some(meta) = read_meta_on(connection).await?
+                    && meta.dimensions > 0
+                {
+                    ensure!(
+                        query_vector.len() == meta.dimensions,
+                        "Query vector has {} dimensions, but vector DB {} expects {}",
+                        query_vector.len(),
+                        meta.store_id,
+                        meta.dimensions
+                    );
+                }
+                let query_blob = encode_vector_blob(query_vector)?;
+                let mut rows = connection
+                    .query(
+                        "SELECT id, path, vector_distance_cos(embedding, vector8(?1)) AS distance \
+                         FROM chunk_vectors \
+                         ORDER BY distance ASC",
+                        turso::params_from_iter([Value::Blob(query_blob)]),
+                    )
+                    .await?;
+
+                let mut seen_paths = HashSet::with_capacity(limit);
+                let mut winners: Vec<(i64, String, f64)> = Vec::with_capacity(limit);
+                while let Some(row) = rows.next().await? {
+                    let distance = row.get::<f64>(2)?;
+                    if !distance.is_finite() {
+                        continue;
+                    }
+                    let rel_path = row.get::<String>(1)?;
+                    if !seen_paths.insert(rel_path.clone()) {
+                        continue;
+                    }
+                    let chunk_id = row.get::<i64>(0)?;
+                    winners.push((chunk_id, rel_path, distance));
+                    if winners.len() >= limit {
+                        break;
+                    }
+                }
+                drop(rows);
+
+                if winners.is_empty() {
+                    return Ok(Vec::new());
+                }
+
+                let mut contents = fetch_chunk_contents(connection, &winners).await?;
+                let mut hits = Vec::with_capacity(winners.len());
+                for (chunk_id, rel_path, distance) in winners {
+                    let (heading, content) = contents.remove(&chunk_id).unwrap_or_default();
+                    let similarity = (1.0 - distance).clamp(0.0, 1.0);
+                    let score = similarity.approx_as::<f32>().unwrap_or(0.0);
+                    hits.push(VectorChunkHit {
+                        path: vault_root.join(rel_path),
+                        heading,
+                        content,
+                        distance,
+                        score,
+                    });
+                }
+                Ok(hits)
+            })
+            .await
+    }
+
+    pub(super) async fn checkpoint(self) -> Result<()> {
+        self.db.checkpoint().await
+    }
+}
+
+async fn fetch_chunk_contents(
+    connection: &turso::Connection,
+    winners: &[(i64, String, f64)],
+) -> Result<HashMap<i64, (String, String)>> {
+    let mut map = HashMap::with_capacity(winners.len());
+    for batch in winners.chunks(CONTENT_FETCH_BATCH_SIZE) {
+        let placeholders = (1..=batch.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT chunk_id, heading, content FROM chunk_contents WHERE chunk_id IN ({placeholders})"
+        );
+        let params: Vec<Value> = batch.iter().map(|(id, _, _)| Value::Integer(*id)).collect();
+        let mut rows = connection
+            .query(&sql, turso::params_from_iter(params))
+            .await?;
+        while let Some(row) = rows.next().await? {
+            let id = row.get::<i64>(0)?;
+            let heading = row.get::<String>(1)?;
+            let content = row.get::<String>(2)?;
+            map.insert(id, (heading, content));
+        }
+    }
+    Ok(map)
+}
+
+async fn read_meta_on(connection: &turso::Connection) -> Result<Option<StoreMetaRow>> {
+    let mut rows = connection
+        .query(
+            "SELECT store_id, provider, model_id, requested_dimensions, dimensions, \
+             chunk_size, chunk_overlap, created_ns, updated_ns \
+             FROM store_meta WHERE id = 1",
+            (),
+        )
+        .await?;
+    let Some(row) = rows.next().await? else {
+        return Ok(None);
+    };
+    let requested_dimensions = match row.get_value(3)? {
+        Value::Null => None,
+        Value::Integer(value) => Some(usize::try_from(value).context("Negative dimensions")?),
+        other => anyhow::bail!("Unexpected requested_dimensions value: {other:?}"),
+    };
+    Ok(Some(StoreMetaRow {
+        store_id: row.get::<String>(0)?,
+        provider: row.get::<String>(1)?,
+        model_id: row.get::<String>(2)?,
+        requested_dimensions,
+        dimensions: usize::try_from(row.get::<i64>(4)?).context("Negative dimensions")?,
+        chunk_size: usize::try_from(row.get::<i64>(5)?).context("Negative chunk_size")?,
+        chunk_overlap: usize::try_from(row.get::<i64>(6)?).context("Negative chunk_overlap")?,
+        created_ns: row.get::<i64>(7)?,
+        updated_ns: row.get::<i64>(8)?,
+    }))
+}
+
+async fn ensure_meta_on(
+    connection: &turso::Connection,
+    init: &StoreInit<'_>,
+    detected_dimensions: usize,
+) -> Result<()> {
+    let now = now_ns();
+    if let Some(meta) = read_meta_on(connection).await? {
+        if meta.dimensions == 0 && detected_dimensions > 0 {
+            connection
+                .execute(
+                    "UPDATE store_meta SET dimensions = ?1, updated_ns = ?2 WHERE id = 1",
+                    (i64::try_from(detected_dimensions).unwrap_or(i64::MAX), now),
+                )
+                .await?;
+        } else if detected_dimensions > 0 {
             ensure!(
-                query_vector.len() == meta.dimensions,
-                "Query vector has {} dimensions, but vector DB {} expects {}",
-                query_vector.len(),
+                meta.dimensions == detected_dimensions,
+                "Vector dimension mismatch for {}: store has {}, model returned {detected_dimensions}",
                 meta.store_id,
                 meta.dimensions
             );
         }
-        let encoded = encode_vector_json(query_vector)?;
-        let mut rows = self
-            .connection
-            .query(
-                "SELECT path, heading, content, \
-                 vector_distance_cos(embedding, vector32(?1)) AS distance \
-                 FROM chunks \
-                 ORDER BY distance ASC",
-                [encoded.as_str()],
-            )
-            .await?;
-
-        let mut seen_paths = HashSet::with_capacity(limit);
-        let mut hits = Vec::with_capacity(limit);
-        while let Some(row) = rows.next().await? {
-            let distance = row.get::<f64>(3)?;
-            if !distance.is_finite() {
-                continue;
-            }
-            let rel_path = row.get::<String>(0)?;
-            if !seen_paths.insert(rel_path.clone()) {
-                continue;
-            }
-            let heading = row.get::<String>(1)?;
-            let content = row.get::<String>(2)?;
-            let similarity = (1.0 - distance).clamp(0.0, 1.0);
-            let score = similarity.approx_as::<f32>().unwrap_or(0.0);
-            hits.push(VectorChunkHit {
-                path: vault_root.join(rel_path),
-                heading,
-                content,
-                distance,
-                score,
-            });
-            if hits.len() >= limit {
-                break;
-            }
-        }
-        Ok(hits)
+        return Ok(());
     }
 
-    pub(super) async fn checkpoint(self) -> Result<()> {
-        let mut rows = self
-            .connection
-            .query("PRAGMA wal_checkpoint(TRUNCATE)", ())
-            .await?;
-        let _ = rows.next().await?;
-        Ok(())
-    }
+    let requested_val = init
+        .config
+        .requested_dimensions
+        .map_or(Value::Null, |dims| {
+            Value::Integer(i64::try_from(dims).unwrap_or(i64::MAX))
+        });
+    let dims = if detected_dimensions > 0 {
+        detected_dimensions
+    } else {
+        init.config.requested_dimensions.unwrap_or(0)
+    };
+    connection
+        .execute(
+            "INSERT INTO store_meta(\
+                id, store_id, provider, model_id, requested_dimensions, dimensions, \
+                chunk_size, chunk_overlap, created_ns, updated_ns\
+             ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            turso::params_from_iter([
+                Value::Text(init.store_id.to_string()),
+                Value::Text(init.provider.to_string()),
+                Value::Text(init.model_id.to_string()),
+                requested_val,
+                Value::Integer(i64::try_from(dims).unwrap_or(i64::MAX)),
+                Value::Integer(i64::try_from(init.config.chunk_size).unwrap_or(i64::MAX)),
+                Value::Integer(i64::try_from(init.config.chunk_overlap).unwrap_or(i64::MAX)),
+                Value::Integer(now),
+                Value::Integer(now),
+            ]),
+        )
+        .await?;
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -747,27 +840,32 @@ pub(super) struct StoreMetaRow {
 }
 
 async fn read_store_info(db_path: &Path) -> Result<Option<VectorStoreInfo>> {
-    let store = VectorStore::open_read_only(db_path).await?;
-    let Some(meta) = store.read_meta().await? else {
-        return Ok(None);
-    };
-    let document_count = count_rows(&store.connection, "indexed_documents").await?;
-    let chunk_count = count_rows(&store.connection, "chunks").await?;
-    let size_bytes = db_disk_size(db_path);
-    Ok(Some(VectorStoreInfo {
-        store_id: meta.store_id,
-        provider: meta.provider,
-        model_id: meta.model_id,
-        requested_dimensions: meta.requested_dimensions,
-        dimensions: meta.dimensions,
-        chunk_size: meta.chunk_size,
-        chunk_overlap: meta.chunk_overlap,
-        document_count,
-        chunk_count,
-        size_bytes,
-        created_ns: meta.created_ns,
-        updated_ns: meta.updated_ns,
-    }))
+    let store = VectorStore::open_existing(db_path).await?;
+    store
+        .db
+        .read(async |connection| {
+            let Some(meta) = read_meta_on(connection).await? else {
+                return Ok(None);
+            };
+            let document_count = count_rows(connection, "indexed_documents").await?;
+            let chunk_count = count_rows(connection, "chunk_vectors").await?;
+            let size_bytes = db_disk_size(db_path);
+            Ok(Some(VectorStoreInfo {
+                store_id: meta.store_id,
+                provider: meta.provider,
+                model_id: meta.model_id,
+                requested_dimensions: meta.requested_dimensions,
+                dimensions: meta.dimensions,
+                chunk_size: meta.chunk_size,
+                chunk_overlap: meta.chunk_overlap,
+                document_count,
+                chunk_count,
+                size_bytes,
+                created_ns: meta.created_ns,
+                updated_ns: meta.updated_ns,
+            }))
+        })
+        .await
 }
 
 async fn count_rows(connection: &turso::Connection, table: &str) -> Result<usize> {
@@ -782,38 +880,10 @@ async fn count_rows(connection: &turso::Connection, table: &str) -> Result<usize
     Ok(usize::try_from(count).unwrap_or(0))
 }
 
-fn db_disk_size(db_path: &Path) -> u64 {
-    let mut total: u64 = 0;
-    for suffix in ["", "-wal", "-shm"] {
-        let mut os = db_path.as_os_str().to_os_string();
-        os.push(suffix);
-        if let Ok(meta) = fs::metadata(PathBuf::from(os)) {
-            total = total.saturating_add(meta.len());
-        }
-    }
-    total
-}
-
 fn now_ns() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| {
             i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX)
         })
-}
-
-pub(super) fn run_vector_blocking<T>(
-    label: &str,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T>
-where
-    T: Send + 'static,
-{
-    std::thread::Builder::new()
-        .name(format!("vault-vectors-{label}"))
-        .stack_size(VECTOR_WORKER_STACK_SIZE)
-        .spawn(work)
-        .context("Failed to start vector worker thread")?
-        .join()
-        .map_err(|_| anyhow!("Vector {label} thread panicked"))
 }

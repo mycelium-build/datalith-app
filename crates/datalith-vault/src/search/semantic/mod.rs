@@ -18,7 +18,8 @@ const DELETED_NOTE_HEADROOM: usize = 16;
 /// # Errors
 ///
 /// Returns an error when the vector DB is missing, dimensions mismatch, or the query fails.
-pub fn search<S: std::hash::BuildHasher>(
+pub(crate) fn search<S: std::hash::BuildHasher>(
+    cache: &vectors::VectorStoreCache,
     vault_root: &Path,
     store_id: &str,
     live_paths: &HashSet<PathBuf, S>,
@@ -29,9 +30,15 @@ pub fn search<S: std::hash::BuildHasher>(
         return Ok(Vec::new());
     }
     let candidate_limit = limit.saturating_add(DELETED_NOTE_HEADROOM);
-    let chunk_hits =
-        vectors::search_store_chunks(vault_root, store_id, query_vector, candidate_limit)?;
+    let chunk_hits = cache.search_chunks(vault_root, store_id, query_vector, candidate_limit)?;
+    Ok(filter_live_hits(chunk_hits, live_paths, limit))
+}
 
+fn filter_live_hits<S: std::hash::BuildHasher>(
+    chunk_hits: Vec<vectors::VectorChunkHit>,
+    live_paths: &HashSet<PathBuf, S>,
+    limit: usize,
+) -> Vec<SearchHit> {
     let mut seen_notes = HashSet::with_capacity(limit);
     let mut results = Vec::with_capacity(limit);
     for hit in chunk_hits {
@@ -51,7 +58,7 @@ pub fn search<S: std::hash::BuildHasher>(
             break;
         }
     }
-    Ok(results)
+    results
 }
 
 fn chunk_snippet(heading: &str, content: &str) -> String {
@@ -132,8 +139,9 @@ mod tests {
         .unwrap();
 
         // Only `multi` is in `live_paths` (simulating `gone` deleted before prune).
+        let cache = vectors::VectorStoreCache::new();
         let live: HashSet<PathBuf> = std::iter::once(multi.clone()).collect();
-        let hits = search(&root, &stats.store_id, &live, &[1.0, 0.0], 10).unwrap();
+        let hits = search(&cache, &root, &stats.store_id, &live, &[1.0, 0.0], 10).unwrap();
 
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].path, multi);
@@ -141,7 +149,7 @@ mod tests {
         assert!(hits[0].score > 0.99);
 
         // Querying for the second chunk must return Part Two's heading/snippet, not Part One's.
-        let beta_hits = search(&root, &stats.store_id, &live, &[0.0, 1.0], 10).unwrap();
+        let beta_hits = search(&cache, &root, &stats.store_id, &live, &[0.0, 1.0], 10).unwrap();
         assert_eq!(beta_hits.len(), 1);
         assert_eq!(beta_hits[0].path, multi);
         assert!(
