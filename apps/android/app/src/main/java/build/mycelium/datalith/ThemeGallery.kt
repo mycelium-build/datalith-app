@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun ThemeGallery(prefs: Preferences) {
@@ -23,6 +24,9 @@ fun ThemeGallery(prefs: Preferences) {
     val builtIn = remember { builtInThemes() }
     var personal by remember { mutableStateOf(runCatching { personalThemes() }.getOrDefault(emptyList())) }
     var removing by remember { mutableStateOf<PersonalTheme?>(null) }
+    val scroll = rememberLazyListState()
+    val notices = remember { mutableStateListOf<Notice>() }
+    var reveal by remember { mutableStateOf<String?>(null) }
     val select = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -36,6 +40,8 @@ fun ThemeGallery(prefs: Preferences) {
                 val choice = theme.variants.firstOrNull { it.dark == dark } ?: theme.variants.first()
                 dark = choice.dark
                 prefs.select(choice)
+                reveal = choice.name
+                notices.add(Notice("Imported “" + choice.name + "”", false))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -44,39 +50,66 @@ fun ThemeGallery(prefs: Preferences) {
         }
     }
     val selected = prefs.variant(dark).variant.name
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            FilledTonalButton({ select.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceControl, contentColor = colors.text)) {
-                PixelIcon("download")
-                Text("  Import…")
-            }
-            Segments(listOf("Light", "Dark"), if (dark) 1 else 0) { dark = it == 1 }
+    val imported = personal.flatMap { family -> family.variants.filter { it.dark == dark }.map { it to family } }
+    LaunchedEffect(reveal, imported) {
+        val name = reveal ?: return@LaunchedEffect
+        val index = imported.indexOfFirst { it.first.name == name }
+        if (index >= 0) {
+            scroll.animateScrollToItem(index + 2)
+            reveal = null
         }
-        val imported = personal.flatMap { family -> family.variants.filter { it.dark == dark }.map { it to family } }
-        if (imported.isNotEmpty()) item { SectionTitle("Imported") }
-        items(imported) { (variant, family) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { ThemeTile(variant, selected) { prefs.select(variant) } }
-                IconButton({ removing = family }) { PixelIcon("trash", "Remove theme", colors.danger) }
-            }
-        }
-        item { SectionTitle("Built in") }
-        items(builtIn.filter { it.dark == dark }.chunked(2)) { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { variant ->
-                    Box(Modifier.weight(1f)) { ThemeTile(variant, selected) { prefs.select(variant) } }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = scroll) {
+            item {
+                FilledTonalButton({ select.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceControl, contentColor = colors.text)) {
+                    PixelIcon("download")
+                    Text("  Import…")
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                Segments(listOf("Light", "Dark"), if (dark) 1 else 0) { dark = it == 1 }
+            }
+            if (imported.isNotEmpty()) item { SectionTitle("Imported") }
+            items(imported) { (variant, family) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { ThemeTile(variant, selected) { prefs.select(variant) } }
+                    IconButton({ removing = family }) { PixelIcon("trash", "Remove theme", colors.danger) }
+                }
+            }
+            item { SectionTitle("Built in") }
+            items(builtIn.filter { it.dark == dark }.chunked(2)) { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { variant ->
+                        Box(Modifier.weight(1f)) { ThemeTile(variant, selected) { prefs.select(variant) } }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
+        Messages(LocalFiles.current, notices)
     }
     removing?.let { family ->
         AlertDialog({ removing = null }, title = { Text("Remove " + family.family + "?") },
             confirmButton = { TextButton({
                 runCatching {
-                    deleteTheme(family.family, family.revision).close()
+                    val deleted = deleteTheme(family.family, family.revision)
+                    val notice = Notice("Theme removed", false) { done ->
+                        runCatching {
+                            deleted.undo()
+                            personal = personalThemes()
+                            prefs.reload()
+                            done()
+                        }.onFailure { prefs.error = "This theme could not be restored." }
+                    }
+                    notices.add(notice)
+                    scope.launch {
+                        try {
+                            snapshotFlow { notice !in notices }.first { it }
+                        } finally {
+                            deleted.close()
+                        }
+                    }
                     personal = personalThemes()
                     prefs.reload()
                 }.onFailure { prefs.error = "This theme could not be removed." }

@@ -24,8 +24,7 @@ import kotlinx.coroutines.delay
 class Notice(val text: String, val error: Boolean, val undo: ((() -> Unit) -> Unit)? = null)
 
 @Composable
-fun BoxScope.Messages(commands: FileCommands) {
-    val items = commands.messages
+fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = commands.messages) {
     val accessibility = LocalAccessibilityManager.current
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
         .padding(start = 12.dp, end = 12.dp, bottom = maxOf(commands.findHeight, Tokens.barAndroid + Tokens.fib34)).verticalScroll(rememberScrollState()),
