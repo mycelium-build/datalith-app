@@ -313,7 +313,8 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
       _ gestureRecognizer: UIGestureRecognizer,
       shouldBeRequiredToFailBy other: UIGestureRecognizer
     ) -> Bool {
-      other == (other.view as? UIScrollView)?.panGestureRecognizer
+      if other.view is GraphSurface, other is UIPanGestureRecognizer { return true }
+      return other == (other.view as? UIScrollView)?.panGestureRecognizer
     }
   }
 }
