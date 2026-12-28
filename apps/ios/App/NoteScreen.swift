@@ -59,6 +59,7 @@ struct NoteScreen: View {
   @State private var finding = false
   @State private var query = ""
   @State private var matches = ReadingMatches()
+  @State private var highlighted: Int?
 
   var body: some View {
     let top = layout.insets.top + Tokens.fib13 + (tabRow ? Tokens.rowIos : 0)
@@ -70,6 +71,7 @@ struct NoteScreen: View {
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         FileTitle(entry: document.entry)
           .environment(\.readingMarks, matches.marks(ReadingMatches.title))
+          .passageHighlight(highlighted == ReadingMatches.title)
         blocks(top: margin)
       }
       .scrollTargetLayout()
@@ -138,19 +140,23 @@ struct NoteScreen: View {
     query = ""
     await Task.yield()
     guard !Task.isCancelled else { return }
-    matches = ReadingMatches(passage, document: document)
-    move(0)
-    try? await Task.sleep(for: .seconds(1.6))
-    if !Task.isCancelled && !finding { matches = ReadingMatches() }
+    matches = ReadingMatches()
+    highlighted = ReadingMatches(passage, document: document).selected?.paragraph
+    if let highlighted { show(highlighted) }
+    do { try await Task.sleep(for: .milliseconds(563)) } catch { return }
+    self.highlighted = nil
   }
 
   private func move(_ step: Int) {
     matches.move(step)
-    guard let selected = matches.selected else { return }
-    if selected.paragraph < 0 {
+    if let selected = matches.selected { show(selected.paragraph) }
+  }
+
+  private func show(_ paragraph: Int) {
+    if paragraph < 0 {
       if !onTop { onScroll(ScrollPosition(edge: .top)) }
     } else {
-      onScroll(ReadingPlace.paragraph(selected.paragraph, anchor: 0.32).position)
+      onScroll(ReadingPlace.paragraph(paragraph, anchor: 0.35).position)
     }
   }
 
@@ -163,6 +169,7 @@ struct NoteScreen: View {
       if !reading.properties.isEmpty {
         PropertyCard(properties: reading.properties)
           .environment(\.readingMarks, matches.marks(ReadingMatches.properties))
+          .passageHighlight(highlighted == ReadingMatches.properties)
           .padding(.horizontal, -Tokens.fib8)
           .padding(.bottom, Tokens.fib8)
       }
@@ -174,6 +181,7 @@ struct NoteScreen: View {
           commands?.perform(reading.editable ? .toggle(document.entry, reading.text, offset) : .readOnly)
         })
           .environment(\.readingMarks, matches.marks(index))
+          .passageHighlight(highlighted == index)
           .id(index)
           .onGeometryChange(for: CGFloat?.self) { proxy in
             let frame = proxy.frame(in: .scrollView)

@@ -47,9 +47,13 @@ struct ReadingMatches {
   init(_ passage: Passage, document: OpenDocument) {
     var found = ReadingMatches(passage.query, document: document)
     if found.results.isEmpty { found = ReadingMatches(passage.excerpt, document: document) }
-    if case .note(let note) = document.content, !passage.snippet.isEmpty,
-      let range = note.text.range(of: passage.snippet, options: [.caseInsensitive, .diacriticInsensitive]) {
-      let start = NSRange(range, in: note.text).location
+    // Search collapses whitespace between Markdown blocks in its snippets.
+    let pattern = passage.snippet.split(whereSeparator: \.isWhitespace)
+      .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: #"\s+"#)
+    if case .note(let note) = document.content, !pattern.isEmpty,
+      let range = note.text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
+      let hit = note.text.range(of: passage.excerpt, options: [.caseInsensitive, .diacriticInsensitive], range: range)
+      let start = NSRange(hit ?? range, in: note.text).location
       let row = note.paragraphs.lastIndex { Int($0.block.sourceStart) <= start } ?? 0
       if let index = found.results.firstIndex(where: { $0.paragraph >= row }) { found.current = index }
     }
@@ -118,4 +122,16 @@ extension Collection where Element == NoteSpan {
 
 extension EnvironmentValues {
   @Entry var readingMarks = ReadingMarks()
+}
+
+extension View {
+  func passageHighlight(_ active: Bool) -> some View {
+    background {
+      RoundedRectangle(cornerRadius: 4)
+        .fill(Colors.accent.opacity(0.25))
+        .padding(-Tokens.fib5)
+        .opacity(active ? 1 : 0)
+        .animation(active ? nil : .easeOut(duration: 0.687), value: active)
+    }
+  }
 }

@@ -14,6 +14,7 @@ struct FolderContents: View {
   @State private var imageSizes = ImageSizes()
   @State private var settings = false
   @State private var searching = false
+  @State private var lastQuery = ""
   @State private var draft: NoteDraft?
   @State private var cell: BaseCellEdit?
   @State private var expanded: Set<String> = []
@@ -119,7 +120,7 @@ struct FolderContents: View {
       SettingsView().preferredColorScheme(appearance)
     }
     .sheet(isPresented: $searching) {
-      VaultSearch(folder: folder, recents: navigation.recent.compactMap { folder.files[$0] }) {
+      VaultSearch(folder: folder, query: $lastQuery, recents: navigation.recent.compactMap { folder.files[$0] }) {
         navigate($0, layout)
       }
     }

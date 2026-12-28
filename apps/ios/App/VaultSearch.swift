@@ -58,11 +58,12 @@ private struct SearchRow: Identifiable {
 
 struct VaultSearch: View {
   let folder: OpenFolder
+  @Binding var query: String
   let recents: [Entry]
   let pick: (NoteTabs.Action) -> Void
   @Environment(\.dismiss) private var dismiss
   @FocusState private var focused: Bool
-  @State private var query = ""
+  @State private var selection: TextSelection?
   @State private var detent = PresentationDetent.medium
   @State private var rows: [SearchRow] = []
   @State private var loading = false
@@ -93,13 +94,18 @@ struct VaultSearch: View {
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationDragIndicator(.visible)
     .onAppear { focused = true }
+    .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
+      guard let field = event.object as? UITextField, field.isFirstResponder,
+        field.text == query, !query.isEmpty else { return }
+      selection = TextSelection(range: query.startIndex..<query.endIndex)
+    }
   }
 
   private var field: some View {
     HStack(spacing: Tokens.fib8) {
       HStack(spacing: Tokens.fib8) {
         PixelIcon(.search)
-        TextField("Search the Vault", text: $query)
+        TextField("Search the Vault", text: $query, selection: $selection)
           .focused($focused)
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
@@ -187,7 +193,7 @@ struct VaultSearch: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(SearchResultStyle())
     .overlay(alignment: .bottom) { Colors.hairline.frame(height: Tokens.borderWidth) }
   }
 
@@ -203,5 +209,11 @@ struct VaultSearch: View {
     var result = AttributedString(hit.snippet)
     for match in hit.highlights { result.highlight(match.bounds) }
     return result
+  }
+}
+
+private struct SearchResultStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.background(configuration.isPressed ? Color.gray.opacity(0.28) : .clear)
   }
 }
