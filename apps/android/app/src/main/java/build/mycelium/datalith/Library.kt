@@ -42,9 +42,12 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         Editor(folder, draft)
         return
     }
+    val writer = LocalFiles.current.bases
     val navigate = { entry: Entry, action: Visit ->
-        setPanel(Panel.Closed)
-        if (action != Visit.Open || entry != tabs.current.page?.entry) requested = entry to action
+        writer.finishCell {
+            setPanel(Panel.Closed)
+            if (action != Visit.Open || entry != tabs.current.page?.entry) requested = entry to action
+        }
     }
     LoadPage(folder, requested) { requested = null }
     LibraryBack(panel, tabs.current, navigate, { setPanel(Panel.Closed) })
@@ -52,7 +55,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
     val page = tab.page
     val scope = rememberCoroutineScope()
     val toolbar = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
-    Panels(panel, page?.note != null, setPanel,
+    Panels(panel, page?.note != null, { side -> writer.finishCell { setPanel(side) } },
         files = { FileTree(folder, page?.entry?.path, choose, navigate) },
         outline = {
             if (page?.note != null) Outline(page, tab.scroll, toolbar) {
@@ -64,7 +67,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
             }
         },
     ) {
-        PageContent(folder, tab, requested != null, navigate, { searching = true }, { cards = true })
+        PageContent(folder, tab, requested != null, navigate, { writer.finishCell { searching = true } }, { writer.finishCell { cards = true } })
 
     }
     if (searching) Search(folder, { searching = false }) { entry, passage ->

@@ -101,9 +101,10 @@ val Entry.displayTitle: String
 
 @Composable
 fun FileTitle(entry: Entry, compact: Boolean = false) {
+    val writer = LocalFiles.current.bases
     var menu by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.heightIn(min = Tokens.rowAndroid).clickable { menu = true },
+        Row(Modifier.heightIn(min = Tokens.rowAndroid).clickable { writer.finishCell { menu = true } },
             verticalAlignment = Alignment.CenterVertically) {
             Text(entry.displayTitle, Modifier.weight(1f, fill = false).semantics { heading() },
                 style = if (compact) styles.h1 else styles.noteTitle)

@@ -108,15 +108,18 @@ private fun NumberedRow(actions: BaseActions, row: BaseRecord, columns: List<Int
 private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
     val cell = row.cells[index]
     val uri = LocalUriHandler.current
-    val selected = SelectedCell(row, index)
-    val border = if (actions.selected == selected) Modifier.border(Tokens.focusWidth, colors.accent) else Modifier
+    val selected = actions.selected
+    val border = if (selected?.row?.path == row.path && selected.column == index) Modifier.border(Tokens.focusWidth, colors.accent) else Modifier
     val modifier = Modifier.fillMaxWidth().then(border).combinedClickable(
         onClick = {
-            if (cell.links.isNotEmpty()) actions.open(row.path) else actions.cell(row, index)
+            actions.cell(row, index)
         },
         onLongClick = { if (cell.editable) actions.cell(row, index) else actions.open(row.path) },
     ).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
-    if (cell.links.isEmpty()) Text(cell.text.ifEmpty { "–" }, modifier, style = styles.uiSecondary)
+    if (cell.links.isEmpty() || index == actions.data.first || (actions.writable && cell.editable)) {
+        Text(cell.text.ifEmpty { "–" }, modifier, style = styles.uiSecondary,
+            color = if (index == actions.data.first) colors.text else colors.textMuted)
+    }
     else FlowRow(modifier) {
         cell.links.forEach { link ->
             Text(link.label, Modifier.clickable {
@@ -194,7 +197,7 @@ private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptio
                 style = styles.uiStrong, maxLines = 3, overflow = TextOverflow.Ellipsis)
             row.cells.forEachIndexed { index, cell ->
                 if (index != data.first && index !in options.hidden && cell.text.isNotBlank())
-                    Text(cell.text, Modifier.clickable { actions.cell(row, index) }.padding(vertical = Tokens.fib3),
+                    Text(cell.text, Modifier.padding(vertical = Tokens.fib3),
                         color = colors.textMuted, style = styles.uiSecondary)
             }
             if (menu) MoveCard(actions, row, destinations) { menu = false }
@@ -209,7 +212,7 @@ private fun MoveCard(actions: BaseActions, row: BaseRecord, destinations: Map<In
         destinations.forEach { (index, label) ->
             DropdownMenuItem({ Text(label) }, {
                 close()
-                actions.commands.bases.applyEdit(actions, row.path) { source ->
+                actions.commands.bases.applyEdit(row.path) { source ->
                     actions.data.request.moveCard(row.index, index.toUInt(), source)
                 }
             }, enabled = !actions.commands.bases.busy)

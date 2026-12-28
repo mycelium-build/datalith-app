@@ -26,47 +26,52 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.*
 
+class CellDraft(val input: SelectedCell, val data: BaseData) {
+    val original = input.row.cells[input.column].raw
+    var value by mutableStateOf(TextFieldValue(original, TextRange(0, original.length)))
+    var expected by mutableStateOf<String?>(null)
+    var failure by mutableStateOf<String?>(null)
+    val issue get() = failure ?: validation
+    val validation get() = data.request.cellError(input.row.index, input.column.toUInt(), value.text)
+}
+
 @Composable
-fun CellEditor(actions: BaseActions, input: SelectedCell) {
-    val data = actions.data
-    val raw = input.row.cells[input.column].raw
-    var value by remember(input) {
-        mutableStateOf(TextFieldValue(raw, TextRange(0, raw.length)))
-    }
-    val issue = data.request.cellError(input.row.index, input.column.toUInt(), value.text)
-    val focus = remember { FocusRequester() }
-    var expected by remember(input) { mutableStateOf<String?>(null) }
-    LaunchedEffect(input) {
+fun CellEditor(writer: BaseWriter, edit: CellDraft) {
+    val folder = LocalFiles.current.folder
+    val input = edit.input
+    val focus = remember(edit) { FocusRequester() }
+    LaunchedEffect(edit) {
         try {
-            expected = withContext(Dispatchers.IO) { actions.commands.folder.vault.readText(input.row.path) }
-            focus.requestFocus()
+            edit.expected = withContext(Dispatchers.IO) { folder.vault.readText(input.row.path) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            actions.commands.notifyUser("This file is unavailable.")
-            actions.selected = null
+            edit.failure = "This file is unavailable."
         }
     }
-    val ready = expected != null && issue == null && !actions.commands.bases.busy
-    fun finish() {
-        if (!ready) return
-        val before = expected ?: return
-        val replacement = value.text
-        actions.commands.bases.applyEdit(actions, input.row.path) {
-            data.request.editCell(input.row.index, input.column.toUInt(), before, replacement)
+    val ready = edit.expected != null && !writer.busy
+    LaunchedEffect(edit, ready) { if (ready) focus.requestFocus() }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, writer) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) writer.finishCell()
         }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
-    EditSheet(value.text != raw, "Discard this value?", { actions.selected = null }, actions.commands.bases.busy) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13).imePadding(), verticalAlignment = Alignment.CenterVertically) {
-            TextField(value, { value = it }, Modifier.weight(1f).focusRequester(focus),
-                enabled = !actions.commands.bases.busy,
-                singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { finish() }),
-                label = { Text(input.row.path.substringAfterLast('/') + " · " + data.names[input.column]) },
-                isError = issue != null, supportingText = { issue?.let { Text(it) } })
-            FilledIconButton(::finish, enabled = ready) { PixelIcon("check", "Save value") }
-        }
+    BackHandler { writer.finishCell() }
+    val issue = edit.issue
+    val label = input.row.path.substringAfterLast('/').substringBeforeLast('.') + " · " + edit.data.names[input.column]
+    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8, vertical = Tokens.fib5),
+        verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ writer.cell = null }, enabled = !writer.busy) { PixelIcon("close", "Cancel") }
+        TextField(edit.value, { edit.value = it; edit.failure = null }, Modifier.weight(1f).focusRequester(focus),
+            enabled = ready, singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onDone = { writer.finishCell() }),
+            label = { Text(label) }, isError = issue != null,
+            supportingText = issue?.let { { Text(it) } })
+        FilledIconButton({ writer.finishCell() }, enabled = ready && edit.validation == null) { PixelIcon("check", "Save value") }
     }
 }
 

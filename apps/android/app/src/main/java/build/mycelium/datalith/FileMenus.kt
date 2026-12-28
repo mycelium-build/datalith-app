@@ -22,7 +22,7 @@ fun CreateButton(includeFolder: Boolean, modifier: Modifier = Modifier) {
     }
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        FloatingActionButton(onClick = { open = true }, containerColor = colors.accent,
+        FloatingActionButton(onClick = { commands.bases.finishCell { open = true } }, containerColor = colors.accent,
             contentColor = colors.textOnAccent) { PixelIcon("plus", "Create") }
         DropdownMenu(open, { open = false }, containerColor = colors.surfaceControl,
             shape = MaterialTheme.shapes.large) {

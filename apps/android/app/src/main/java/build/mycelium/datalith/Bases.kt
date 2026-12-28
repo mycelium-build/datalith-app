@@ -10,6 +10,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.*
 
 data class Section(val name: String, val rows: List<BaseRecord>, val summaries: List<BaseSummary>, val board: Int? = null)
 data class SelectedCell(val row: BaseRecord, val column: Int)
@@ -71,12 +73,13 @@ class BaseOptions {
 }
 
 class BaseActions(val data: BaseData, val commands: FileCommands, val open: (String) -> Unit) {
-    var selected by mutableStateOf<SelectedCell?>(null)
-    var generation by mutableIntStateOf(0)
+    val writer get() = commands.bases
+    val selected get() = writer.cell?.input
     val writable get() = commands.folder.writable
     fun cell(row: BaseRecord, column: Int) {
-        if (writable && row.cells[column].editable) selected = SelectedCell(row, column)
-        else open(row.path)
+        if (selected?.row?.path == row.path && selected?.column == column) return
+        if (column == data.first || !writable || !row.cells[column].editable) open(row.path)
+        else writer.finishCell { writer.cell = CellDraft(SelectedCell(row, column), data) }
     }
 }
 
@@ -84,10 +87,10 @@ class BaseActions(val data: BaseData, val commands: FileCommands, val open: (Str
 fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
     val commands = LocalFiles.current
     var name by remember { mutableStateOf<String?>(null) }
-    var revision by remember { mutableIntStateOf(0) }
+    val writer = commands.bases
     var yaml by remember { mutableStateOf(false) }
     val source = page.text.orEmpty()
-    val request = remember(name, source, revision) { commands.folder.catalog.graphView(source, name) }
+    val request = remember(name, source, writer.generation) { commands.folder.catalog.graphView(source, name) }
     var data by remember(name, source) { mutableStateOf<BaseData?>(null) }
     val options = remember(source) { mutableMapOf<String, BaseOptions>() }
     var issue by remember(request) { mutableStateOf<String?>(null) }
@@ -101,7 +104,15 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
         }
     }
     val visible = data?.request
-    DisposableEffect(visible) { onDispose { visible?.cancel() } }
+    DisposableEffect(visible) { onDispose { if (writer.cell?.data?.request !== visible) visible?.cancel() } }
+    val autosave = remember(writer) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && writer.cell != null) writer.finishCell()
+                return Offset.Zero
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top = Tokens.fib8)) {
         val loaded = data
         if (loaded == null) {
@@ -114,9 +125,14 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
             }
         } else {
             val actions = remember(loaded) { BaseActions(loaded, commands, open) }
-            LaunchedEffect(actions.generation) { if (actions.generation > 0) revision++ }
             val settings = options.getOrPut(loaded.view.name) { BaseOptions() }
-            BaseContent(page, scroll, actions, settings, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
+            Column(Modifier.weight(1f).nestedScroll(autosave)) {
+                BaseContent(page, scroll, actions, settings, { name = it; scroll.requestScrollToItem(0) }, { yaml = true })
+            }
+            writer.cell?.let { edit ->
+                key(edit) { CellEditor(writer, edit) }
+                if (!WindowInsets.isImeVisible) Spacer(Modifier.height(Tokens.barAndroid + 32.dp))
+            }
         }
     }
     if (yaml) YamlEditor(page) { yaml = false; name = null }
@@ -133,9 +149,9 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         if (data.view.kind != BaseKind.GRAPH) FindField(find)
         ViewTitle(page) {
             if (data.view.kind == BaseKind.GRAPH) IconButton({ graph.fitting++ }) { PixelIcon("fit", "Fit") }
-            FilterButton(options.active) { menu = true }
+            FilterButton(options.active) { actions.writer.finishCell { menu = true } }
         }
-        ViewPicker(data, choose)
+        ViewPicker(data) { name -> actions.writer.finishCell { choose(name) } }
     }
     when (data.view.kind) {
         BaseKind.KANBAN -> Board(actions, sections, options)
@@ -147,7 +163,6 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         TextButton({ menu = false; graph.finding = true }) { Text("Find a note") }
         if (actions.writable) TextButton({ menu = false; yaml() }) { Text("Edit the YAML file") }
     } else if (menu) ViewOptions(data, options, actions.writable, { menu = false }, yaml)
-    actions.selected?.let { CellEditor(actions, it) }
 }
 
 @Composable

@@ -8,6 +8,31 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
     var busy by mutableStateOf(false)
         private set
 
+    var cell by mutableStateOf<CellDraft?>(null)
+    var generation by mutableIntStateOf(0)
+        private set
+
+    fun finishCell(next: () -> Unit = {}) {
+        val edit = cell
+        if (edit == null) return next()
+        if (busy) return
+        if (edit.value.text == edit.original) {
+            cell = null
+            return next()
+        }
+        val expected = edit.expected ?: return
+        if (edit.validation != null) return
+        val key = edit.input
+        val replacement = edit.value.text
+        perform {
+            saveEdit(key.row.path) {
+                edit.data.request.editCell(key.row.index, key.column.toUInt(), expected, replacement)
+            }
+            cell = null
+            next()
+        }
+    }
+
     private fun perform(action: suspend () -> Unit) {
         if (busy) {
             folder.ui.notices.add(Notice("Wait for the current edit to finish.", true))
@@ -22,7 +47,9 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
             } catch (e: Exception) {
                 val message = if (e is VaultException.Conflict) "The file changed. Reopen it before saving."
                     else "Could not save this edit."
-                folder.ui.notices.add(Notice(message, true))
+                val editing = cell
+                if (editing == null) folder.ui.notices.add(Notice(message, true))
+                else editing.failure = message
             } finally {
                 busy = false
             }
@@ -37,14 +64,17 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
         done()
     }
 
-    fun applyEdit(actions: BaseActions, path: String, prepare: (String) -> BaseEdit) = perform {
+    fun applyEdit(path: String, prepare: (String) -> BaseEdit) = perform {
+        saveEdit(path) { prepare(folder.vault.readText(path)) }
+    }
+
+    private suspend fun saveEdit(path: String, prepare: () -> BaseEdit) {
         val destination = withContext(Dispatchers.IO) {
-            prepare(folder.vault.readText(path)).use { edit ->
+            prepare().use { edit ->
                 edit.save()
                 edit.path()
             }
         }
-        actions.selected = null
         if (destination != path) folder.reconcile(path, destination)
         else {
             val tabs = folder.ui.tabs.all.filter { it.page?.entry?.path == path }
@@ -53,13 +83,13 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
                 tabs.forEach { it.reload(next) }
             }
         }
-        actions.generation++
+        generation++
     }
 
     fun newCard(actions: BaseActions, column: UInt) = perform {
         val path = withContext(Dispatchers.IO) { actions.data.request.createCard(column) }
         folder.refresh()
-        actions.generation++
+        generation++
         actions.open(path)
     }
 }
