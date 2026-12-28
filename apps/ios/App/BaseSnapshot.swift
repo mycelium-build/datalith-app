@@ -73,19 +73,9 @@ struct BaseOptions {
   var active: Bool { filter != nil || sort != nil || group != nil || !hidden.isEmpty }
 
   func apply(_ records: [BaseRecord]) -> [BaseRecord] {
-    var found = records.filter { row in
-      if let filter, !row.cells[filter].text.localizedCaseInsensitiveContains(value), !value.isEmpty { return false }
-      return query.isEmpty || row.path.localizedCaseInsensitiveContains(query)
-        || row.cells.contains { $0.text.localizedCaseInsensitiveContains(query) }
-    }
-    if let sort {
-      found.sort { lhs, rhs in
-        let a = lhs.cells[sort], b = rhs.cells[sort]
-        if let x = Double(a.raw), let y = Double(b.raw) { return descending ? x > y : x < y }
-        return a.text.localizedStandardCompare(b.text) == (descending ? .orderedDescending : .orderedAscending)
-      }
-    }
-    return found
+    guard !query.isEmpty || filter != nil || sort != nil else { return records }
+    return visibleBaseRows(rows: records, query: query, filter: filter.map(UInt32.init), value: value,
+      sort: sort.map(UInt32.init), descending: descending)
   }
 }
 
