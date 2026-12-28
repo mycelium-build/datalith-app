@@ -242,5 +242,35 @@ private fun TaskDetails(priority: String, change: (String) -> Unit, due: String,
 }
 
 @Composable
+fun EditSheet(
+    changed: Boolean,
+    discardTitle: String,
+    close: () -> Unit,
+    saving: Boolean = false,
+    content: @Composable ColumnScope.(cancel: () -> Unit) -> Unit,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    val dirty by rememberUpdatedState(changed)
+    val busy by rememberUpdatedState(saving)
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { next ->
+            if (next == SheetValue.Hidden && dirty && !busy) confirm = true
+            next != SheetValue.Hidden || (!dirty && !busy)
+        })
+    val cancel = {
+        if (!busy) {
+            if (dirty) confirm = true else close()
+        }
+    }
+    ModalBottomSheet(cancel, sheetState = sheet, containerColor = colors.surface) { content(cancel) }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, title = { Text(discardTitle) },
+        confirmButton = { TextButton(close) { Text("Discard", color = colors.danger) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep editing") } },
+    )
+}
+
+@Composable
 fun expandedSheet() = rememberBottomSheetState(initialValue = SheetValue.Hidden,
     enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
