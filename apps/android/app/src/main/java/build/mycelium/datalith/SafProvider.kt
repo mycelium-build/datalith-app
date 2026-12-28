@@ -306,7 +306,6 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         val op = journal.begin(path, expected, null)
         try {
             val staged = renamed(uri, op.getString("backup"))
-            if (nameOf(staged) != op.getString("backup")) throw VaultException.Conflict()
             val unchanged = if (expected != null) bytes(staged).contentEquals(expected) else siblings(staged).isEmpty()
             if (!unchanged) throw VaultException.Conflict()
             remove(staged)

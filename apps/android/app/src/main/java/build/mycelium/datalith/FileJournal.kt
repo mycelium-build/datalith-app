@@ -31,10 +31,8 @@ internal class FileJournal(private val directory: File, tree: Uri) {
     private val partial = File(directory, "$key.new")
 
     /** Without [data], a delete. It keeps the bytes until [finish], for a kill after the removal. */
-    fun begin(path: String, expected: ByteArray?, data: ByteArray?) = record(path, expected, data?.let(::digest))
-
-
-    private fun record(path: String, expected: ByteArray?, hash: String?): JSONObject {
+    fun begin(path: String, expected: ByteArray?, data: ByteArray?): JSONObject {
+        val hash = data?.let(::digest)
         check(!record.exists())
         val id = UUID.randomUUID()
         val op = JSONObject().put("path", path).put("draft", "Datalith-draft-$id")
