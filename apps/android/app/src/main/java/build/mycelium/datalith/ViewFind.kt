@@ -19,6 +19,10 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.*
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.drawBehind
 
@@ -43,6 +47,7 @@ val LocalFind = staticCompositionLocalOf<ViewFind> { error("View missing") }
 val LocalItem = compositionLocalOf { -1 }
 
 class ViewFind(val page: Page?) {
+    var pull by mutableStateOf<Float?>(null)
     var childScrolling = false
     var supportsPull by mutableStateOf(true)
     var visible by mutableStateOf(false)
@@ -76,33 +81,57 @@ fun Modifier.pullForFind(find: ViewFind, scroll: LazyListState): Modifier {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
             find.childScrolling = false
-            if (scroll.canScrollBackward && scroll.layoutInfo.orientation == androidx.compose.foundation.gestures.Orientation.Vertical) return@awaitEachGesture
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val point = event.changes.first()
-                if (!point.pressed || event.changes.size > 1 || find.childScrolling) break
-                val delta = point.position - down.position
-                if (abs(delta.x) > 32.dp.toPx() || delta.y < -viewConfiguration.touchSlop) break
-                if (delta.y > 68.dp.toPx()) {
-                    writer.finishCell { find.visible = true }
-                    break
-                }
-            }
+            if (scroll.layoutInfo.orientation == Orientation.Vertical &&
+                (scroll.canScrollBackward || scroll.isScrollInProgress)) return@awaitEachGesture
+            trackPull(find, down, writer)
         }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.trackPull(find: ViewFind, down: PointerInputChange, writer: BaseWriter) {
+    try {
+        while (true) {
+            val point = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+            if (find.childScrolling || point.isConsumed) break
+            val delta = point.position - down.position
+            if (abs(delta.x) > 32.dp.toPx() || delta.y < -viewConfiguration.touchSlop) break
+            if (!point.pressed) {
+                if (find.pull != null && delta.y > 110.dp.toPx()) writer.finishCell { find.visible = true }
+                break
+            }
+            if (delta.y < viewConfiguration.touchSlop && find.pull == null) continue
+            find.pull = 1f - exp(-delta.y.coerceAtLeast(0f) / 90.dp.toPx())
+            point.consume()
+        }
+    } finally {
+        find.pull = null
     }
 }
 
 @Composable
 fun FindField(find: ViewFind) {
-    if (!find.visible) return
+    val reveal by animateFloatAsState(find.pull ?: if (find.visible) 1f else 0f,
+        animationSpec = if (find.pull == null) tween(200) else snap())
+    if (reveal == 0f && !find.visible) return
+    Box(Modifier.clipToBounds().layout { measurable, constraints ->
+        val field = measurable.measure(constraints)
+        val height = (field.height * reveal).roundToInt()
+        layout(field.width, height) { field.placeRelative(0, height - field.height) }
+    }) {
+        FindInput(find)
+    }
+}
+
+@Composable
+private fun FindInput(find: ViewFind) {
     val focus = remember { FocusRequester() }
-    BackHandler { find.close() }
+    BackHandler(enabled = find.visible) { find.close() }
     Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8)
         .background(colors.surfaceControl, androidx.compose.foundation.shape.CircleShape),
         verticalAlignment = Alignment.CenterVertically) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
             keyboardOptions = searchKeyboard, keyboardActions = KeyboardActions(onSearch = { find.step(1) }),
-            singleLine = true, colors = findColors(), shape = androidx.compose.foundation.shape.CircleShape,
+            enabled = find.visible, singleLine = true, colors = findColors(), shape = androidx.compose.foundation.shape.CircleShape,
             leadingIcon = { PixelIcon("search", small = true) }, placeholder = { Text("Find") })
         if (find.page?.note != null) {
             Text(if (find.current == null) "0/0" else "${find.index + 1}/${find.matches.size}", style = styles.caption)
@@ -111,7 +140,7 @@ fun FindField(find: ViewFind) {
         }
         IconButton(find::close) { PixelIcon("close", "Close find") }
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(find.visible) { if (find.visible) focus.requestFocus() }
 }
 
 @Composable

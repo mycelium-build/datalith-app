@@ -61,7 +61,7 @@ fun BoxScope.NavigationBars(
             Box(Modifier.padding(end = Tokens.barAndroid)) { FileTitle(page.entry, compact = true) }
         }
     }
-    if (page?.note != null && folder.writable) {
+    if (page?.note != null && folder.writable && LocalFind.current.pull == null) {
         androidx.compose.animation.AnimatedVisibility(
             visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
             enter = slideInVertically(barMotion) { -it } + fadeIn(tween(160)),
