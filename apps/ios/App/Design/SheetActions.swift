@@ -9,7 +9,7 @@ extension View {
     modifier(SheetClose(action: action))
   }
 
-  @ViewBuilder fileprivate func horizontalSheetBar() -> some View {
+  @ViewBuilder func horizontalSheetBar() -> some View {
     if #available(iOS 27.1, *) { toolbarVerticalBehavior(.disabled) }
     else { self }
   }
@@ -30,25 +30,6 @@ private struct SheetClose: ViewModifier {
             else { dismiss() }
           } label: { PixelIcon(.close).foregroundStyle(Colors.text) }
           .accessibilityLabel("Close")
-        }
-      }
-  }
-}
-
-struct SheetBack: ViewModifier {
-  var root = false
-  @Environment(\.dismiss) private var dismiss
-
-  func body(content: Content) -> some View {
-    content
-      .horizontalSheetBar()
-      .navigationBarBackButtonHidden()
-      .toolbar {
-        if !root {
-          ToolbarItem(placement: .topBarLeading) {
-            Button { dismiss() } label: { PixelIcon(.chevronLeft).foregroundStyle(Colors.text) }
-              .accessibilityLabel("Back")
-          }
         }
       }
   }
