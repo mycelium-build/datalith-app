@@ -30,7 +30,7 @@ private class SearchRow(val entry: Entry, val hit: RankedHit? = null) {
 private suspend fun Folder.searchRows(term: String, publish: (List<SearchRow>) -> Unit) {
     val index = files
     val names = withContext(Dispatchers.Default) { searchNames(index.values.toList(), term) }
-    publish(names.map { SearchRow(it) })
+    if (names.isNotEmpty() && catalog.state() == IndexState.LOADING) publish(names.map { SearchRow(it) })
     while (catalog.state() == IndexState.LOADING) delay(150)
     val rows = withContext(Dispatchers.IO) {
         val ranked = catalog.search(term).associateBy { it.item.path }.toMutableMap()
@@ -50,24 +50,29 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
     val height by animateFloatAsState(if (raised) 1f else .5f, tween(300))
     val focus = remember { FocusRequester() }
     val term = query.text.trim()
-    var rows by remember(term) { mutableStateOf(emptyList<SearchRow>()) }
+    var results by remember(folder) { mutableStateOf("" to emptyList<SearchRow>()) }
+    val (displayed, rows) = results
     var error by remember(term) { mutableStateOf<String?>(null) }
     var loading by remember(term) { mutableStateOf(term.isNotEmpty()) }
-    fun open(row: SearchRow) = show(row.entry, row.passage(term))
+    fun open(row: SearchRow) = show(row.entry, row.passage(displayed))
     LaunchedEffect(term) {
-        if (term.isEmpty()) return@LaunchedEffect
+        if (term.isEmpty()) {
+            results = "" to emptyList()
+            return@LaunchedEffect
+        }
         try {
-            folder.searchRows(term) { rows = it }
+            folder.searchRows(term) { results = term to it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            results = term to emptyList()
             error = e.vaultMessage()
         }
         loading = false
     }
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar) {
         Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height).padding(horizontal = Tokens.fib13)) {
-            val state = remember(term) { LazyListState() }
+            val state = remember(displayed) { LazyListState() }
             LazyColumn(Modifier.weight(1f), state = state) {
                 if (term.isEmpty()) {
                     item { Text("Recents", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
@@ -76,10 +81,10 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                     }
                 } else {
                     items(rows) { row ->
-                        if (row.hit != null) SearchResult(row.hit, term) { open(row) }
-                        else NameResult(row.entry, term) { open(row) }
+                        if (row.hit != null) SearchResult(row.hit, displayed) { open(row) }
+                        else NameResult(row.entry, displayed) { open(row) }
                     }
-                    if (loading) item { LinearProgressIndicator() }
+                    if (loading && rows.isEmpty()) item { LinearProgressIndicator() }
                     else if (error != null) item { Text(error.orEmpty(), color = colors.danger) }
                     else if (rows.isEmpty()) item { Text("No Results") }
                 }
@@ -91,7 +96,7 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                     if (it.text.isNotEmpty()) raised = true
                 }, Modifier.weight(1f).focusRequester(focus),
                     keyboardOptions = searchKeyboard,
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { rows.firstOrNull()?.let(::open) }),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
                     singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
                     shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
                     trailingIcon = if (query.text.isBlank()) null else {
