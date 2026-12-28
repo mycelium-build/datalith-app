@@ -14,6 +14,7 @@ struct TaskScreen: View {
   @State private var lit: UInt64?
   @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var filters = TaskFilters()
+  @State private var filtering = false
   @State private var collapsed: Set<UInt64> = []
   @State private var editing: TaskRow?
   @State private var adding = false
@@ -110,16 +111,14 @@ struct TaskScreen: View {
 
   private var tools: some ToolbarContent {
     ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) {
-      Menu {
-        FilterTasks(filters: $filters, tags: tags)
-      } label: {
+      Button { filtering = true } label: {
         PixelIcon(.funnel).overlay(alignment: .topTrailing) {
           if filters.active || filters.sort != .fileOrder || filters.reverse {
             Circle().fill(Colors.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
           }
         }
       }
-      .menuActionDismissBehavior(.disabled)
+      .popover(isPresented: $filtering) { FilterTasks(filters: $filters, tags: tags) }
       .accessibilityLabel("Filter Tasks")
       if !folder.readOnly {
         Button { adding.toggle() } label: { PixelIcon(.todoPlus) }

@@ -48,16 +48,22 @@ struct TaskFilters {
   var reverse = false
 
   enum Deadline: String, CaseIterable {
-    case all = "All", overdue = "Overdue", today = "Today", week = "Next 7 days", month = "This Month", none = "No due date"
+    case all = "All", overdue = "Overdue", today = "Today", week = "Next 7 days"
+    case month = "This Month", later = "After This Month", none = "No Due Date"
 
-    func includes(_ value: String) -> Bool {
+    var bounds: (from: String, before: String) {
+      let now = Date.now
+      let calendar = Calendar.current
+      let start = TaskDate.stamp(now)
+      let month = calendar.dateInterval(of: .month, for: now)
       switch self {
-      case .all: true
-      case .none: value.isEmpty
-      case .month: value.prefix(7) == TaskDate.today.prefix(7)
-      case .today: value == TaskDate.today
-      case .overdue: !value.isEmpty && value < TaskDate.today
-      case .week: value >= TaskDate.today && value < TaskDate.stamp(Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now)
+      case .all, .none: return ("", "")
+      case .overdue: return ("", start)
+      case .today, .week:
+        let end = calendar.date(byAdding: .day, value: self == .today ? 1 : 7, to: now)
+        return (start, TaskDate.stamp(end ?? now))
+      case .month: return (TaskDate.stamp(month?.start ?? now), TaskDate.stamp(month?.end ?? now))
+      case .later: return (TaskDate.stamp(month?.end ?? now), "")
       }
     }
   }
@@ -67,20 +73,10 @@ struct TaskFilters {
   }
 
   func list(_ source: String, collapsed: Set<UInt64>, query: String, doneLast: Bool) -> TaskList {
-    var page = tasksCollapsed(source: source, filter: status, priority: "", sort: sort,
-      reverse: reverse, query: query, collapsed: query.isEmpty ? Array(collapsed) : [])
-    var groups: [[TaskRow]] = []
-    for row in page.rows {
-      if row.depth == 0 || groups.isEmpty { groups.append([]) }
-      let tags = row.tags.split(separator: " ")
-      guard priority.isEmpty || row.priority == priority,
-        project.isEmpty || tags.contains(Substring(project)),
-        context.isEmpty || tags.contains(Substring(context)),
-        deadline == .all || deadline.includes(row.due) else { continue }
-      groups[groups.count - 1].append(row)
-    }
-    if doneLast { groups.sort { $0.first?.done != true && $1.first?.done == true } }
-    page.rows = groups.flatMap { $0 }
-    return page
+    let range = deadline.bounds
+    let options = TaskViewOptions(project: project, context: context, dueFrom: range.from,
+      dueBefore: range.before, undated: deadline == .none, doneLast: doneLast)
+    return tasksCollapsed(source: source, filter: status, priority: priority, sort: sort,
+      reverse: reverse, query: query, collapsed: query.isEmpty ? Array(collapsed) : [], options: options)
   }
 }

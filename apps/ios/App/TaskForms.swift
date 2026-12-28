@@ -46,8 +46,7 @@ struct TaskEditSheet: View {
   var body: some View {
     NavigationStack {
       Form {
-        TextField("Task", text: $fields.text, axis: .vertical)
-          .lineLimit(2...8)
+        TextField("Task", text: $fields.text).submitLabel(.done)
         Section {
           LabeledContent("Priority") { PriorityPicker(priority: $fields.priority).pickerStyle(.segmented) }
           DeadlinePicker(due: $fields.due)
@@ -195,41 +194,89 @@ struct NewTaskForm: View {
 struct FilterTasks: View {
   @Binding var filters: TaskFilters
   let tags: [String]
+  private let sorts: [TextKey] = [.fileOrder, .priority, .date, .dueDate, .description, .project, .context]
 
   var body: some View {
-    Picker("Show", selection: $filters.status) {
-      Text("All").tag(TextKey.all)
-      Text("To Do").tag(TextKey.incomplete)
-      Text("Done").tag(TextKey.completed)
-    }.pickerStyle(.inline)
-    Section {
-      Picker("Priority", selection: $filters.priority) {
-        ForEach(priorities, id: \.self) { Text($0.isEmpty ? "All" : $0).tag($0) }
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: Tokens.fib8) {
+          segments("Show", $filters.status, all: .all, values: [.incomplete, .completed]) {
+            $0 == .incomplete ? "To Do" : "Done"
+          }
+          segments("Priority", $filters.priority, all: "", values: Array(priorities.dropFirst())) { $0 }
+          tagsPicker("Project", "+", $filters.project)
+          tagsPicker("Context", "@", $filters.context)
+          page("Due Date", filters.deadline.rawValue) {
+            Picker("Due Date", selection: $filters.deadline) {
+              ForEach(TaskFilters.Deadline.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+          }
+          Divider()
+          page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↓" : " ↑")) {
+            Picker("Sort By", selection: $filters.sort) {
+              ForEach(sorts, id: \.self) { Text(sortName($0)).tag($0) }
+            }
+            Toggle("Reverse Order", isOn: $filters.reverse)
+          }
+          if filters.active || filters.sort != .fileOrder || filters.reverse {
+            Button("Reset") { filters = TaskFilters() }
+          }
+        }
+        .padding(Tokens.fib13)
       }
-      tagsPicker("Project", "+", $filters.project)
-      tagsPicker("Context", "@", $filters.context)
-      Picker("Due Date", selection: $filters.deadline) {
-        ForEach(TaskFilters.Deadline.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-      }
+      .toolbar(.hidden, for: .navigationBar)
     }
-    Section {
-      Picker("Sort By", selection: $filters.sort) {
-        Text("File Order").tag(TextKey.fileOrder)
-        Text("Priority").tag(TextKey.priority)
-        Text("Created").tag(TextKey.date)
-        Text("Description").tag(TextKey.description)
-        Text("Project").tag(TextKey.project)
-        Text("Context").tag(TextKey.context)
+    .tint(Colors.accent)
+    .frame(idealWidth: 328, idealHeight: 398)
+    .presentationCompactAdaptation(.popover)
+  }
+
+  private func sortName(_ key: TextKey) -> String { key == .date ? "Created" : text(key: key) }
+
+  private func segments<T: Hashable>(_ title: LocalizedStringKey, _ binding: Binding<T>, all: T,
+    values: [T], name: @escaping (T) -> String) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.fib5) {
+      Text(title).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+      HStack {
+        Button("All") { binding.wrappedValue = all }
+          .buttonStyle(.borderedProminent)
+          .tint(binding.wrappedValue == all ? Colors.accent : Colors.surfaceControl)
+          .foregroundStyle(binding.wrappedValue == all ? Color.white : Colors.text)
+        Picker(title, selection: Binding<T?>(get: {
+          binding.wrappedValue == all ? nil : binding.wrappedValue
+        }, set: { binding.wrappedValue = $0 ?? all })) {
+          ForEach(values, id: \.self) { Text(name($0)).tag(Optional($0)) }
+        }.pickerStyle(.segmented)
       }
-      Toggle("Reverse Order", isOn: $filters.reverse)
-      Button("Reset") { filters = TaskFilters() }
     }
   }
 
   private func tagsPicker(_ title: LocalizedStringKey, _ prefix: String, _ value: Binding<String>) -> some View {
-    Picker(title, selection: value) {
-      Text("All").tag("")
-      ForEach(tags.filter { $0.hasPrefix(prefix) }, id: \.self) { Text($0).tag($0) }
+    page(title, value.wrappedValue.isEmpty ? "All" : value.wrappedValue) {
+      Picker(title, selection: value) {
+        Text("All").tag("")
+        ForEach(tags.filter { $0.hasPrefix(prefix) }, id: \.self) { Text($0).tag($0) }
+      }
     }
+  }
+
+  private func page(_ title: LocalizedStringKey, _ value: String, @ViewBuilder choices: () -> some View) -> some View {
+    NavigationLink {
+      List { choices() }
+        .pickerStyle(.inline)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    } label: {
+      HStack {
+        Text(title).foregroundStyle(Colors.text)
+        Spacer()
+        Text(value).lineLimit(1)
+        PixelIcon(.chevronRight, size: Tokens.iconSm)
+      }
+      .foregroundStyle(Colors.textMuted)
+      .frame(minHeight: Tokens.rowIos)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
   }
 }
