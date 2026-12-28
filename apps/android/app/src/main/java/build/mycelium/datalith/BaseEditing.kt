@@ -29,8 +29,8 @@ import kotlinx.coroutines.*
 @Composable
 fun CellEditor(actions: BaseActions, input: SelectedCell) {
     val data = actions.data
+    val raw = input.row.cells[input.column].raw
     var value by remember(input) {
-        val raw = input.row.cells[input.column].raw
         mutableStateOf(TextFieldValue(raw, TextRange(0, raw.length)))
     }
     val issue = data.request.cellError(input.row.index, input.column.toUInt(), value.text)
@@ -56,9 +56,10 @@ fun CellEditor(actions: BaseActions, input: SelectedCell) {
             data.request.editCell(input.row.index, input.column.toUInt(), before, replacement)
         }
     }
-    ModalBottomSheet({ actions.selected = null }, sheetState = expandedSheet(), containerColor = colors.surface) {
+    EditSheet(value.text != raw, "Discard this value?", { actions.selected = null }, actions.commands.bases.busy) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13).imePadding(), verticalAlignment = Alignment.CenterVertically) {
             TextField(value, { value = it }, Modifier.weight(1f).focusRequester(focus),
+                enabled = !actions.commands.bases.busy,
                 singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { finish() }),

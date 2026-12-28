@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 struct ReadProbe {
     weak: bool,
+    dates: bool,
     paths: std::sync::Mutex<Vec<String>>,
     hold: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
     active: std::sync::atomic::AtomicUsize,
@@ -51,7 +52,9 @@ impl DocumentProvider for Directory {
                 let item = item.map_err(unavailable)?.path();
                 let folder = item.is_dir();
                 let weak = self.probe.as_ref().is_some_and(|p| p.weak);
-                let metadata = (self.revisions || weak).then(|| item.metadata().unwrap());
+                let metadata =
+                    (self.revisions || weak || self.probe.as_ref().is_some_and(|p| p.dates))
+                        .then(|| item.metadata().unwrap());
                 let modified = metadata
                     .as_ref()
                     .and_then(|m| m.modified().ok())
@@ -2089,6 +2092,67 @@ fn check_scan_parallelism() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn check_provider_dates() {
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let dir = scratch("provider-dates");
+    let note = dir.join("Note.md");
+    fs::write(&note, "unchanged").unwrap();
+    fs::write(dir.join("Image.png"), [0; 31]).unwrap();
+    let stamp = |seconds| {
+        fs::File::open(&note)
+            .unwrap()
+            .set_modified(
+                UNIX_EPOCH
+                    .checked_add(Duration::from_secs(seconds))
+                    .unwrap(),
+            )
+            .unwrap();
+    };
+    stamp(1_704_067_200);
+    let reads = Arc::default();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(Arc::new(ReadProbe {
+                dates: true,
+                ..ReadProbe::default()
+            })),
+            reads: Arc::clone(&reads),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog("provider-dates").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let check = |date: &str| {
+        let source = "views: [{type: table, name: Dates, order: [file.name, file.mtime, file.size], sort: [{property: file.name}]}]";
+        let rows = base(&catalog, source, None, BaseState::Ready).rows(0, 2);
+        let image = rows.first().unwrap();
+        let note = rows.get(1).unwrap();
+        assert_eq!(image.cells.get(2).unwrap().raw, "31");
+        assert!(note.cells.get(1).unwrap().raw.starts_with(date));
+    };
+    check("2024-01-01");
+    stamp(1_704_153_600);
+    catalog.refresh().unwrap();
+    check("2024-01-02");
+    reads.store(0, Relaxed);
+    catalog.refresh().unwrap();
+    assert_eq!(reads.load(Relaxed), 1);
+    vault
+        .save("Note.md".into(), "unchanged".into(), "edited")
+        .unwrap();
+    let recent = r#"filters: 'file.mtime > now() - "1 day"'
+views: [{type: table, name: Recent, order: [file.size]}]"#;
+    let rows = base(&catalog, recent, None, BaseState::Ready).rows(0, 2);
+    let edited = rows.iter().find(|row| row.path == "Note.md").unwrap();
+    assert_eq!(edited.cells.first().unwrap().raw, "6");
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn check_weak_metadata() {
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::{Duration, Instant};
@@ -2577,6 +2641,7 @@ fn check_base_window(catalog: &Arc<MobileCatalog>) {
 
 fn check_bases() {
     use datalith_mobile::{BaseKind, BaseValueType, Destination};
+    check_provider_dates();
     let dir = scratch("bases");
     fs::write(
         dir.join("A.md"),

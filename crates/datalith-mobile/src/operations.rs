@@ -141,6 +141,7 @@ impl Deleted {
                         .iter()
                         .any(|e| e.path == item.path && e.folder == item.folder)
             }) && (item.folder || vault.provider.read(item.path.clone())? == data);
+            let size = data.len();
             if !published {
                 check_destination(&entries, &item.path)?;
                 self.attempt = self.attempt.checked_add(1).ok_or(VaultError::Unavailable)?;
@@ -152,7 +153,7 @@ impl Deleted {
             }
             self.publishing = None;
             if !item.folder {
-                vault.snapshot_file(&item.path, files);
+                vault.snapshot_file(&item.path, files, Some(size));
             }
             self.removed.pop();
             self.checkpoint(false)?;
@@ -342,11 +343,11 @@ impl MobileCatalog {
             .filter(|e| !e.folder && Path::new(&e.path).starts_with(old))
         {
             removed.push(PathBuf::from(&entry.path));
-            vault.snapshot_file(&rebase(&entry.path, old, &result.path), &mut files);
+            vault.snapshot_file(&rebase(&entry.path, old, &result.path), &mut files, None);
         }
         for path in &result.updated {
             if !files.contains_key(Path::new(path)) {
-                vault.snapshot_file(path, &mut files);
+                vault.snapshot_file(path, &mut files, None);
             }
         }
         for catalog in vault.catalogs() {
@@ -520,9 +521,10 @@ impl MobileCatalog {
             } else {
                 vault.provider.read(item.path)?
             };
+            let size = data.len();
             vault.provider.create(target.clone(), item.folder, data)?;
             if !item.folder {
-                vault.snapshot_file(&target, &mut created);
+                vault.snapshot_file(&target, &mut created, Some(size));
             }
             Ok(())
         });

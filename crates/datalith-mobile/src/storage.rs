@@ -212,7 +212,7 @@ impl MobileVault {
         validate(&path)?;
         let _guard = self.writable()?;
         self.replace(path.clone(), expected, data)?;
-        self.saved(path.into(), data);
+        self.saved(path.into(), data.as_bytes());
         Ok(())
     }
 
@@ -262,7 +262,7 @@ impl MobileVault {
             content.as_bytes().to_vec(),
         )?;
         if kind != TextKey::NewFolder {
-            self.saved((&path).into(), content);
+            self.saved((&path).into(), content.as_bytes());
         }
         Ok(path)
     }
@@ -319,16 +319,7 @@ impl MobileVault {
         if self.provider.read(copy.clone())? != data {
             return Err(VaultError::Unavailable);
         }
-        if let Ok(text) = std::str::from_utf8(data) {
-            self.saved((&copy).into(), text);
-        } else if datalith_core::file_types::FileKind::for_path(std::path::Path::new(&copy))
-            .is_some()
-        {
-            self.changed(
-                Vec::new(),
-                datalith_vault::source::Snapshot::from([((&copy).into(), None)]),
-            );
-        }
+        self.saved((&copy).into(), data);
         Ok(copy)
     }
 }

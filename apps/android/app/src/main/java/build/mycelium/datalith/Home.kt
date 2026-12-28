@@ -34,6 +34,12 @@ class RecentFolders(context: Context) {
     var last: Uri?
         get() = prefs.getString("tree", null)?.let(Uri::parse)
         set(value) { prefs.edit().putString("tree", value?.toString()).apply() }
+    var lastShare: Pair<Uri, String>?
+        get() = prefs.getString("shareTree", null)?.let { Uri.parse(it) to prefs.getString("shareFolder", "").orEmpty() }
+        set(value) {
+            prefs.edit().putString("shareTree", value?.first?.toString())
+                .putString("shareFolder", value?.second).apply()
+        }
     var all by mutableStateOf(read())
         private set
 
@@ -68,6 +74,7 @@ class RecentFolders(context: Context) {
     fun forget(uri: Uri) {
         store(read().filterNot { it.uri == uri })
         if (last == uri) last = null
+        if (lastShare?.first == uri) lastShare = null
         resolver.persistedUriPermissions.firstOrNull { it.uri == uri }?.let {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 (if (it.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)

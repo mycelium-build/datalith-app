@@ -184,11 +184,14 @@ private fun revised(source: String, row: TaskRow, text: String, priority: String
     return if (due == row.due) next else setTaskDue(next, row.line, due)
 }
 
+private fun String.taskLine() = lines().joinToString(" ")
+
 @Composable
 fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
     val commands = LocalFiles.current
     val source = remember { page.text.orEmpty() }
-    var text by remember { mutableStateOf(taskDescription(source, row.line) ?: row.description) }
+    val initial = remember { taskDescription(source, row.line) ?: row.description }
+    var text by remember { mutableStateOf(initial) }
     var priority by remember { mutableStateOf(row.priority) }
     var due by remember { mutableStateOf(row.due) }
     var child by remember { mutableStateOf<String?>(null) }
@@ -203,19 +206,21 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             close()
         }
     }
-    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surface) {
+    val changed = text != initial || priority != row.priority || due != row.due || !child.isNullOrBlank()
+    EditSheet(changed, "Discard task changes?", close) { cancel ->
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(close) { PixelIcon("close", "Cancel") }
+                IconButton(cancel) { PixelIcon("close", "Cancel") }
                 Text("Task", Modifier.weight(1f), style = styles.uiSection)
                 FilledIconButton(::finish) { PixelIcon("check", "Save task") }
             }
-            TextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, isError = error,
+            TextField(text, { text = it.taskLine() }, Modifier.fillMaxWidth(), singleLine = true, isError = error,
                 shape = MaterialTheme.shapes.medium, colors = findColors())
             TaskDetails(priority, { priority = it }, due) { due = it }
             if (child == null) TextButton({ child = "" }) { Text("+  Add a subtask") }
-            else TextField(child.orEmpty(), { child = it }, singleLine = true, shape = MaterialTheme.shapes.medium, colors = findColors(), label = { Text("Subtask") })
+            else TextField(child.orEmpty(), { child = it.taskLine() }, singleLine = true,
+                shape = MaterialTheme.shapes.medium, colors = findColors(), label = { Text("Subtask") })
             TextButton({
                 commands.folder.ui.tasks.delete(page, source, row)
                 close()
@@ -239,6 +244,36 @@ private fun TaskDetails(priority: String, change: (String) -> Unit, due: String,
         Switch(due.isNotEmpty(), { if (it) calendar = true else update("") })
     }
     if (calendar) DateDialog(due, { calendar = false }, update)
+}
+
+@Composable
+fun EditSheet(
+    changed: Boolean,
+    discardTitle: String,
+    close: () -> Unit,
+    saving: Boolean = false,
+    content: @Composable ColumnScope.(cancel: () -> Unit) -> Unit,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    val dirty by rememberUpdatedState(changed)
+    val busy by rememberUpdatedState(saving)
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { next ->
+            if (next == SheetValue.Hidden && dirty && !busy) confirm = true
+            next != SheetValue.Hidden || (!dirty && !busy)
+        })
+    val cancel = {
+        if (!busy) {
+            if (dirty) confirm = true else close()
+        }
+    }
+    ModalBottomSheet(cancel, sheetState = sheet, containerColor = colors.surface) { content(cancel) }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, title = { Text(discardTitle) },
+        confirmButton = { TextButton(close) { Text("Discard", color = colors.danger) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep editing") } },
+    )
 }
 
 @Composable
