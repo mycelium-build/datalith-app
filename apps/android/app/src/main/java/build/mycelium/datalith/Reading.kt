@@ -73,10 +73,12 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             contentPadding = PaddingValues(top = Tokens.fib8, bottom = bottom),
         ) {
             item {
-                Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
-                    Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry) }
-                    note?.propertyError?.let { Text(it, color = colors.danger) }
-                    if (!note?.properties.isNullOrEmpty()) Properties(reader, note.properties)
+                CompositionLocalProvider(LocalItem provides 0) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
+                        Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry) }
+                        note?.propertyError?.let { Text(it, color = colors.danger) }
+                        if (!note?.properties.isNullOrEmpty()) Properties(reader, note.properties)
+                    }
                 }
             }
             page.image?.let { bitmap ->
@@ -101,7 +103,9 @@ private fun Properties(reader: Reader, properties: List<Field>) {
             if (index > 0) HorizontalDivider(color = colors.hairline)
             Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.fib5),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(property.name, Modifier.weight(1f), color = colors.textMuted)
+                CompositionLocalProvider(LocalGroup provides (index + 1 to 0)) {
+                    Text(highlighted(androidx.compose.ui.text.AnnotatedString(property.name)), Modifier.weight(1f), color = colors.textMuted)
+                }
                 val tags = property.name.equals("tags", true)
                 FlowRow(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5),
                     verticalArrangement = Arrangement.spacedBy(Tokens.fib3)) {
@@ -110,7 +114,9 @@ private fun Properties(reader: Reader, properties: List<Field>) {
                         val tag = if (tags) Modifier.background(colors.hairline)
                             .padding(horizontal = Tokens.fib8, vertical = Tokens.fib3) else Modifier
                         val comma = if (!tags && i != property.items.lastIndex) "," else ""
-                        RichText(reader, listOf(part.copy(value = part.value + comma)), styles.ui, colors.text, tag)
+                        CompositionLocalProvider(LocalGroup provides (index + 1 to i + 1)) {
+                            RichText(reader, listOf(part.copy(value = part.value + comma)), styles.ui, colors.text, tag)
+                        }
                     }
                 }
             }

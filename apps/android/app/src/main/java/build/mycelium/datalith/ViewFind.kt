@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 
 val searchKeyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
 
@@ -42,7 +43,8 @@ class TextMatches(query: String) {
     }
 }
 
-data class Match(val item: Int, val range: IntRange)
+data class Match(val item: Int, val range: IntRange, val group: Pair<Int, Int> = 0 to 0)
+val LocalGroup = compositionLocalOf { 0 to 0 }
 val LocalFind = staticCompositionLocalOf<ViewFind> { error("View missing") }
 val LocalItem = compositionLocalOf { -1 }
 
@@ -56,16 +58,28 @@ class ViewFind(val page: Page?) {
     val opacity = Animatable(0f)
     var flash by mutableStateOf<Passage?>(null)
     val terms get() = flash?.excerpt ?: query
+    private fun results(note: NoteLayout, title: String): List<Match> = buildList {
+        val regex = TextMatches(terms)
+        fun collect(text: String, item: Int, group: Pair<Int, Int> = 0 to 0) {
+            regex.find(text).forEach { add(Match(item, it, group)) }
+        }
+        collect(title, 0)
+        note.properties.forEachIndexed { index, field ->
+            collect(field.name, 0, index + 1 to 0)
+            field.items.forEachIndexed { part, value -> collect(value.value, 0, index + 1 to part + 1) }
+        }
+        note.paragraphs.forEachIndexed { i, p ->
+            collect(p.runs.joinToString("") { it.value }, i + 1)
+            p.table.forEachIndexed { row, cells ->
+                cells.forEachIndexed { col, cell -> collect(cell.joinToString("") { it.value }, i + 1, row to col) }
+            }
+        }
+    }
+
     val matches by derivedStateOf {
         val note = page?.note
         if (note == null || terms.isEmpty()) return@derivedStateOf emptyList()
-        val regex = TextMatches(terms)
-        note.paragraphs.flatMapIndexed { i, p ->
-            val groups = if (p.table.isEmpty()) listOf(p.runs) else p.table.flatten()
-            groups.flatMap { group ->
-                regex.find(group.joinToString("") { it.value }).map { Match(i + 1, it) }
-            }
-        }
+        results(note, page.entry.displayTitle)
     }
     val current get() = matches.getOrNull(index)
 
@@ -145,7 +159,7 @@ private fun FindInput(find: ViewFind) {
 
 @Composable
 fun HighlightPassage(tab: Tab, find: ViewFind) {
-    val top = with(LocalDensity.current) { Tokens.barAndroid.roundToPx() }
+    val insetPx = with(LocalDensity.current) { 90.dp.roundToPx() }
     LaunchedEffect(tab.passage, find) {
         val passage = tab.passage ?: return@LaunchedEffect
         if (passage.path != find.page?.entry?.path) return@LaunchedEffect
@@ -168,7 +182,13 @@ fun HighlightPassage(tab: Tab, find: ViewFind) {
         tab.passage = null
     }
     LaunchedEffect(find.current, find.visible) {
-        if (find.visible) find.current?.let { tab.scroll.scrollToItem(it.item, -top) }
+        val match = find.current ?: return@LaunchedEffect
+        if (!find.visible) return@LaunchedEffect
+        val layout = tab.scroll.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull { it.index == match.item }
+        if (row == null || row.offset < 0 || row.offset > layout.viewportEndOffset - insetPx) {
+            tab.scroll.scrollToItem(match.item, -insetPx)
+        }
     }
 }
 
@@ -183,15 +203,18 @@ fun highlighted(text: AnnotatedString): AnnotatedString {
     val find = LocalFind.current
     val item = LocalItem.current
     val current = find.current
+    val group = LocalGroup.current
     if (find.terms.isEmpty() || find.flash != null) return text
     val palette = colors
-    return remember(text, find.terms, current, item, palette) {
+    return remember(text, find.terms, current, item, group, palette) {
         buildAnnotatedString {
             append(text)
             Regex(Regex.escape(find.terms), RegexOption.IGNORE_CASE).findAll(text).forEach { match ->
-                val selected = current == Match(item, match.range)
-                val tint = if (selected) palette.highlight.copy(alpha = .8f) else palette.highlight
-                addStyle(SpanStyle(background = tint), match.range.first, match.range.last + 1)
+                val selected = current == Match(item, match.range, group)
+                val style = if (selected) SpanStyle(color = Color(0xff131313),
+                    background = if (palette.dark) Color(0xffffd60a) else Color(0xffffc600))
+                else SpanStyle(background = palette.highlight)
+                addStyle(style, match.range.first, match.range.last + 1)
             }
         }
     }

@@ -204,8 +204,10 @@ fun ReadingTable(reader: Reader, rows: List<List<List<Inline>>>) {
                 row.forEachIndexed { column, cell ->
                     val style = if (right[column]) styles.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End)
                         else styles.body
-                    Runs(reader, cell, style, if (index == 0) colors.textMuted else colors.text,
-                        Modifier.width(widths[column]).padding(end = Tokens.fib13))
+                    CompositionLocalProvider(LocalGroup provides (index to column)) {
+                        Runs(reader, cell, style, if (index == 0) colors.textMuted else colors.text,
+                            Modifier.width(widths[column]).padding(end = Tokens.fib13))
+                    }
                 }
             }
         }

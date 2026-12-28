@@ -131,7 +131,8 @@ fun FileTitle(entry: Entry, compact: Boolean = false) {
     Box {
         Row(Modifier.heightIn(min = Tokens.rowAndroid).clickable { writer.finishCell { menu = true } },
             verticalAlignment = Alignment.CenterVertically) {
-            Text(entry.displayTitle, Modifier.weight(1f, fill = false).semantics { heading() },
+            val title = androidx.compose.ui.text.AnnotatedString(entry.displayTitle)
+            Text(if (LocalItem.current == 0) highlighted(title) else title, Modifier.weight(1f, fill = false).semantics { heading() },
                 style = if (compact) styles.h1 else styles.noteTitle)
             Spacer(Modifier.width(Tokens.fib8))
             PixelIcon("chevron-down", "File menu", colors.textMuted, small = true)
