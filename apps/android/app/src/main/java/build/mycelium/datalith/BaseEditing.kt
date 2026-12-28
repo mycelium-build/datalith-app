@@ -105,7 +105,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     val original = remember { pending?.getString("original") ?: page.text.orEmpty() }
     val draft = remember {
         val source = pending?.getString("draft") ?: original
-        val error = yamlIssue(source)
+        val error = validateBase(source)
         val cursor = if (error == null) yamlViewEnd(source, view) else yamlLineEnd(source, error.line.toInt() - 1)
         Draft(Page(page.entry, source = source), cursor)
     }
@@ -130,7 +130,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     val issue by key(source) {
         produceState<BaseIssue?>(null) {
             delay(85)
-            value = withContext(Dispatchers.Default) { yamlIssue(source) }
+            value = withContext(Dispatchers.Default) { validateBase(source) }
         }
     }
     Dialog(cancel, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -239,16 +239,6 @@ private fun SourceField.toggleDash() {
     val cursor = maxOf(at, selectionStart + if (remove) -2 else 2).toUInt()
     val next = text.toString().replaceRange(at, at + if (remove) 2 else 0, if (remove) "" else "- ")
     applyChange(EditorChange(next, cursor, cursor))
-}
-
-private fun yamlIssue(source: String): BaseIssue? {
-    return validateBase(source)?.atSource()
-}
-
-fun BaseIssue.atSource(): BaseIssue {
-    val key = Regex("while scanning a simple key at line ([0-9]+)").find(message)
-    if (key != null) return BaseIssue(key.groupValues[1].toUInt(), 1u, "Expected a colon after this key.")
-    return this
 }
 
 private class ErrorBackground(color: Int) : android.text.style.BackgroundColorSpan(color)

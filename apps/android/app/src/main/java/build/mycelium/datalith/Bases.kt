@@ -111,7 +111,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
         try {
             while (request.state() == BaseState.LOADING) delay(40)
             data = withContext(Dispatchers.Default) { request.info()?.let { BaseData(request, it) } }
-            if (data == null) issue = request.issue()?.atSource()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
+            if (data == null) issue = request.issue()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
         } finally {
             if (data?.request !== request) request.cancel()
         }

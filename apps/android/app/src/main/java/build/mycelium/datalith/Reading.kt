@@ -112,15 +112,12 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
 @Composable
 private fun PropertyIssue(reader: Reader, message: String) {
     val files = LocalFiles.current
-    Text(message, Modifier.fillMaxWidth().clickable {
+    val source = reader.page.source
+    val issue = remember(source) { propertyIssue(source) }
+    val label = issue?.let { "Line ${it.line} · ${it.message}" } ?: message
+    Text(label, Modifier.fillMaxWidth().clickable {
         if (!reader.folder.writable) files.readOnly()
-        else {
-            val source = reader.page.source
-            val header = source.take(bodyStart(source)).lines().drop(1).takeWhile { it.trim() !in listOf("---", "...") }
-            val line = Regex("line ([0-9]+)").find(message)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-            val target = line.coerceAtMost(header.size)
-            reader.folder.ui.editing.begin(reader.page, yamlLineEnd(source, target))
-        }
+        else reader.folder.ui.editing.begin(reader.page, yamlLineEnd(source, (issue?.line?.toInt() ?: 1) - 1))
     }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8), color = colors.danger)
 }
 
