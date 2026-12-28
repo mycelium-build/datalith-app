@@ -209,11 +209,7 @@ struct VaultSearch: View {
     return result
   }
 
-  private func readable(_ entry: Entry, body: String, original: String, terms: [String]) -> String {
-    if entry.icon == "todo" {
-      let descriptions = body.replacing(/(?:^|\s)(?:x\s+)?(?:\([A-Z]\)\s+)?(?:\d{4}-\d\d-\d\d\s+){1,2}/, with: " · ")
-      if terms.allSatisfy({ descriptions.localizedStandardContains($0) }) { return descriptions }
-    }
+  private func readable(_ entry: Entry, body: String, terms: [String]) -> String {
     if entry.path.hasSuffix(".base") {
       let names = body.matches(of: /\bname:\s*["']?([^"'\[\]{}:]+?)(?=\s+[\w.-]+:|\s+- |["'…]|$)/)
         .map { String($0.1) }
@@ -229,17 +225,9 @@ struct VaultSearch: View {
   private func snippet(_ hit: RankedHit) -> AttributedString {
     let raw = hit.snippet
     let terms = hit.highlights.map { (raw as NSString).substring(with: $0.bounds) }
-    let body = raw.replacing(/^\s*---\s+.*?\s+---\s*/, with: "")
-    let words = readable(hit.item, body: body, original: raw, terms: terms)
-    let text = words
-      .replacing(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/) { String($0.2) }
-      .replacing(/!?\[([^\]]+)\]\([^)]+\)/) { String($0.1) }
-      .replacing(/(?:^|\s)(?:#{1,6}|[-*] \[[ xX]\]|---+|>\s|\x60{3}[^ ]*)\s*/, with: " ")
-      .replacing(/(?:\|\s*:?-+:?\s*)+\|?/, with: " ")
-      .replacing(/\s*\|+\s*/, with: " · ")
-      .replacing(/\[\[|\]\]|\*\*|__|\x60/, with: "")
-      .replacing(/\s+/, with: " ")
-      .trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+    let body = raw.replacing(/^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)/, with: "")
+    let words = readable(hit.item, body: body, terms: terms)
+    let text = searchExcerpt(words, task: hit.item.icon == "todo", terms: terms)
     var result = AttributedString(text)
     for word in Set(terms) where !word.isEmpty {
       for range in TextMatches(word, in: text, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
@@ -248,4 +236,27 @@ struct VaultSearch: View {
     }
     return result
   }
+}
+
+func searchExcerpt(_ raw: String, task: Bool = false, terms: [String] = []) -> String {
+  var words = raw
+  if task {
+    words = words.replacing(/(?:^|\s)(?:x\s+)?(?:\([A-Z]\)\s+)?(?:\d{4}-\d\d-\d\d\s+){1,2}/, with: " · ")
+  }
+  words = words
+    .replacing(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/) { String($0.2) }
+    .replacing(/!?\[([^\]]+)\]\([^)]+\)/) { String($0.1) }
+    .replacing(/(?:!?\[\[|!\[)([^\]]*…)$/) { String($0.1) }
+  if words.filter({ $0 == "|" }).count >= 2 {
+    words = words
+      .replacing(/(?:\|\s*:?-{2,}:?\s*)+\|/, with: "|")
+      .replacing(/(?:\s*\|\s*)+/, with: " · ")
+  }
+  let cleaned = words
+    .replacing(/(?:^|\s)(?:#{1,6}|[-*] \[[ xX]\])\s+/, with: " ")
+    .replacing(/^(?:>|[-*]|\x60{3}\S*)\s+/, with: "")
+    .replacing(/(^|\W)(\*\*|__|\x60)(\S(?:.*?\S)?)\2(?!\w)/) { String($0.1) + String($0.3) }
+    .replacing(/\s+/, with: " ")
+    .trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+  return terms.allSatisfy { cleaned.localizedStandardContains($0) } ? cleaned : raw
 }

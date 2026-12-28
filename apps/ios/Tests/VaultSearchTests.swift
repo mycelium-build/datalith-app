@@ -1,0 +1,21 @@
+import Testing
+
+@testable import DatalithDuo
+
+@Test func searchExcerptsKeepValuesAndCleanClippedMarkup() {
+  let pairs = [
+    ("## Au jardin Voir [[Jardin]] et [[Basilic…", "Au jardin Voir Jardin et Basilic…"),
+    ("…devient lourd. ### Ce qui a marché - Tomates - Basilic", "…devient lourd. Ce qui a marché - Tomates - Basilic"),
+    ("…Fraise | 2 avril | 1,1 kg | | Basilic | 1 mai | ## Le potager ![Le potager…",
+      "…Fraise · 2 avril · 1,1 kg · Basilic · 1 mai · Le potager Le potager…"),
+    ("| Rent | -120 |", "Rent · -120"),
+    ("| Plante | Poids | |---|:--:| | Basilic | 0,3 kg |", "Plante · Poids · Basilic · 0,3 kg"),
+  ]
+  for (raw, shown) in pairs { #expect(searchExcerpt(raw) == shown) }
+  let values = "speed > 30, 2**10, #budget, 3 * 12, Paris - Lyon"
+  #expect(searchExcerpt(values) == values)
+  #expect(searchExcerpt("…téléphone (C) 2026-05-09 Prendre des tomates et du basilic +jardin", task: true)
+    == "…téléphone · Prendre des tomates et du basilic +jardin")
+  #expect(searchExcerpt("A | B") == "A | B")
+  #expect(searchExcerpt("[Invoice](invoice-march.pdf)", terms: ["march"]).contains("march"))
+}
