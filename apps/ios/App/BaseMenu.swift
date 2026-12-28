@@ -85,7 +85,7 @@ struct BaseMenu: View {
       }
       if writable { Section { Button("Edit the YAML File", action: yaml).menuActionDismissBehavior(.enabled) } }
     } label: {
-      PixelIcon(.funnel).overlay(alignment: .topTrailing) {
+      Label { Text("View Options") } icon: { PixelIcon(.funnel) }.overlay(alignment: .topTrailing) {
         if options.active {
           Circle().fill(Colors.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
         }

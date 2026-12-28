@@ -184,7 +184,7 @@ struct TabletTabs: View {
   var body: some View {
     HStack(spacing: Tokens.fib8) {
       GeometryReader { proxy in
-        let width = max(120, (proxy.size.width - 4) / CGFloat(tabs.tabs.count))
+        let width = max(184, (proxy.size.width - 4) / CGFloat(tabs.tabs.count))
         ScrollViewReader { reader in
           ScrollView(.horizontal) {
             HStack(spacing: 0) {
@@ -231,7 +231,7 @@ struct TabletTabs: View {
 
   private func tabView(_ tab: NoteTabs.Tab, index: Int) -> some View {
     let active = index == tabs.selected
-    let title = tab.document?.entry.title ?? "Empty Tab"
+    let title = tab.document?.entry.displayTitle ?? "Empty Tab"
     return Button { actions.select(index) } label: {
       Text(title).textStyle(.uiSecondary).lineLimit(1).truncationMode(.middle)
         .padding(.horizontal, Tokens.fib34)

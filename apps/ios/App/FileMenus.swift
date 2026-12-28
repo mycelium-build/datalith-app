@@ -128,12 +128,13 @@ struct CreateMenu: View {
       Menu {
         CreationItems(parent: "", includeFolder: includeFolder)
       } label: {
-        PixelIcon(.plus)
-          .foregroundStyle(Colors.textOnAccent)
-          .frame(width: Tokens.barIos, height: Tokens.barIos)
-          .glassEffect(.regular.tint(Colors.accent).interactive(), in: .circle)
+        Label { Text("Create") } icon: { Icon.plus.image() }
+          .labelStyle(.iconOnly)
       }
-      .buttonStyle(.plain)
+      .buttonStyle(.glassProminent)
+      .tint(Colors.accent)
+      .buttonBorderShape(.circle)
+      .controlSize(.large)
       .accessibilityLabel("Create")
       .disabled(commands.readOnly)
       .opacity(commands.readOnly ? 0.4 : 1)

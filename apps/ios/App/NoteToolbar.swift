@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NoteToolbar: ToolbarContent {
   @Environment(\.fileCommands) private var commands
+  @Environment(\.displayScale) private var scale
   let layout: PanelLayout
   @Binding var panel: Panel?
   let tabs: NoteTabs
@@ -68,7 +69,7 @@ struct NoteToolbar: ToolbarContent {
     ToolbarSpacer(.fixed, placement: placement)
     ToolbarItem(placement: placement) {
       CreateMenu(includeFolder: false)
-    }.sharedBackgroundVisibility(.hidden)
+    }
   }
 
   private var hasNote: Bool {
@@ -79,14 +80,14 @@ struct NoteToolbar: ToolbarContent {
   private var pen: some View {
     Button {
       if commands?.readOnly == true { commands?.perform(.readOnly) } else { edit() }
-    } label: { PixelIcon(.pen) }.accessibilityLabel("Edit Note")
+    } label: { Label { Text("Edit Note") } icon: { PixelIcon(.pen) } }.accessibilityLabel("Edit Note")
   }
 
   @ViewBuilder private var history: some View {
-    Button { navigate(.back) } label: { PixelIcon(.chevronLeft) }
+    Button { navigate(.back) } label: { Label { Text("Back") } icon: { PixelIcon(.chevronLeft) } }
       .accessibilityLabel("Back")
       .disabled(tabs.current.past.isEmpty)
-    Button { navigate(.forward) } label: { PixelIcon(.chevronRight) }
+    Button { navigate(.forward) } label: { Label { Text("Forward") } icon: { PixelIcon(.chevronRight) } }
       .accessibilityLabel("Forward")
       .disabled(tabs.current.future.isEmpty)
   }
@@ -115,7 +116,7 @@ struct NoteToolbar: ToolbarContent {
     if !editing && hasNote {
       ToolbarItem(placement: .topBarTrailing) { pen }
     }
-    if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }
+    if !editing { ToolbarItem(placement: .topBarPinnedTrailing) { magnifier } }
     outlineToggle(.topBarTrailing)
     if !editing { create(.topBarTrailing) }
     if outline {
@@ -126,22 +127,29 @@ struct NoteToolbar: ToolbarContent {
   }
 
   private var magnifier: some View {
-    Button(action: search) { PixelIcon(.search) }.accessibilityLabel("Search the Vault")
+    Button(action: search) { Label { Text("Search the Vault") } icon: { PixelIcon(.search) } }.accessibilityLabel("Search the Vault")
   }
 
   private var tabCount: some ToolbarContent {
     ToolbarItemGroup(placement: .bottomBar) {
       magnifier
       Button(action: showTabs) {
-        Text(tabs.tabs.count.formatted())
-          .textStyle(.caption)
-          .minimumScaleFactor(0.5)
-          .frame(width: Tokens.iconMd, height: Tokens.iconMd)
-          .overlay(Rectangle().strokeBorder(lineWidth: Tokens.focusWidth))
+        Label { Text("Open Notes") } icon: { countIcon }
       }
       .accessibilityLabel("Open Notes")
       .accessibilityValue(Text(tabs.tabs.count.formatted()))
     }
+  }
+
+  private var countIcon: Image {
+    let count = Text(tabs.tabs.count.formatted())
+      .textStyle(.caption)
+      .minimumScaleFactor(0.5)
+      .frame(width: Tokens.iconMd, height: Tokens.iconMd)
+      .overlay(Rectangle().strokeBorder(lineWidth: Tokens.focusWidth))
+    let renderer = ImageRenderer(content: count)
+    renderer.scale = scale
+    return Image(uiImage: renderer.uiImage ?? UIImage()).renderingMode(.template)
   }
 
   private var panelSpace: some ToolbarContent {
@@ -153,7 +161,7 @@ struct NoteToolbar: ToolbarContent {
 
   private func toggle(_ side: Panel, _ name: LocalizedStringKey, _ icon: Icon, _ active: Icon) -> some View {
     Button { panel = layout.toggle(side, in: panel) } label: {
-      PixelIcon(panel?.shows(side) == true ? active : icon)
+      Label { Text(name) } icon: { PixelIcon(panel?.shows(side) == true ? active : icon) }
     }
     .accessibilityLabel(name)
     .accessibilityAddTraits(panel?.shows(side) == true ? .isSelected : [])
