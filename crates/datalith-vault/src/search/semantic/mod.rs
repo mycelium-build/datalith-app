@@ -9,9 +9,8 @@ use crate::vectors;
 
 use super::{SNIPPET_MAX_CHARS, SearchHit, flatten_whitespace};
 
-/// Oversampling factor so multi-chunk notes still yield `limit` distinct notes.
-const CHUNK_OVERSAMPLE_FACTOR: usize = 4;
-const MIN_CHUNK_CANDIDATES: usize = 20;
+/// Extra distinct-note headroom fetched so recently deleted notes filtered against `live_paths` still leave `limit` live results.
+const DELETED_NOTE_HEADROOM: usize = 16;
 
 /// Search `store_id` for the closest notes to `query_vector`, filtering against `live_paths`
 /// so deleted notes never appear even before debounced cleanup runs.
@@ -29,10 +28,9 @@ pub fn search<S: std::hash::BuildHasher>(
     if limit == 0 {
         return Ok(Vec::new());
     }
-    let chunk_limit = limit
-        .saturating_mul(CHUNK_OVERSAMPLE_FACTOR)
-        .max(MIN_CHUNK_CANDIDATES);
-    let chunk_hits = vectors::search_store_chunks(vault_root, store_id, query_vector, chunk_limit)?;
+    let candidate_limit = limit.saturating_add(DELETED_NOTE_HEADROOM);
+    let chunk_hits =
+        vectors::search_store_chunks(vault_root, store_id, query_vector, candidate_limit)?;
 
     let mut seen_notes = HashSet::with_capacity(limit);
     let mut results = Vec::with_capacity(limit);
@@ -141,6 +139,17 @@ mod tests {
         assert_eq!(hits[0].path, multi);
         assert!(hits[0].snippet.contains("Part One"));
         assert!(hits[0].score > 0.99);
+
+        // Querying for the second chunk must return Part Two's heading/snippet, not Part One's.
+        let beta_hits = search(&root, &stats.store_id, &live, &[0.0, 1.0], 10).unwrap();
+        assert_eq!(beta_hits.len(), 1);
+        assert_eq!(beta_hits[0].path, multi);
+        assert!(
+            beta_hits[0].snippet.contains("Part Two"),
+            "expected Part Two snippet, got {:?}",
+            beta_hits[0].snippet
+        );
+        assert!(beta_hits[0].score > 0.99);
 
         let _ = fs::remove_dir_all(root);
     }
