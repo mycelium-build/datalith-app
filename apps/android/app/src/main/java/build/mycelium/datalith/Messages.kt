@@ -26,10 +26,13 @@ class Notice(val text: String, val error: Boolean, val undo: ((() -> Unit) -> Un
 @Composable
 fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = commands.messages) {
     val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(items.size) {
+        while (items.size > 3) items.removeAt(0)
+    }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
         .padding(start = 12.dp, end = 12.dp, bottom = maxOf(commands.findHeight, Tokens.barAndroid + Tokens.fib34)).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items.forEach { notice ->
+        items.takeLast(3).forEach { notice ->
             key(notice) {
                 if (!notice.error) LaunchedEffect(notice) {
                     val duration = if (notice.undo == null) 5000L else 8000L
