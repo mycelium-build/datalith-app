@@ -50,7 +50,16 @@ val LocalItem = compositionLocalOf { -1 }
 
 class ViewFind(val page: Page?) {
     var pull by mutableStateOf<Float?>(null)
-    var childScrolling = false
+    private var childBusy = false
+    val canPull get() = !childBusy
+
+    fun startGesture() { childBusy = false }
+
+    fun insideColumn() { childBusy = true }
+
+    fun release(elapsed: Long, distance: Float, writer: BaseWriter) {
+        if (pull != null && elapsed >= 200 && distance > 110f) writer.finishCell { visible = true }
+    }
     var supportsPull by mutableStateOf(true)
     var visible by mutableStateOf(false)
     var query by mutableStateOf("")
@@ -94,7 +103,7 @@ fun Modifier.pullForFind(find: ViewFind, scroll: LazyListState): Modifier {
     return pointerInput(find, scroll) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
-            find.childScrolling = false
+            find.startGesture()
             if (scroll.layoutInfo.orientation == Orientation.Vertical &&
                 (scroll.canScrollBackward || scroll.isScrollInProgress)) return@awaitEachGesture
             trackPull(find, down, writer)
@@ -106,11 +115,13 @@ private suspend fun AwaitPointerEventScope.trackPull(find: ViewFind, down: Point
     try {
         while (true) {
             val point = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
-            if (find.childScrolling || point.isConsumed) break
+            if (!find.canPull || point.isConsumed) break
             val delta = point.position - down.position
             if (abs(delta.x) > 32.dp.toPx() || delta.y < -viewConfiguration.touchSlop) break
+            val elapsed = point.uptimeMillis - down.uptimeMillis
+            if (delta.y > 24.dp.toPx() && delta.y > elapsed * 1.1.dp.toPx()) break
             if (!point.pressed) {
-                if (find.pull != null && delta.y > 110.dp.toPx()) writer.finishCell { find.visible = true }
+                find.release(elapsed, delta.y / density, writer)
                 break
             }
             if (delta.y < viewConfiguration.touchSlop && find.pull == null) continue

@@ -206,10 +206,10 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
         onDispose { options.columnPositions[section.name] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset }
     }
     val find = LocalFind.current
-    Column(Modifier.width(width).fillMaxHeight().then(tint).padding(10.dp).pointerInput(scroll) {
+    Column(Modifier.width(width).fillMaxHeight().then(tint).padding(10.dp).pointerInput(scroll, find) {
         awaitEachGesture {
             awaitFirstDown(false, PointerEventPass.Initial)
-            if (scroll.canScrollBackward || scroll.isScrollInProgress) find.childScrolling = true
+            find.insideColumn()
         }
     }) {
         Text(section.name + "  " + rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)

@@ -52,7 +52,6 @@ class BoardDrag(private val scroll: LazyListState, private val actions: BaseActi
 
     @Composable
     fun boardModifier(): Modifier {
-        val find = LocalFind.current
         val scope = rememberCoroutineScope()
         return Modifier.onGloballyPositioned { board = it }.pointerInput(this@BoardDrag) {
             awaitEachGesture {
@@ -61,7 +60,6 @@ class BoardDrag(private val scroll: LazyListState, private val actions: BaseActi
                 if (!held(down)) return@awaitEachGesture
                 val origin = scroll.firstVisibleItemIndex
                 lift = drag
-                find.childScrolling = true
                 try {
                     val released = carry(drag)
                     val destination = target.takeIf { released }
