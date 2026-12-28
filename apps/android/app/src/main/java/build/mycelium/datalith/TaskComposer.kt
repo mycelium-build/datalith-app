@@ -12,8 +12,6 @@ import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
 import java.time.LocalDate
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextRange
@@ -189,18 +187,16 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
         Box(Modifier.fillMaxSize().navigationBarsPadding().then(bottom), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close))
             Column(Modifier.fillMaxWidth().background(colors.surface).padding(bottom = Tokens.fib8)) {
-                Bubbles(option, ::label, ::activate) {
+                TaskChips(option, values.keys, ::label, ::activate) {
                     if (option != null) Choices(options(option, rows), values[option].orEmpty(), ::choose) { open(null) }
                 }
                 Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ cancel(close) }) { PixelIcon("close", "Cancel") }
-                    val modifier = Modifier.weight(1f).focusRequester(focus).shadow(Tokens.fib3, CircleShape)
+                    val modifier = Modifier.weight(1f).focusRequester(focus)
                     Input(option, modifier) { done(true) }
-                    FilledIconButton({ done(false) }, Modifier.size(Tokens.barAndroid),
-                        enabled = option != null || !saving && field.text.isNotBlank()) {
-                        PixelIcon("check", if (option == null) "Add Task" else "Done")
-                    }
+                    ConfirmButton(if (option == null) "Add Task" else "Done",
+                        enabled = option != null || !saving && field.text.isNotBlank()) { done(false) }
                 }
                 if (calendar) {
                     val size = Modifier.heightIn(min = reserved)
@@ -215,14 +211,13 @@ class NewTaskDraft(private val prefs: android.content.SharedPreferences, private
         val actions = androidx.compose.foundation.text.KeyboardActions(onDone = { enter() })
         val options = KeyboardOptions(imeAction = ImeAction.Done)
         when (option) {
-            Option.Date -> Surface(modifier, shape = CircleShape) {
-                Text(values[option] ?: "Choose a day", Modifier.padding(16.dp))
-            }
+            Option.Date -> TextField(values[option].orEmpty(), {}, modifier, readOnly = true,
+                singleLine = true, placeholder = { Text("Choose a day") })
             Option.Project, Option.Context -> TextField(query, { query = it }, modifier,
                 placeholder = { Text(option.label + " name") }, prefix = { Text(option.prefix) },
-                singleLine = true, shape = CircleShape, colors = findColors(), keyboardOptions = options, keyboardActions = actions)
+                singleLine = true, keyboardOptions = options, keyboardActions = actions)
             else -> TextField(field, { field = it; persist() }, modifier, placeholder = { Text("New Task") },
-                singleLine = true, shape = CircleShape, colors = findColors(), keyboardOptions = options, keyboardActions = actions)
+                singleLine = true, keyboardOptions = options, keyboardActions = actions)
         }
     }
 }
@@ -240,26 +235,25 @@ fun NewTask(page: Page, rows: List<TaskRow>, added: (ULong) -> Unit, close: () -
 private val stretch = CubicBezierEasing(.22f, 1.28f, .36f, 1f)
 
 @Composable
-private fun Bubbles(
-    active: Option?, label: (Option) -> String, open: (Option) -> Unit, choices: @Composable () -> Unit,
+private fun TaskChips(
+    active: Option?, selected: Set<Option>, label: (Option) -> String, open: (Option) -> Unit, choices: @Composable () -> Unit,
 ) {
     val progress by animateFloatAsState(if (active != null) 1f else 0f, tween(if (active != null) 420 else 380, easing = stretch))
     var last by remember { mutableStateOf(Option.Priority) }
     var origin by remember { mutableStateOf(0f to 0) }
-    val color = if (colors.dark) colors.surfaceControl else colors.surfaceBar
+    val chipColors = FilterChipDefaults.filterChipColors(
+        labelColor = colors.text, selectedContainerColor = colors.text, selectedLabelColor = colors.surface,
+    )
     Box(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)) {
         if (active == null) Row(Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
             Option.entries.forEachIndexed { index, option ->
                 var rect by remember { mutableStateOf(0f to 0) }
-                Surface({ last = option; origin = rect; open(option) }, Modifier.onGloballyPositioned {
-                    rect = it.positionInRoot().x to it.size.width
-                }.reveal(index, 300, 70, 30), shape = CircleShape, color = color,
-                    contentColor = colors.text, shadowElevation = Tokens.fib3) {
-                    Box(Modifier.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.fib13), contentAlignment = Alignment.Center) {
-                        Text(label(option), style = styles.ui)
-                    }
-                }
+                FilterChip(selected = option in selected, onClick = { last = option; origin = rect; open(option) },
+                    label = { Text(label(option), style = styles.uiSecondary, maxLines = 1) },
+                    colors = chipColors, modifier = Modifier.onGloballyPositioned {
+                        rect = it.positionInRoot().x to it.size.width
+                    }.reveal(index, 300, 70, 30))
             }
         }
         var left by remember { mutableFloatStateOf(0f) }
@@ -271,8 +265,8 @@ private fun Bubbles(
                     layout(constraints.maxWidth, content.height) {
                         content.place(((origin.first - left) * (1f - progress)).roundToInt(), 0)
                     }
-                }.height(Tokens.rowAndroid), shape = CircleShape, color = color, contentColor = colors.text,
-                shadowElevation = Tokens.fib3) {
+                }.height(Tokens.rowAndroid), shape = FilterChipDefaults.shape,
+                color = colors.surfaceControl, contentColor = colors.text) {
                 if (active == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(label(last), style = styles.ui, maxLines = 1)
                 } else choices()
@@ -301,9 +295,9 @@ private fun Choices(options: Map<String, String>, selected: String, pick: (Strin
             options.entries.forEachIndexed { i, (key, label) ->
                 TextButton({ pick(key) }, Modifier.reveal(i.coerceAtMost(7), 260, 50, 22)
                     .defaultMinSize(minWidth = 44.dp), contentPadding = PaddingValues(horizontal = 8.dp),
-                    colors = ButtonDefaults.textButtonColors(
-                        containerColor = if (key == selected) colors.surfaceSunken else androidx.compose.ui.graphics.Color.Transparent,
-                        contentColor = if (label.startsWith("Create ")) colors.textLink else colors.text)) {
+                    shape = FilterChipDefaults.shape, colors = ButtonDefaults.textButtonColors(
+                        containerColor = if (key == selected) colors.text else androidx.compose.ui.graphics.Color.Transparent,
+                        contentColor = if (key == selected) colors.surface else colors.text)) {
                     Text(label, maxLines = 1)
                 }
             }
