@@ -1,36 +1,57 @@
 //! Vector database schema creation and vector serialization helpers.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, bail, ensure};
 
 pub(super) const SCHEMA_VERSION: i64 = 1;
 
-pub(super) async fn initialize_schema(connection: &turso::Connection) -> Result<()> {
+async fn read_schema_version(connection: &turso::Connection) -> Result<i64> {
+    let mut rows = connection.query("PRAGMA user_version", ()).await?;
+    Ok(rows
+        .next()
+        .await?
+        .map(|row| row.get::<i64>(0))
+        .transpose()?
+        .unwrap_or_default())
+}
+
+/// Verify an existing vector DB has the expected schema version without executing any writes or DDL.
+pub(super) async fn verify_schema_version(
+    connection: &turso::Connection,
+    db_path: &Path,
+) -> Result<()> {
+    let version = read_schema_version(connection).await?;
+    if version != SCHEMA_VERSION {
+        bail!(
+            "Vector database {} has unsupported schema version {version} (expected {SCHEMA_VERSION}), regenerate it",
+            db_path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Initialize a newly created vector DB schema, or validate an existing writable DB's version.
+pub(super) async fn initialize_schema(
+    connection: &turso::Connection,
+    db_path: &Path,
+) -> Result<()> {
+    let version = read_schema_version(connection).await?;
+    if version == SCHEMA_VERSION {
+        return Ok(());
+    }
+    if version != 0 {
+        bail!(
+            "Vector database {} has unsupported schema version {version} (expected {SCHEMA_VERSION}), regenerate it",
+            db_path.display()
+        );
+    }
     connection
         .query("PRAGMA journal_mode = WAL", ())
         .await?
         .next()
         .await?;
-    let version = {
-        let mut rows = connection.query("PRAGMA user_version", ()).await?;
-        rows.next()
-            .await?
-            .map(|row| row.get::<i64>(0))
-            .transpose()?
-            .unwrap_or_default()
-    };
-    if version != 0 && version != SCHEMA_VERSION {
-        connection
-            .execute_batch(
-                "DROP TABLE IF EXISTS chunks; \
-                 DROP TABLE IF EXISTS indexed_documents; \
-                 DROP TABLE IF EXISTS store_meta; \
-                 PRAGMA user_version = 0;",
-            )
-            .await
-            .with_context(|| format!("Failed to rebuild vector DB schema version {version}"))?;
-    }
     connection
         .execute_batch(
             r"
