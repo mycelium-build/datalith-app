@@ -33,7 +33,13 @@ class TaskWrites(
         }
         enqueue(page.entry.path, source, deletion.source, {
             val title = row.description.ifBlank { row.tags }
-            notice(Notice("Deleted “$title”", false) { done ->
+            val children = deletion.removed.size - 1
+            val suffix = when (children) {
+                0 -> ""
+                1 -> " and 1 subtask"
+                else -> " and $children subtasks"
+            }
+            notice(Notice("Deleted “$title”$suffix", false) { done ->
                 val path = page.entry.path
                 val current = pages().firstOrNull { it.entry.path == path }?.text ?: page.text.orEmpty()
                 val restored = undoTaskDeletion(current, deletion)

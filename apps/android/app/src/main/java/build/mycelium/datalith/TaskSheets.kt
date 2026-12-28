@@ -227,7 +227,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             if (!child) TextButton({ child = true }) { Text("+  Add a Subtask") }
             else TaskInput(fields.child, "Subtask", form, autofocus = true) { form.fields = form.fields.copy(child = it) }
             TextButton(form::delete, enabled = !form.busy) {
-                Text(if (row.hasChildren || fields.child.isNotEmpty()) "Delete with subtasks" else "Delete", color = colors.danger)
+                Text("Delete", color = colors.danger)
             }
             if (row.date.isNotEmpty()) Text("Created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
         }
