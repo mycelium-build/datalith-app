@@ -30,6 +30,7 @@ pub(in crate::ui::settings) fn invalidate_config_cache() {
     CONFIG_CACHE.with(|cache| {
         *cache.borrow_mut() = None;
     });
+    crate::app::vectors::invalidate_search_config_cache();
 }
 
 /// `(mtime, len)` of `ai.toml`, `None` when the file is absent or unstatable.
