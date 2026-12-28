@@ -153,9 +153,10 @@ pub fn prune_removed_paths(catalog: &VaultCatalog, removed: Vec<PathBuf>, cx: &A
         return;
     };
     let id = active_store_id(&model);
+    let catalog = catalog.clone();
     cx.background_executor()
         .spawn(async move {
-            if let Err(error) = prune_store_paths(&root, &id, &removed) {
+            if let Err(error) = prune_store_paths(&catalog, &id, &removed) {
                 eprintln!("Failed to prune removed paths from vector DB {id}: {error}");
             }
         })
@@ -304,6 +305,9 @@ pub fn remove_vector_db_in_view(
         notifications::remove_vector_sync_notification(state.id, cx);
     }
 
+    if let Some(catalog) = &view.vault_catalog {
+        catalog.evict_vector_store(store_id);
+    }
     match delete_store(vault_root, store_id) {
         Ok(_) => {
             SettingsView::invalidate_vector_stores_cache();
