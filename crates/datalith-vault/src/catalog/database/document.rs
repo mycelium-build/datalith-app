@@ -142,34 +142,40 @@ fn frontmatter_metadata(content: &str) -> Option<serde_json::Value> {
 
 impl CatalogDatabase {
     pub(crate) async fn stored_paths(&self) -> Result<Vec<PathBuf>> {
-        let connection = self.connection().await?;
-        let mut rows = connection
-            .query("SELECT path FROM documents ORDER BY path", ())
-            .await?;
-        let mut paths = Vec::new();
-        while let Some(row) = rows.next().await? {
-            paths.push(self.root.join(row.get::<String>(0)?));
-        }
-        Ok(paths)
+        self.db
+            .read(async |connection| {
+                let mut rows = connection
+                    .query("SELECT path FROM documents ORDER BY path", ())
+                    .await?;
+                let mut paths = Vec::new();
+                while let Some(row) = rows.next().await? {
+                    paths.push(self.root.join(row.get::<String>(0)?));
+                }
+                Ok(paths)
+            })
+            .await
     }
 
     pub(crate) async fn stored_document_stats(&self) -> Result<Vec<(PathBuf, i64, i64)>> {
-        let connection = self.connection().await?;
-        let mut rows = connection
-            .query(
-                "SELECT path, size_bytes, modified_ns FROM documents ORDER BY path",
-                (),
-            )
-            .await?;
-        let mut stats = Vec::new();
-        while let Some(row) = rows.next().await? {
-            stats.push((
-                self.root.join(row.get::<String>(0)?),
-                row.get::<i64>(1)?,
-                row.get::<i64>(2)?,
-            ));
-        }
-        Ok(stats)
+        self.db
+            .read(async |connection| {
+                let mut rows = connection
+                    .query(
+                        "SELECT path, size_bytes, modified_ns FROM documents ORDER BY path",
+                        (),
+                    )
+                    .await?;
+                let mut stats = Vec::new();
+                while let Some(row) = rows.next().await? {
+                    stats.push((
+                        self.root.join(row.get::<String>(0)?),
+                        row.get::<i64>(1)?,
+                        row.get::<i64>(2)?,
+                    ));
+                }
+                Ok(stats)
+            })
+            .await
     }
 
     pub(crate) async fn synchronize(
@@ -179,113 +185,98 @@ impl CatalogDatabase {
         file_types: &RegisteredFileTypes,
     ) -> Result<SynchronizedFiles> {
         let root = &self.root;
-        let connection = self.connection().await?;
-        connection.execute("BEGIN IMMEDIATE", ()).await?;
-        let result = async {
-            // load stored meta data
-            let stored_meta = load_stored_meta(&connection).await?;
+        self.db
+            .write(async |connection| {
+                // load stored meta data
+                let stored_meta = load_stored_meta(connection).await?;
 
-            // compare stored metadata with actual file metadata
-            let (truly_changed, unchanged) =
-                partition_changed(changed, root, &stored_meta, file_types);
+                // compare stored metadata with actual file metadata
+                let (truly_changed, unchanged) =
+                    partition_changed(changed, root, &stored_meta, file_types);
 
-            // read full content for truly changed files
-            let mut documents: Vec<TrackedDocument> = truly_changed
-                .par_iter()
-                .filter_map(|path| TrackedDocument::read(root, path, file_types))
-                .collect();
-            let changed_document_count = documents.len();
+                // read full content for truly changed files
+                let mut documents: Vec<TrackedDocument> = truly_changed
+                    .par_iter()
+                    .filter_map(|path| TrackedDocument::read(root, path, file_types))
+                    .collect();
+                let changed_document_count = documents.len();
 
-            // for unchanged files, reconstruct TrackedDocument from stored metadata
-            documents.extend(reconstruct_unchanged(root, &unchanged, &stored_meta));
+                // for unchanged files, reconstruct TrackedDocument from stored metadata
+                documents.extend(reconstruct_unchanged(root, &unchanged, &stored_meta));
 
-            let document_paths = documents
-                .iter()
-                .map(|document| path_text(&document.path))
-                .collect::<BTreeSet<_>>();
-            let changed_paths = changed
-                .iter()
-                .filter_map(|path| path.strip_prefix(root).ok())
-                .map(path_text)
-                .collect::<BTreeSet<_>>();
-            let removed_paths = removed
-                .iter()
-                .filter_map(|path| path.strip_prefix(root).ok())
-                .map(path_text)
-                .collect::<BTreeSet<_>>();
+                let document_paths = documents
+                    .iter()
+                    .map(|document| path_text(&document.path))
+                    .collect::<BTreeSet<_>>();
+                let changed_paths = changed
+                    .iter()
+                    .filter_map(|path| path.strip_prefix(root).ok())
+                    .map(path_text)
+                    .collect::<BTreeSet<_>>();
+                let removed_paths = removed
+                    .iter()
+                    .filter_map(|path| path.strip_prefix(root).ok())
+                    .map(path_text)
+                    .collect::<BTreeSet<_>>();
 
-            let stored_affected_paths: BTreeSet<String> = changed_paths
-                .iter()
-                .chain(&removed_paths)
-                .filter(|p| stored_meta.contains_key(p.as_str()))
-                .cloned()
-                .collect();
+                let stored_affected_paths: BTreeSet<String> = changed_paths
+                    .iter()
+                    .chain(&removed_paths)
+                    .filter(|p| stored_meta.contains_key(p.as_str()))
+                    .cloned()
+                    .collect();
 
-            let removed_affected_paths = stored_affected_paths
-                .iter()
-                .filter(|path| removed_paths.contains(*path) || !document_paths.contains(*path))
-                .cloned()
-                .collect::<BTreeSet<_>>();
-            let added_affected_paths = document_paths
-                .iter()
-                .filter(|path| !stored_affected_paths.contains(*path))
-                .cloned()
-                .collect::<BTreeSet<_>>();
+                let removed_affected_paths = stored_affected_paths
+                    .iter()
+                    .filter(|path| removed_paths.contains(*path) || !document_paths.contains(*path))
+                    .cloned()
+                    .collect::<BTreeSet<_>>();
+                let added_affected_paths = document_paths
+                    .iter()
+                    .filter(|path| !stored_affected_paths.contains(*path))
+                    .cloned()
+                    .collect::<BTreeSet<_>>();
 
-            let mut affected_targets = documents
-                .iter()
-                .flat_map(|document| document.links.iter().map(|link| link.target.clone()))
-                .collect::<BTreeSet<String>>();
-            for path in &removed_affected_paths {
-                let mut rows = connection
-                    .query(
-                        "SELECT DISTINCT target FROM wiki_links WHERE target_path = ?",
-                        [path.as_str()],
+                let mut affected_targets = documents
+                    .iter()
+                    .flat_map(|document| document.links.iter().map(|link| link.target.clone()))
+                    .collect::<BTreeSet<String>>();
+                for path in &removed_affected_paths {
+                    let mut rows = connection
+                        .query(
+                            "SELECT DISTINCT target FROM wiki_links WHERE target_path = ?",
+                            [path.as_str()],
+                        )
+                        .await?;
+                    while let Some(row) = rows.next().await? {
+                        affected_targets.insert(row.get::<String>(0)?);
+                    }
+                }
+                for relative in &added_affected_paths {
+                    collect_matching_targets(
+                        connection,
+                        link_target_candidates(Path::new(relative)),
+                        &mut affected_targets,
                     )
                     .await?;
-                while let Some(row) = rows.next().await? {
-                    affected_targets.insert(row.get::<String>(0)?);
                 }
-            }
-            for relative in &added_affected_paths {
-                collect_matching_targets(
-                    &connection,
-                    link_target_candidates(Path::new(relative)),
-                    &mut affected_targets,
-                )
-                .await?;
-            }
 
-            // batch delete removed/changed documents
-            let to_delete: Vec<&str> = removed_paths
-                .iter()
-                .chain(changed_paths.difference(&document_paths))
-                .map(String::as_str)
-                .collect();
-            batch_delete_documents(&connection, &to_delete).await?;
+                // batch delete removed/changed documents
+                let to_delete: Vec<&str> = removed_paths
+                    .iter()
+                    .chain(changed_paths.difference(&document_paths))
+                    .map(String::as_str)
+                    .collect();
+                batch_delete_documents(connection, &to_delete).await?;
 
-            let (changed_documents, _) = documents.split_at(changed_document_count);
-            upsert_documents_and_links(&connection, changed_documents).await?;
+                let (changed_documents, _) = documents.split_at(changed_document_count);
+                upsert_documents_and_links(connection, changed_documents).await?;
 
-            resolve_links(&connection, affected_targets).await?;
+                resolve_links(connection, affected_targets).await?;
 
-            Ok::<_, anyhow::Error>(synchronized_paths(&documents, changed_document_count, root))
-        }
-        .await;
-
-        match result {
-            Ok(result) => {
-                connection.execute("COMMIT", ()).await?;
-                Ok(result)
-            }
-            Err(error) => {
-                if let Err(rollback_error) = connection.execute("ROLLBACK", ()).await {
-                    // UI notification already sent
-                    eprintln!("Failed to roll back catalog transaction: {rollback_error}");
-                }
-                Err(error)
-            }
-        }
+                Ok(synchronized_paths(&documents, changed_document_count, root))
+            })
+            .await
     }
 }
 
