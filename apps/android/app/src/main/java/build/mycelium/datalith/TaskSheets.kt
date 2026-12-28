@@ -35,7 +35,8 @@ fun <T> ChoiceMenu(label: String, choices: Map<T, String>, pick: (T) -> Unit) {
 @Composable
 fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
     val sort = mapOf(TextKey.FILE_ORDER to "File order", TextKey.PRIORITY to "Priority", TextKey.DATE to "Created",
-        TextKey.PROJECT to "Project", TextKey.CONTEXT to "Context", TextKey.DESCRIPTION to "Description")
+        TextKey.DUE_DATE to "Due Date", TextKey.DESCRIPTION to "Description", TextKey.PROJECT to "Project",
+        TextKey.CONTEXT to "Context")
     DropdownMenu(true, close, Modifier.width(296.dp), shape = MaterialTheme.shapes.large,
         containerColor = colors.surfaceControl) {
         Column(Modifier.padding(horizontal = Tokens.fib13)) {
@@ -66,9 +67,10 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
                     MenuChoice("Sort by", sort.getValue(options.sort), sort) { options.sort = it }
                 }
                 IconButton({ options.reverse = !options.reverse }) {
-                    PixelIcon(if (options.reverse) "arrow-down" else "arrow-up", "Reverse")
+                    PixelIcon(if (options.reverse) "arrow-down" else "arrow-up", "Reverse Order")
                 }
             }
+            if (options.active) TextButton(options::reset) { Text("Reset") }
         }
     }
 }

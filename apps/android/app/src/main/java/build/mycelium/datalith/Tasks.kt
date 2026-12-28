@@ -23,15 +23,19 @@ fun shortDate(value: String): String = runCatching {
 }.getOrDefault(value)
 
 enum class Deadline(val label: String) {
-    All("All"), Overdue("Overdue"), Today("Today"), Week("Next 7 days"), Month("This month"), None("No due date");
+    All("All"), Overdue("Overdue"), Today("Today"), Week("Next 7 days"), Month("This Month"),
+    Later("After This Month"), None("No Due Date");
 
-    fun accepts(value: String, today: LocalDate): Boolean = when (this) {
-        All -> true
-        None -> value.isEmpty()
-        Overdue -> value.isNotEmpty() && value < today.toString()
-        Today -> value == today.toString()
-        Week -> value >= today.toString() && value < today.plusDays(7).toString()
-        Month -> value.startsWith(today.toString().take(7))
+    fun bounds(today: LocalDate): Pair<String, String> {
+        val month = today.withDayOfMonth(1)
+        return when (this) {
+            All, None -> "" to ""
+            Overdue -> "" to today.toString()
+            Today -> today.toString() to today.plusDays(1).toString()
+            Week -> today.toString() to today.plusWeeks(1).toString()
+            Month -> month.toString() to month.plusMonths(1).toString()
+            Later -> month.plusMonths(1).toString() to ""
+        }
     }
 }
 
@@ -46,30 +50,29 @@ class TaskOptions {
     val collapsed = mutableStateSetOf<ULong>()
     val filters get() = buildMap<String, () -> Unit> {
         if (status != TextKey.ALL) put(if (status == TextKey.COMPLETED) "Done" else "To do") { status = TextKey.ALL }
-        if (priority.isNotEmpty()) put(priority) { priority = "" }
+        if (priority.isNotEmpty()) put("Priority $priority") { priority = "" }
         if (project.isNotEmpty()) put(project) { project = "" }
         if (context.isNotEmpty()) put(context) { context = "" }
         if (due != Deadline.All) put(due.label) { due = Deadline.All }
     }
 
-    private fun matches(row: TaskRow, today: LocalDate): Boolean {
-        val tags = row.tags.split(' ')
-        return (priority.isEmpty() || row.priority == priority) &&
-            (project.isEmpty() || project in tags) && (context.isEmpty() || context in tags) &&
-            due.accepts(row.due, today)
+    val active get() = filters.isNotEmpty() || sort != TextKey.FILE_ORDER || reverse
+
+    fun reset() {
+        status = TextKey.ALL
+        priority = ""
+        project = ""
+        context = ""
+        due = Deadline.All
+        sort = TextKey.FILE_ORDER
+        reverse = false
     }
 
     fun rows(source: String, query: String, doneLast: Boolean): TaskList {
-        val parsed = tasksCollapsed(source, status, "", sort, reverse, query, collapsed.toList())
-        val today = LocalDate.now()
-        val visible = parsed.rows.filter { matches(it, today) }
-        if (!doneLast) return parsed.copy(rows = visible)
-        val groups = mutableListOf<MutableList<TaskRow>>()
-        visible.forEach {
-            if (it.depth == 0uL || groups.isEmpty()) groups.add(mutableListOf())
-            groups.last().add(it)
-        }
-        return parsed.copy(rows = groups.sortedBy { it.first().done }.flatten())
+        val (from, before) = due.bounds(LocalDate.now())
+        val options = TaskViewOptions(project, context, from, before, due == Deadline.None, doneLast)
+        return tasksCollapsed(source, status, priority, sort, reverse, query,
+            if (query.isEmpty()) collapsed.toList() else emptyList(), options)
     }
 }
 
@@ -77,6 +80,7 @@ class TaskOptions {
 fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boolean) -> Unit) {
     val source = page.text.orEmpty()
     val options = remember { TaskOptions() }
+    LaunchedEffect(source.lineSequence().count()) { options.collapsed.clear() }
     val commands = LocalFiles.current
     val writable = commands.folder.writable
     val find = LocalFind.current
@@ -100,7 +104,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
             FindField(find)
             ViewTitle(page) {
                 Box {
-                    FilterButton(options.filters.isNotEmpty()) { filter = true }
+                    FilterButton(options.active) { filter = true }
                     if (filter) TaskFilters(options, rows) { filter = false }
                 }
                 if (commands.folder.writable) IconButton({ setAdding(true) }, enabled = writable) {
