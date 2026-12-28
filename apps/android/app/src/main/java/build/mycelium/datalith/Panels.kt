@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.DrawerDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,7 +39,7 @@ fun Panels(
     val position = { drag ?: motion.value }
     val latest by rememberUpdatedState(change)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = maxWidth - Tokens.barAndroid
+        val width = minOf(maxWidth - Tokens.barAndroid, DrawerDefaults.MaximumDrawerWidth)
         val pixels = with(LocalDensity.current) { width.toPx() }
         val density = LocalDensity.current.density
         val outlineAvailable by rememberUpdatedState(hasOutline)
