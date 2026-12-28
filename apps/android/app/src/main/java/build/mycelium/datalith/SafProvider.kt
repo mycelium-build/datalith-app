@@ -44,10 +44,10 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         while (pending.isNotEmpty()) {
             val (id, prefix) = pending.removeFirst()
             if (!visited.add(id)) throw VaultException.Unavailable()
-            children(id) { child, name, directory ->
+            children(id) { child, name, directory, size, modified ->
                 val path = prefix + name
                 if (files.put(path, document(child)) != null) throw VaultException.Unavailable()
-                listing.add(DocumentInfo(path, directory))
+                listing.add(DocumentInfo(path, directory, sizeBytes = size, modifiedNs = modified))
                 if (directory && !name.startsWith('.')) pending.add(child to "$path/")
             }
         }
@@ -57,8 +57,8 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
     }
 
     private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
-        Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS)
-    private fun children(id: String, visit: (String, String, Boolean) -> Unit) {
+        Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
+    private fun children(id: String, visit: (String, String, Boolean, ULong?, Long?) -> Unit) {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
         val rows = resolver.query(uri, columns, null, null, null) ?: throw VaultException.Unavailable()
         rows.use {
@@ -66,7 +66,9 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
                 val name = it.getString(1)
                 if (name.isNullOrEmpty() || '/' in name || '\\' in name) throw VaultException.Unavailable()
                 if (it.getInt(3) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
-                visit(it.getString(0), name, it.getString(2) == Document.MIME_TYPE_DIR)
+                val size = if (it.isNull(4)) null else it.getLong(4).takeIf { bytes -> bytes >= 0 }?.toULong()
+                val modified = if (it.isNull(5)) null else java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(it.getLong(5))
+                visit(it.getString(0), name, it.getString(2) == Document.MIME_TYPE_DIR, size, modified)
             }
             if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
                 it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
