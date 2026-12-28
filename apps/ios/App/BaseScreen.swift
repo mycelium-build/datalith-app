@@ -23,6 +23,7 @@ struct BaseScreen: View {
   @State private var yaml = false
   @State private var finding = false
   @State private var saving = false
+  @State private var moving = false
   @State private var fit = 0
   @State private var findingNode = false
 
@@ -37,7 +38,7 @@ struct BaseScreen: View {
         .padding(.top, top)
         .padding(.bottom, layout.insets.bottom)
       } else {
-        rows(proxy.size.width)
+        rows(proxy.size)
       }
     }
     .foregroundStyle(Colors.text)
@@ -57,7 +58,7 @@ struct BaseScreen: View {
     .alert("Base", isPresented: yaml ? .constant(false) : errorAlert) {} message: { Text(failure ?? "") }
   }
 
-  private func rows(_ width: CGFloat) -> some View {
+  private func rows(_ size: CGSize) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Tokens.fib13) {
         if finding {
@@ -70,7 +71,7 @@ struct BaseScreen: View {
             finishCell { setCell(BaseCellEdit(key, in: data)) }
           }, endEditing: { finishCell {} }, open: open,
             create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
-            writable: !folder.readOnly, width: width)
+            writable: !folder.readOnly, width: size.width, wide: layout.split, moving: moving)
           if data.info.omitted > 0 {
             Text("\(data.info.omitted) rows omitted").textStyle(.caption).padding(.horizontal, Tokens.marginIos)
           }
@@ -80,6 +81,7 @@ struct BaseScreen: View {
         } else { ProgressView().frame(maxWidth: .infinity) }
       }
       .padding(.bottom, layout.insets.bottom + Tokens.fib13)
+      .frame(height: data?.view.kind == .kanban ? max(Tokens.rowIos * 5, size.height - top) : nil, alignment: .top)
     }
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars, onDrag: { finishCell {} }) {
@@ -140,6 +142,7 @@ struct BaseScreen: View {
     if Task.isCancelled { request.cancel(); return }
     let result = await Task.detached { BaseSnapshot(request) }.value
     if Task.isCancelled { request.cancel(); return }
+    moving = false
     data = result
     if let error = request.issue() {
       issue = "Line \(error.line) · \(error.message)"
@@ -153,6 +156,7 @@ struct BaseScreen: View {
   private func write(_ change: BaseChange) {
     guard !saving, !folder.readOnly else { return }
     saving = true
+    if case .move = change { moving = true }
     Task {
       defer { saving = false }
       do {
@@ -163,6 +167,7 @@ struct BaseScreen: View {
         changed(result)
         failure = result.warning
       } catch {
+        moving = false
         failure = (error as? VaultError)?.message ?? error.localizedDescription
       }
     }

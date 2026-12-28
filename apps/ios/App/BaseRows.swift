@@ -11,6 +11,8 @@ struct BaseRows: View {
   let move: (BaseRecord, UInt32) -> Void
   let writable: Bool
   let width: CGFloat
+  let wide: Bool
+  let moving: Bool
 
   private var columns: [Int] {
     let order = data.info.columns.indices
@@ -29,9 +31,26 @@ struct BaseRows: View {
           if !options.collapsed.contains(section.id) { collection(section.rows) }
         }
       }
-    case .kanban: board(sections).clipped()
+    case .kanban:
+      KanbanBoard(sections: sections, request: data.request, width: width, wide: wide,
+        destinations: destinations(sections),
+        writable: writable, moving: moving, card: cardBody, open: open, create: create, move: move)
     case .graph: EmptyView()
     }
+  }
+
+  private func destinations(_ sections: [BaseSection]) -> [UInt32: [UInt32]] {
+    guard writable else { return [:] }
+    let columns = sections.compactMap(\.board)
+    var result: [UInt32: [UInt32]] = [:]
+    for section in sections where section.board != nil {
+      for row in section.rows {
+        result[row.index] = columns.filter {
+          $0 != section.board && data.request.moveCardError(row: row.index, column: $0) == nil
+        }
+      }
+    }
+    return result
   }
 
   private func table(_ sections: [BaseSection]) -> some View {
@@ -186,61 +205,25 @@ struct BaseRows: View {
   }
 
   private func card(_ row: BaseRecord) -> some View {
-    Button { open(row.path) } label: {
-      VStack(alignment: .leading, spacing: 0) {
-        if data.cards?.imageProperty != nil {
-          CardCover(path: row.image?.path, contain: data.cards?.contain == true)
-            .aspectRatio(CGFloat(max(0.25, data.cards?.aspectRatio ?? 1.5)), contentMode: .fit)
-        }
-        VStack(alignment: .leading, spacing: Tokens.fib5) {
-          Text(name(row)).textStyle(.uiStrong)
-          ForEach(columns.dropFirst(), id: \.self) { column in
-            Text(row.cells[column].text).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(Tokens.fib13)
-      }
-      .multilineTextAlignment(.leading)
-      .background(data.view.kind == .kanban ? Colors.surface : Colors.surfaceSunken)
-      .overlay(Rectangle().strokeBorder(Colors.hairline, lineWidth: Tokens.borderWidth))
-    }.buttonStyle(.plain)
+    Button { open(row.path) } label: { cardBody(row) }.buttonStyle(.plain)
   }
 
-  private func board(_ sections: [BaseSection]) -> some View {
-    ScrollView(.horizontal) {
-      HStack(alignment: .top, spacing: Tokens.fib13) {
-        ForEach(sections) { section in
-          VStack(alignment: .leading, spacing: Tokens.fib8) {
-            HStack {
-              Text(section.title).textStyle(.uiStrong)
-              Text(section.rows.count.formatted()).foregroundStyle(Colors.textMuted)
-            }.padding(.vertical, Tokens.fib8)
-            ForEach(section.rows, id: \.path) { row in
-              card(row).contextMenu { destinations(row, sections) }
-            }
-            if writable, let column = section.board, let target = data.request.boardColumn(column: column) {
-              if let reason = target.createReason {
-                Text(reason).textStyle(.caption).foregroundStyle(Colors.textMuted)
-              } else {
-                Button { create(column) } label: { Label { Text("New") } icon: { PixelIcon(.plus) } }
-                  .frame(minHeight: Tokens.rowIos)
-              }
-            }
-          }
-          .padding(Tokens.fib8).frame(width: 281, alignment: .leading)
-          .background(Colors.surfaceSunken)
-        }
-      }.padding(.horizontal, Tokens.marginIos)
-    }
-  }
-
-  @ViewBuilder private func destinations(_ row: BaseRecord, _ sections: [BaseSection]) -> some View {
-    if writable {
-      ForEach(sections) { section in
-        if let column = section.board, data.request.moveCardError(row: row.index, column: column) == nil {
-          Button("Move to \(section.title)") { move(row, column) }
-        }
+  private func cardBody(_ row: BaseRecord) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if data.cards?.imageProperty != nil {
+        CardCover(path: row.image?.path, contain: data.cards?.contain == true)
+          .aspectRatio(CGFloat(max(0.25, data.cards?.aspectRatio ?? 1.5)), contentMode: .fit)
       }
+      VStack(alignment: .leading, spacing: Tokens.fib5) {
+        Text(name(row)).textStyle(.uiStrong)
+        ForEach(columns.dropFirst(), id: \.self) { column in
+          Text(row.cells[column].text).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(Tokens.fib13)
     }
+    .multilineTextAlignment(.leading)
+    .background(data.view.kind == .kanban ? Colors.surface : Colors.surfaceSunken)
+    .overlay(Rectangle().strokeBorder(Colors.hairline, lineWidth: Tokens.borderWidth))
   }
 }
 
