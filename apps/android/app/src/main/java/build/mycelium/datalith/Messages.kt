@@ -32,8 +32,8 @@ fun BoxScope.Messages(commands: FileCommands) {
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { notice ->
             key(notice) {
-                if (notice.undo == null) LaunchedEffect(notice) {
-                    val duration = 5000L
+                if (!notice.error) LaunchedEffect(notice) {
+                    val duration = if (notice.undo == null) 5000L else 8000L
                     delay(accessibility?.calculateRecommendedTimeoutMillis(duration,
                         containsIcons = true, containsText = true, containsControls = true) ?: duration)
                     items.remove(notice)
