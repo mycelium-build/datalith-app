@@ -66,12 +66,12 @@ impl AiSettingsState {
         let alias = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(alias_value)
-                .placeholder("d1")
+                .placeholder("Short name for this model")
         });
         let model_id = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(model_id_value)
-                .placeholder("d1-2b")
+                .placeholder("Model id from the provider")
         });
         let focus_handle = cx.focus_handle();
         alias.read(cx).focus_handle(cx).focus(window, cx);

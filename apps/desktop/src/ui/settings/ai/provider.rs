@@ -56,7 +56,7 @@ impl AiSettingsState {
         let name = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(name_value)
-                .placeholder("lmstudio")
+                .placeholder("LM Studio")
         });
         let base_url = cx.new(|cx| {
             InputState::new(window, cx)
