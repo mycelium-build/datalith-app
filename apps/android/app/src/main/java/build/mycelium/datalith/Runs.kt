@@ -23,9 +23,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun Runs(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier) {
+fun Runs(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier, checked: Boolean? = null) {
     if (runs.none { it.image != null }) {
-        RichText(reader, runs, style, ink, modifier)
+        RichText(reader, runs, style, ink, modifier, checked)
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.fib5)) {
@@ -42,7 +42,7 @@ fun Runs(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modif
 }
 
 @Composable
-fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier) {
+fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier, checked: Boolean? = null) {
     val palette = colors
     val code = styles.code
     val link = if (!palette.dark && palette.textLink == Color(0xff1871cc)) Color(0xff1666b8) else palette.textLink
@@ -83,7 +83,7 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
         }
     }
     Box(modifier) {
-        Text(highlighted(text), tap.drawBehind {
+        Text(highlighted(text), tap.strike(checked, ink) { layout }.drawBehind {
             layout?.let { result ->
                 text.getStringAnnotations("missing", 0, text.length).forEach { range ->
                     val first = result.getLineForOffset(range.start)

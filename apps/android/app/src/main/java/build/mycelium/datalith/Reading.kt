@@ -7,13 +7,13 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 
@@ -80,12 +80,12 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
         FindField(LocalFind.current)
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val bottom = Tokens.barAndroid + Tokens.fib34
-        LazyColumn(Modifier.fillMaxSize(), state = scroll,
+        LazyColumn(Modifier.fillMaxSize().endOfNote(reader, scroll), state = scroll,
             contentPadding = PaddingValues(top = Tokens.fib8, bottom = bottom),
         ) {
             item {
                 CompositionLocalProvider(LocalItem provides 0) {
-                    Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
+                    Column(Modifier.fillMaxWidth()) {
                         Box(Modifier.padding(start = Tokens.marginAndroid, end = Tokens.barAndroid)) { FileTitle(page.entry) }
                         note?.propertyError?.let { PropertyIssue(reader, it) }
                         if (!note?.properties.isNullOrEmpty()) Properties(reader, note.properties)
@@ -150,17 +150,37 @@ private fun Properties(reader: Reader, properties: List<Field>) {
     }
 }
 
-private fun Modifier.paragraphTaps(reader: Reader, p: Line, space: androidx.compose.ui.unit.Dp): Modifier {
-    return if (p.runs.isEmpty() || p.code) this else pointerInput(reader, p) {
-        detectTapGestures { point ->
-            val source = reader.page.source
-            val offset = when {
-                point.y >= space.toPx() -> source.take(p.end).trimEnd('\n', '\r').length
-                p.start >= 2 && source[p.start - 2] == '\n' -> p.start - 1
-                else -> p.start
-            }
-            reader.editAt(offset)
+private fun Modifier.endOfNote(reader: Reader, scroll: LazyListState): Modifier {
+    if (reader.page.note == null) return this
+    return unhandledTap(reader, scroll) { point ->
+        val layout = scroll.layoutInfo
+        val last = layout.visibleItemsInfo.lastOrNull() ?: return@unhandledTap
+        if (last.index == layout.totalItemsCount - 1 && point.y >= last.offset + last.size - layout.viewportStartOffset) {
+            reader.editAt(reader.page.source.length)
         }
+    }
+}
+
+private fun Modifier.unhandledTap(reader: Reader, key: Any, tap: androidx.compose.ui.unit.Density.(Offset) -> Unit) = pointerInput(reader, key) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+        if (!up.isConsumed && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
+            tap(up.position)
+        }
+    }
+}
+
+private fun Modifier.paragraphTaps(reader: Reader, p: Line, space: androidx.compose.ui.unit.Dp): Modifier {
+    if (p.runs.isEmpty() || p.code) return this
+    return unhandledTap(reader, p) { point ->
+        val source = reader.page.source
+        val offset = when {
+            point.y >= space.toPx() -> source.take(p.end).trimEnd('\n', '\r').length
+            p.start >= 2 && source[p.start - 2] == '\n' -> p.start - 1
+            else -> p.start
+        }
+        reader.editAt(offset)
     }
 }
 
@@ -217,9 +237,8 @@ private fun FormattedParagraph(reader: Reader, p: Line, ink: Color) {
         2 -> styles.h2
         else -> styles.h3
     }
-    val format = if (p.task?.checked == true) style.copy(textDecoration = TextDecoration.LineThrough) else style
     val marker = if (p.heading > 0u) Modifier.semantics { heading() } else Modifier
-    Runs(reader, p.runs, format, ink, marker)
+    Runs(reader, p.runs, style, ink, marker, p.task?.checked)
 }
 
 @Composable
@@ -234,10 +253,14 @@ private fun Modifier.quote(depth: Int): Modifier {
 @Composable
 private fun TaskMark(done: Boolean, toggle: () -> Unit) {
     val fill = if (done) colors.accent else Color.Transparent
-    Box(Modifier.toggleable(done, role = Role.Checkbox) { toggle() }
+    val click = if (LocalFiles.current.folder.writable) toggleAction(done, toggle) else toggle
+    val progress by androidx.compose.animation.core.animateFloatAsState(if (done) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec())
+    Box(Modifier.toggleable(done, role = Role.Checkbox) { click() }
         .padding(top = Tokens.fib2, end = Tokens.fib13).size(Tokens.checkbox)
         .background(fill).border(Tokens.checkboxBorder, colors.textMuted)
         .semantics { contentDescription = if (done) "Completed" else "Not completed" }, Alignment.Center) {
-        if (done) PixelIcon("check", tint = colors.textOnAccent, small = true)
+        if (progress > 0f) Box(Modifier.drawWithContent {
+            clipRect(right = size.width * progress) { this@drawWithContent.drawContent() }
+        }) { PixelIcon("check", tint = colors.textOnAccent, small = true) }
     }
 }
