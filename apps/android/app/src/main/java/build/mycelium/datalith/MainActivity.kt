@@ -56,6 +56,8 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         private set
     var switcher by mutableStateOf(false)
     private var opening: Job? = null
+    private var active: Uri? = null
+    var removal by mutableStateOf<Uri?>(null)
 
     init {
         recents.last?.let { open(it) }
@@ -69,12 +71,24 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         folder?.close()
         folder = null
         selected = null
+        active = null
         recents.last = null
     }
 
     fun remove(uri: Uri) {
-        if (selected == uri) home()
+        if (selected == uri) {
+            if (active == uri) home() else cancelOpening()
+        }
         recents.forget(uri)
+        removal = uri
+    }
+
+    fun cancelOpening() {
+        if (folder == null) return home()
+        opening?.cancel()
+        loading = false
+        failure = null
+        selected = active
     }
 
     fun open(uri: Uri?, grant: Boolean = false) {
@@ -100,6 +114,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                 if (uri != null) recents.remember(uri, next.name)
                 folder?.close()
                 folder = next
+                active = uri
                 pending = null
                 recents.last = uri
             } catch (e: CancellationException) {

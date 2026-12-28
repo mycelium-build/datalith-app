@@ -149,6 +149,14 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
 @Composable
 private fun RecentList(picker: FolderPicker, modifier: Modifier) {
     val all = picker.recents.all
+    picker.removal?.let { uri ->
+        Text("Removed from the list. No files were deleted.", Modifier.padding(vertical = Tokens.fib13),
+            color = colors.text, style = styles.uiSecondary)
+        LaunchedEffect(uri) {
+            kotlinx.coroutines.delay(5000)
+            picker.removal = null
+        }
+    }
     LazyColumn(modifier.fillMaxWidth()) {
         if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(vertical = Tokens.fib8), style = styles.uiSection) }
         items(all, key = { it.uri.toString() }) { item ->
@@ -169,7 +177,7 @@ private fun RecentList(picker: FolderPicker, modifier: Modifier) {
 
 @Composable
 fun OpeningFolder(picker: FolderPicker, choose: () -> Unit) {
-    BackHandler { picker.home() }
+    BackHandler { picker.cancelOpening() }
     val uri = picker.selected
     val name = picker.recents.all.firstOrNull { it.uri == uri }?.name
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(Tokens.marginAndroid),
@@ -177,7 +185,7 @@ fun OpeningFolder(picker: FolderPicker, choose: () -> Unit) {
         Text(name ?: "Datalith", style = styles.noteTitle)
         if (picker.loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Tokens.fib21))
-            TextButton(picker::home) { Text("Cancel") }
+            TextButton(picker::cancelOpening) { Text("Cancel") }
         } else {
             Text(picker.failure.orEmpty(), Modifier.padding(vertical = Tokens.fib13))
             if (uri != null) {
