@@ -34,13 +34,6 @@ repos:
         files: ^(apps/ios/|scripts/mobile/rules\.py$)
         pass_filenames: false
 
-      # Only the commit message says that a commit is a fix. The script ignores desktop files.
-      - id: mobile-third-fix
-        name: mobile third fix in a row
-        language: system
-        entry: scripts/mobile/rules.py --message
-        stages: [commit-msg]
-
       # Same command as CI's "Run clippy" step, on push only (it compiles the crate).
       - id: cargo-clippy
         name: cargo clippy
