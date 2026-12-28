@@ -4,11 +4,17 @@ struct ReadingBlock: View {
   @Environment(\.readingMarks) private var marks
   let paragraph: ReadingRow
   var edit: ((Int, Int) -> Void)?
+  let toggle: (UInt32) -> Void
 
   var body: some View {
     HStack(alignment: .top, spacing: Tokens.fib8) {
-      if let checked = paragraph.checkbox?.checked {
-        CheckMark(checked: checked)
+      if let box = paragraph.checkbox {
+        Button { toggle(box.offset) } label: {
+          CheckMark(checked: box.checked)
+            .padding(Tokens.fib8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(-Tokens.fib8)
       } else if !paragraph.prefix.isEmpty {
         Text(paragraph.prefix.trimmingCharacters(in: .whitespaces)).textStyle(.body)
       }

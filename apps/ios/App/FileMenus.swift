@@ -10,6 +10,7 @@ enum FileCommand {
   case copyLink(Entry)
   case share(Entry)
   case delete(Entry)
+  case toggle(Entry, String, UInt32)
   case readOnly
 }
 

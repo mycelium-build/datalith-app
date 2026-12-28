@@ -170,6 +170,8 @@ struct NoteScreen: View {
         ReadingBlock(paragraph: reading.paragraphs[index], edit: { run, offset in
           if reading.editable { edit(reading.position(index, run: run, offset: offset)) }
           else { commands?.perform(.readOnly) }
+        }, toggle: { offset in
+          commands?.perform(reading.editable ? .toggle(document.entry, reading.text, offset) : .readOnly)
         })
           .environment(\.readingMarks, matches.marks(index))
           .id(index)

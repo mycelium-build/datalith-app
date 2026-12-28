@@ -100,6 +100,7 @@ struct FileOperations: ViewModifier {
     case .newTab(let entry): newTab(entry)
     case .share(let entry): share(entry)
     case .delete(let entry): removing = entry
+    case let .toggle(entry, source, offset): execute(.toggle(entry, source, offset))
     case .readOnly: show("Documentation is read-only.")
     case .copyPath, .copyLink: break
     }
