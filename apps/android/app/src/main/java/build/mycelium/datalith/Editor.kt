@@ -171,7 +171,7 @@ private fun EditorBar(field: SourceField, draft: Draft, pad: Boolean, toggle: ()
                 Key(if (pad) "keyboard" else "gamepad", if (pad) "Keyboard" else "Formatting", click = toggle)
             }
         }
-        FilledIconButton(onClick = done, modifier = Modifier.size(Tokens.barAndroid)) { PixelIcon("check", "Done") }
+        ConfirmButton("Done", onClick = done)
     }
 }
 

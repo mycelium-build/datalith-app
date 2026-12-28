@@ -176,11 +176,9 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
                     horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
                     Surface(Modifier.weight(1f), shape = CircleShape, shadowElevation = Tokens.fib3,
                         color = colors.surfaceControl, contentColor = colors.text) { YamlBar(field) }
-                    FilledIconButton({
+                    ConfirmButton("Save YAML", enabled = !commands.bases.busy) {
                         val next = draft.source
                         commands.bases.saveYaml(page, original, next, { clear(); saved() }) { failure = it }
-                    }, Modifier.size(Tokens.barAndroid), enabled = !commands.bases.busy) {
-                        PixelIcon("check", "Save YAML")
                     }
                 }
             }

@@ -72,6 +72,14 @@ fun DatalithTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
+fun ConfirmButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    FilledIconButton(onClick, modifier = Modifier.size(Tokens.barAndroid), enabled = enabled,
+        shapes = IconButtonDefaults.shapes(shape = FloatingActionButtonDefaults.shape)) {
+        PixelIcon("check", label)
+    }
+}
+
+@Composable
 fun PixelIcon(name: String, label: String? = null, tint: Color = LocalContentColor.current, small: Boolean = false, large: Boolean = false) {
     val rows = remember(name) { pixelIcons.getValue(if (name in pixelIcons) name else "file").split('/') }
     val extra = if (LocalDensity.current.fontScale >= 1.4f) 7.dp else 0.dp
