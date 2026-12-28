@@ -27,17 +27,16 @@ struct SavedFolder: Codable, Identifiable, Hashable {
     return url
   }
 
-  private static var defaults: UserDefaults {
-    #if DATALITH_SHARE
-    UserDefaults(suiteName: "group.build.mycelium.datalith.duo") ?? .standard
-    #else
-    .standard
-    #endif
-  }
+  private static let defaults = UserDefaults(suiteName: "group.build.mycelium.datalith.duo") ?? .standard
 
   static var recent: [Self] {
-    guard let data = defaults.data(forKey: "recentFolders") ?? UserDefaults.standard.data(forKey: "recentFolders") else { return [] }
-    return (try? PropertyListDecoder().decode([Self].self, from: data)) ?? []
+    let shared = defaults.data(forKey: "recentFolders")
+    guard let data = shared ?? UserDefaults.standard.data(forKey: "recentFolders"),
+      let items = try? PropertyListDecoder().decode([Self].self, from: data)
+    else { return [] }
+    // Make pre-extension bookmarks available to the first share after updating.
+    if shared == nil { defaults.set(data, forKey: "recentFolders") }
+    return items
   }
 
   static func save(_ items: [Self]) throws {
