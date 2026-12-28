@@ -23,10 +23,32 @@ fun ThemeGallery(prefs: Preferences) {
     val scope = rememberCoroutineScope()
     val builtIn = remember { builtInThemes() }
     var personal by remember { mutableStateOf(runCatching { personalThemes() }.getOrDefault(emptyList())) }
-    var removing by remember { mutableStateOf<PersonalTheme?>(null) }
     val scroll = rememberLazyListState()
     val notices = remember { mutableStateListOf<Notice>() }
     var reveal by remember { mutableStateOf<String?>(null) }
+    fun remove(family: PersonalTheme) {
+        runCatching {
+            val deleted = deleteTheme(family.family, family.revision)
+            val notice = Notice("Theme removed", false) { done ->
+                runCatching {
+                    deleted.undo()
+                    personal = personalThemes()
+                    prefs.reload()
+                    done()
+                }.onFailure { prefs.error = "This theme could not be restored." }
+            }
+            notices.add(notice)
+            scope.launch {
+                try {
+                    snapshotFlow { notice !in notices }.first { it }
+                } finally {
+                    deleted.close()
+                }
+            }
+            personal = personalThemes()
+            prefs.reload()
+        }.onFailure { prefs.error = "This theme could not be removed." }
+    }
     val select = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -74,7 +96,7 @@ fun ThemeGallery(prefs: Preferences) {
             items(imported) { (variant, family) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { ThemeTile(variant, selected) { prefs.select(variant) } }
-                    IconButton({ removing = family }) { PixelIcon("trash", "Remove theme", colors.danger) }
+                    IconButton({ remove(family) }) { PixelIcon("trash", "Remove theme", colors.danger) }
                 }
             }
             item { SectionTitle("Built in") }
@@ -88,34 +110,6 @@ fun ThemeGallery(prefs: Preferences) {
             }
         }
         Messages(LocalFiles.current, notices)
-    }
-    removing?.let { family ->
-        AlertDialog({ removing = null }, title = { Text("Remove " + family.family + "?") },
-            confirmButton = { TextButton({
-                runCatching {
-                    val deleted = deleteTheme(family.family, family.revision)
-                    val notice = Notice("Theme removed", false) { done ->
-                        runCatching {
-                            deleted.undo()
-                            personal = personalThemes()
-                            prefs.reload()
-                            done()
-                        }.onFailure { prefs.error = "This theme could not be restored." }
-                    }
-                    notices.add(notice)
-                    scope.launch {
-                        try {
-                            snapshotFlow { notice !in notices }.first { it }
-                        } finally {
-                            deleted.close()
-                        }
-                    }
-                    personal = personalThemes()
-                    prefs.reload()
-                }.onFailure { prefs.error = "This theme could not be removed." }
-                removing = null
-            }) { Text("Remove", color = colors.danger) } },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } })
     }
 }
 
