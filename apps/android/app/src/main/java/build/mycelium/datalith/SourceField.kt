@@ -108,13 +108,14 @@ class SourceField(context: Context, private val draft: Draft, private val yaml: 
         highlight(text, c, yaml)
     }
 
-    fun positionCaret() {
-        post {
-            val lines = layout ?: return@post
-            if (selectionEnd < 0) return@post
-            val top = lines.getLineTop(lines.getLineForOffset(selectionEnd))
-            scrollTo(0, (top - height * .45f).toInt().coerceIn(0, max(0, lines.height - height)))
-        }
+    var positioning = !yaml
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (!positioning || !changed || selectionEnd < 0) return
+        val lines = layout ?: return
+        val lineTop = lines.getLineTop(lines.getLineForOffset(selectionEnd))
+        scrollTo(0, (lineTop - height * .45f).toInt().coerceIn(0, max(0, lines.height - height)))
     }
 
     fun keyboard(show: Boolean) {

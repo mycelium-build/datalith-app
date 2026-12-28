@@ -54,7 +54,7 @@ fun Editor(folder: Folder, draft: Draft) {
             FileTitle(draft.page.entry)
         }
         AndroidView(
-            factory = { field.apply { post { keyboard(true); positionCaret() } } },
+            factory = { field.apply { post { keyboard(true) } } },
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.marginAndroid),
             update = { it.style(ink); it.isEnabled = !draft.finishing },
         )
@@ -83,8 +83,11 @@ private fun KeyboardPosition(field: SourceField, returning: Boolean, returned: (
     val target = WindowInsets.imeAnimationTarget
     val density = androidx.compose.ui.platform.LocalDensity.current
     LaunchedEffect(field) {
-        snapshotFlow { ime.getBottom(density) }.first { it > 0 && it == target.getBottom(density) }
-        field.positionCaret()
+        withTimeoutOrNull(1200) {
+            snapshotFlow { ime.getBottom(density) }.first { it > 0 && it == target.getBottom(density) }
+            withFrameNanos { }
+        }
+        field.positioning = false
     }
     LaunchedEffect(returning) {
         if (!returning) return@LaunchedEffect
