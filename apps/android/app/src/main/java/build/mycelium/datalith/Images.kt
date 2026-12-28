@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.*
@@ -45,6 +48,7 @@ fun EmbeddedImage(reader: Reader, run: Inline) {
     }
     val bitmap = image
     when {
+        path == null && reader.page.indexing -> Spacer(Modifier.height(Tokens.barAndroid))
         failed || path == null -> UnavailableImage((path ?: run.image.orEmpty()).substringAfterLast('/').ifBlank { run.value },
             missing = path == null)
         bitmap == null -> {
@@ -73,13 +77,17 @@ fun UnavailableImage(filename: String, missing: Boolean) {
     }
 }
 
-class Photo(val bitmap: ImageBitmap, val label: String)
+class Photo(val bitmap: ImageBitmap, val label: String, val bounds: Rect)
+val LocalViewedImage = compositionLocalOf<ImageBitmap?> { null }
 val LocalOpenPhoto = staticCompositionLocalOf<(Photo) -> Unit> { error("No image viewer") }
 
 @Composable
 fun PhotoThumbnail(bitmap: ImageBitmap, label: String, modifier: Modifier) {
     val open = LocalOpenPhoto.current
-    Image(bitmap, label, modifier.clickable(onClickLabel = "Open image") { open(Photo(bitmap, label)) },
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val viewed = LocalViewedImage.current === bitmap
+    Image(bitmap, label, modifier.graphicsLayer { alpha = if (viewed) 0f else 1f }.onGloballyPositioned { bounds = it.boundsInRoot() }
+        .clickable(onClickLabel = "Open image") { open(Photo(bitmap, label, bounds)) },
         contentScale = ContentScale.Fit)
 }
 
@@ -88,10 +96,21 @@ private class PhotoTransform(val bitmap: ImageBitmap) {
     var pan by mutableStateOf(Offset.Zero)
     var pull by mutableFloatStateOf(0f)
     var viewport = IntSize.Zero
+    private var stretched = 1f
+    fun pinch(point: Offset, scale: Float, delta: Offset) {
+        stretched = (stretched * scale).coerceIn(.25f, 20f)
+        val limit = stretched.coerceIn(1f, 8f)
+        val excess = stretched - limit
+        val resisted = limit + excess / (3f + abs(excess))
+        transform(point, resisted / zoom, delta)
+    }
+
+    fun begin() { stretched = zoom }
+
 
     fun transform(point: Offset, scale: Float, delta: Offset) {
         val old = zoom
-        zoom = (zoom * scale).coerceIn(1f, 8f)
+        zoom *= scale
         val focus = point - Offset(viewport.width / 2f, viewport.height / 2f)
         val wanted = focus + (pan - focus) * (zoom / old) + delta
         val fit = minOf(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height)
@@ -100,9 +119,8 @@ private class PhotoTransform(val bitmap: ImageBitmap) {
         pan = Offset(wanted.x.coerceIn(-x, x), wanted.y.coerceIn(-y, y))
     }
 
-    suspend fun toggle(point: Offset) {
-        val target = if (zoom > 1f) 1f else 2.5f
-        animate(zoom, target, animationSpec = tween(220, easing = LinearOutSlowInEasing)) { value, _ ->
+    suspend fun settle(point: Offset, target: Float, motion: AnimationSpec<Float>) {
+        animate(zoom, target, animationSpec = motion) { value, _ ->
             transform(point, value / zoom, Offset.Zero)
         }
         transform(point, target / zoom, Offset.Zero)
@@ -122,34 +140,53 @@ fun PhotoViewer(photo: Photo, onTop: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var movement by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val dismiss by rememberUpdatedState(close)
-    BackHandler(enabled = onTop, onBack = close)
+    val motion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val reveal = remember(photo) { Animatable(0f) }
+    val threshold = thresholdFeedback()
+    LaunchedEffect(photo) { reveal.animateTo(1f, motion) }
+    fun returnPhoto() {
+        movement?.cancel()
+        movement = scope.launch {
+            reveal.animateTo(0f, motion)
+            dismiss()
+        }
+    }
+    BackHandler(enabled = onTop, onBack = ::returnPhoto)
     Box(Modifier.fillMaxSize().clipToBounds()
-        .drawBehind { drawRect(Color.Black.copy(alpha = (1 - picture.pull / 400.dp.toPx()).coerceAtLeast(.35f))) }
+        .drawBehind { drawRect(Color.Black.copy(alpha = reveal.value.coerceIn(0f, 1f) *
+            (1 - picture.pull / 400.dp.toPx()).coerceAtLeast(.35f))) }
         .onSizeChanged { picture.viewport = it }
         .pointerInput(picture) {
             detectTapGestures(onDoubleTap = { point ->
                 movement?.cancel()
-                movement = scope.launch { picture.toggle(point) }
+                movement = scope.launch { picture.settle(point, if (picture.zoom > 1f) 1f else 2.5f, motion) }
             })
         }
         .pointerInput(picture) {
             awaitEachGesture {
                 val down = awaitFirstDown(false)
                 movement?.cancel()
-                trackPhoto(picture, down.position)
-                if (picture.pull > 90.dp.toPx()) dismiss()
+                if (reveal.value < 1f) scope.launch { reveal.animateTo(1f, motion) }
+                picture.begin()
+                trackPhoto(picture, down.position, threshold)
+                if (picture.pull > 90.dp.toPx()) returnPhoto()
                 else if (picture.pull > 0) movement = scope.launch {
-                    animate(picture.pull, 0f, animationSpec = spring()) { value, _ -> picture.pull = value.coerceAtLeast(0f) }
+                    animate(picture.pull, 0f, animationSpec = motion) { value, _ -> picture.pull = value.coerceAtLeast(0f) }
+                } else if (picture.zoom !in 1f..8f) movement = scope.launch {
+                    picture.settle(down.position, picture.zoom.coerceIn(1f, 8f), motion)
                 }
             }
         }) {
         Image(photo.bitmap, photo.label, Modifier.fillMaxSize().graphicsLayer {
-            scaleX = picture.zoom
-            scaleY = picture.zoom
-            translationX = picture.pan.x
-            translationY = picture.pan.y + picture.pull
+            val progress = reveal.value.coerceIn(0f, 1f)
+            val fit = minOf(size.width / photo.bitmap.width, size.height / photo.bitmap.height)
+            val from = minOf(photo.bounds.width / photo.bitmap.width, photo.bounds.height / photo.bitmap.height) / fit
+            scaleX = from + (picture.zoom - from) * progress
+            scaleY = scaleX
+            translationX = (photo.bounds.center.x - size.width / 2f) * (1f - progress) + picture.pan.x * progress
+            translationY = (photo.bounds.center.y - size.height / 2f) * (1f - progress) + (picture.pan.y + picture.pull) * progress
         }.semantics { stateDescription = "${(picture.zoom * 100).toInt()}%" })
-        FilledIconButton(close, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp)
+        FilledIconButton(::returnPhoto, Modifier.graphicsLayer { alpha = reveal.value }.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp)
             .size(Tokens.barAndroid), colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = Color.White.copy(alpha = .92f), contentColor = Color.Black)) {
             PixelIcon("close", "Close image", tint = Color.Black)
@@ -157,8 +194,9 @@ fun PhotoViewer(photo: Photo, onTop: Boolean, close: () -> Unit) {
     }
 }
 
-private suspend fun AwaitPointerEventScope.trackPhoto(picture: PhotoTransform, start: Offset) {
+private suspend fun AwaitPointerEventScope.trackPhoto(picture: PhotoTransform, start: Offset, threshold: () -> Unit) {
     var captured = false
+    val origin = picture.pull
     do {
         val event = awaitPointerEvent()
         val point = event.changes.first()
@@ -173,8 +211,13 @@ private suspend fun AwaitPointerEventScope.trackPhoto(picture: PhotoTransform, s
         if (multiple || picture.zoom > 1f) {
             picture.pull = 0f
             val center = event.calculateCentroid(false)
-            if (center.isSpecified) picture.transform(center, event.calculateZoom(), event.calculatePan())
-        } else picture.pull = (picture.pull + event.calculatePan().y).coerceAtLeast(0f)
+            if (center.isSpecified) picture.pinch(center, event.calculateZoom(), event.calculatePan())
+        } else {
+            val limit = 90.dp.toPx()
+            val next = (origin + delta.y).coerceAtLeast(0f)
+            if ((picture.pull > limit) != (next > limit)) threshold()
+            picture.pull = next
+        }
         event.changes.forEach { it.consume() }
     } while (event.changes.any { it.pressed })
 }

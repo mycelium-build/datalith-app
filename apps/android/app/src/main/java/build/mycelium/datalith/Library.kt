@@ -95,7 +95,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
             }
         },
     ) {
-        CompositionLocalProvider(LocalOpenPhoto provides { photo = it }) {
+        CompositionLocalProvider(LocalOpenPhoto provides { photo = it }, LocalViewedImage provides photo?.bitmap) {
             Box(Modifier.fillMaxSize().openFromCard(opening)) {
                 PageContent(folder, tab, requested != null, navigate, { writer.finishCell { searching = true } },
                     { point -> writer.finishCell { opening = null; cards = point } })
