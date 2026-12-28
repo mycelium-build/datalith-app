@@ -25,6 +25,9 @@ struct KanbanBoard<Card: View>: View {
   @State private var position = ScrollPosition(x: 0)
   @State private var offset: CGFloat = 0
   @State private var lift: Lift?
+  @State private var pending: (row: BaseRecord, column: UInt32)?
+  @State private var slot: CGRect = .zero
+  @State private var pressed: String?
   @State private var menu: String?
 
   var body: some View {
@@ -50,7 +53,7 @@ struct KanbanBoard<Card: View>: View {
       if let lift {
         card(lift.row)
           .frame(width: columnWidth - 2 * Tokens.fib8)
-          .rotationEffect(.degrees(reduceMotion ? 0 : 2))
+          .rotationEffect(.degrees(reduceMotion || pending != nil ? 0 : 2))
           .shadow(color: .black.opacity(0.35), radius: Tokens.fib13, y: Tokens.fib8)
           .offset(x: lift.point.x - lift.grip.x, y: lift.point.y - lift.grip.y)
           .allowsHitTesting(false)
@@ -58,10 +61,9 @@ struct KanbanBoard<Card: View>: View {
       }
     }
     .coordinateSpace(name: board)
-    .allowsHitTesting(!moving)
-    .onChange(of: moving) { if !moving { lift = nil } }
+    .onChange(of: moving) { if !moving { pending = nil } }
     .task(id: edge) { await scroll(edge) }
-    .onChange(of: ObjectIdentifier(request)) { lift = nil }
+    .onChange(of: ObjectIdentifier(request)) { lift = nil; pending = nil }
   }
 
   private func column(_ section: BaseSection, targeted: Bool) -> some View {
@@ -72,11 +74,22 @@ struct KanbanBoard<Card: View>: View {
       }.padding(.vertical, Tokens.fib8)
       ScrollView {
         VStack(spacing: Tokens.fib8) {
+          if let pending, pending.column == section.board {
+            Button { open(pending.row.path) } label: { card(pending.row) }
+              .buttonStyle(TouchStyle(card: true))
+              .opacity(lift == nil ? 1 : 0)
+          } else if targeted, let lift {
+            card(lift.row)
+              .opacity(0.13)
+              .accessibilityHidden(true)
+              .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(board)) } action: { slot = $0 }
+          }
           ForEach(section.rows, id: \.path) { row in
-            item(row, from: section.board)
+            if row.path != pending?.row.path { item(row, from: section.board) }
           }
         }
       }
+      .animation(reduceMotion ? nil : Feedback.quick, value: targeted)
       .modifier(BaseScroll(view: section.id, horizontal: false, offset: place.columns[section.id] ?? 0) {
         place.scroll(section.id, to: $0)
       })
@@ -113,8 +126,13 @@ struct KanbanBoard<Card: View>: View {
       }
       card(row)
         .contentShape(Rectangle())
+        .scaleEffect(pressed == row.path && !reduceMotion ? 0.97 : 1)
+        .animation(reduceMotion ? nil : Feedback.quick, value: pressed)
         .opacity(lift?.row.path == row.path ? 0.25 : 1)
-        .gesture(CardHold(board: board) { state, point, grip in
+        .gesture(CardHold(board: board, press: { down in
+          if down { pressed = row.path }
+          else if pressed == row.path { pressed = nil }
+        }) { state, point, grip in
           handle(state, point: point, grip: grip, row: row, choices: choices)
         })
         .onTapGesture { open(row.path) }
@@ -128,7 +146,7 @@ struct KanbanBoard<Card: View>: View {
         }
         .accessibilityActions { actions }
     } else {
-      Button { open(row.path) } label: { card(row) }.buttonStyle(.plain)
+      Button { open(row.path) } label: { card(row) }.buttonStyle(TouchStyle(card: true))
     }
   }
 
@@ -136,26 +154,49 @@ struct KanbanBoard<Card: View>: View {
                       row: BaseRecord, choices: [UInt32]) {
     switch state {
     case .began:
+      guard !moving else { return }
+      pressed = nil
+      Feedback.lift()
+      slot = .zero
       lift = Lift(row: row, choices: Set(choices), grip: grip, start: point, point: point)
     case .changed, .ended:
       guard var current = lift else { return }
-      current.point = point
+      let previous = destination
+      current.update(point)
       if hypot(point.x - current.start.x, point.y - current.start.y) > CardHold.slop { current.moved = true }
       lift = current
-      if state == .ended {
-        // Keep the lifted card in place until the refreshed board supplies its sorted row.
-        if let destination { move(row, destination) }
-        else {
-          lift = nil
-          if !current.moved { menu = row.path }
-        }
-      }
+      if let destination, destination != previous { Feedback.select() }
+      if state == .ended { drop(current) }
     default: lift = nil
     }
   }
 
+  private func drop(_ current: Lift) {
+    guard let column = destination else {
+      lift = nil
+      if !current.moved { menu = current.row.path }
+      return
+    }
+    Feedback.tick()
+    var landing = current
+    landing.moved = false
+    let x = Tokens.marginIos + Tokens.fib8 + CGFloat(column) * (columnWidth + Tokens.fib13) - offset
+    let origin = CGPoint(x: x, y: slot.isEmpty ? Tokens.rowIos : slot.minY)
+    landing.point = CGPoint(x: origin.x + current.grip.x, y: origin.y + current.grip.y)
+    let spring = Spring(duration: 0.24, bounce: 0.15)
+    let velocity = current.speed(toward: landing.point)
+    withAnimation(reduceMotion ? nil : .interpolatingSpring(spring, initialVelocity: velocity),
+      completionCriteria: .logicallyComplete) {
+      lift = landing
+    } completion: {
+      if lift?.row.path == current.row.path { lift = nil }
+    }
+    pending = (current.row, column)
+    move(current.row, column)
+  }
+
   private var destination: UInt32? {
-    guard let lift, lift.moved else { return nil }
+    guard pending == nil, let lift, lift.moved else { return nil }
     let x = lift.point.x + offset - Tokens.marginIos
     let stride = columnWidth + Tokens.fib13
     let index = Int(floor(x / stride))
@@ -197,15 +238,36 @@ private struct Lift {
   let start: CGPoint
   var point: CGPoint
   var moved = false
+  var timestamp = CACurrentMediaTime()
+  var velocity: CGPoint = .zero
+
+  mutating func update(_ next: CGPoint) {
+    let now = CACurrentMediaTime()
+    let elapsed = now - timestamp
+    if elapsed > 0.08 { velocity = .zero }
+    else if elapsed > 0.002 && next != point {
+      velocity = CGPoint(x: (next.x - point.x) / elapsed, y: (next.y - point.y) / elapsed)
+    }
+    timestamp = now
+    point = next
+  }
+
+  func speed(toward target: CGPoint) -> CGFloat {
+    let dx = target.x - point.x
+    let dy = target.y - point.y
+    return (velocity.x * dx + velocity.y * dy) / max(1, dx * dx + dy * dy)
+  }
 }
 
 private struct CardHold: UIGestureRecognizerRepresentable {
   static let slop: CGFloat = 8
   let board: Namespace.ID
+  let press: (Bool) -> Void
   let handle: (UIGestureRecognizer.State, CGPoint, CGPoint) -> Void
 
   func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-    let hold = UILongPressGestureRecognizer()
+    let hold = PressRecognizer()
+    hold.press = press
     hold.minimumPressDuration = 0.38
     hold.allowableMovement = Self.slop
     return hold
@@ -213,5 +275,19 @@ private struct CardHold: UIGestureRecognizerRepresentable {
 
   func handleUIGestureRecognizerAction(_ hold: UILongPressGestureRecognizer, context: Context) {
     handle(hold.state, context.converter.location(in: .named(board)), context.converter.localLocation)
+  }
+}
+
+private final class PressRecognizer: UILongPressGestureRecognizer {
+  var press: ((Bool) -> Void)?
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesBegan(touches, with: event)
+    press?(true)
+  }
+
+  override func reset() {
+    super.reset()
+    press?(false)
   }
 }
