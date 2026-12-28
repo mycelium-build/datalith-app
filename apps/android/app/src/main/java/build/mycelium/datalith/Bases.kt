@@ -44,25 +44,32 @@ class BaseData(val request: BaseRequest, val info: BaseInfo) {
     }
 }
 
+private fun BaseCell.filterValues(): List<String> {
+    if (valueType != BaseValueType.LIST) return listOf(text)
+    val array = org.json.JSONArray(raw)
+    return List(array.length()) { array.optString(it) }.ifEmpty { listOf("") }
+}
+
 class BaseOptions {
-    var filter by mutableIntStateOf(-1)
-    var value by mutableStateOf("")
+    val filters = mutableStateMapOf<Int, String>()
     var group by mutableIntStateOf(-1)
     var sort by mutableIntStateOf(-1)
     var descending by mutableStateOf(false)
     val hidden = mutableStateSetOf<Int>()
     val collapsed = mutableStateSetOf<String>()
-    val active get() = filter >= 0 || sort >= 0 || group != -1 || hidden.isNotEmpty()
+    val active get() = filters.isNotEmpty() || sort >= 0 || group != -1 || hidden.isNotEmpty()
 
     fun apply(rows: List<BaseRecord>, query: String): List<BaseRecord> {
-        if (query.isEmpty() && filter < 0 && sort < 0) return rows
-        return visibleBaseRows(rows, query, filter.takeIf { it >= 0 }?.toUInt(), value,
+        val selected = if (filters.isEmpty()) rows else rows.filter { row ->
+            filters.all { (index, value) -> value in row.cells[index].filterValues() }
+        }
+        if (query.isEmpty() && sort < 0) return selected
+        return visibleBaseRows(selected, query, null, "",
             sort.takeIf { it >= 0 }?.toUInt(), descending)
     }
 
     fun reset() {
-        filter = -1
-        value = ""
+        filters.clear()
         group = -1
         sort = -1
         descending = false
@@ -169,6 +176,9 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
             FilterButton(options.active) { actions.writer.finishCell { menu = true } }
         }
         ViewPicker(data) { name -> actions.writer.finishCell { find.close(); choose(name) } }
+        FilterChips(options.filters.entries.associate { (index, value) ->
+            (data.names[index] + " · " + value.ifBlank { "–" }) to { options.filters.remove(index); Unit }
+        })
         if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
     }
     when (data.view.kind) {
@@ -196,7 +206,7 @@ private fun ViewPicker(data: BaseData, choose: (String) -> Unit) {
         DropdownMenu(menu, { menu = false }) {
             data.views.forEach { view ->
                 DropdownMenuItem({ Text(view.name) }, { menu = false; if (view.name != data.view.name) choose(view.name) },
-                    leadingIcon = { PixelIcon(view.icon) })
+                    leadingIcon = { PixelIcon(if (view.name == data.view.name) "check" else view.icon) })
             }
         }
     }
@@ -215,11 +225,7 @@ private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean,
     val fields = mapOf(-1 to "From File") + data.names.indices.associateWith { data.names[it] }
     ModalBottomSheet(close, sheetState = expandedSheet()) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
-            val filters = fields + (-1 to "All")
-            ChoiceMenu("Filter · " + filters[options.filter], filters) { options.filter = it }
-            if (options.filter >= 0) TextField(options.value, { options.value = it }, singleLine = true,
-                label = { Text("Contains") }, shape = MaterialTheme.shapes.medium, colors = findColors())
-            if (options.filter >= 0) TextButton({ options.filter = -1; options.value = ""; close() }) { Text("Clear Filter") }
+            BaseFilters(data, options)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChoiceMenu("Sort By · " + fields[options.sort], fields) { options.sort = it }
                 if (options.sort >= 0) IconButton({ options.descending = !options.descending }) {
@@ -246,5 +252,22 @@ private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean,
             if (writable) TextButton({ close(); yaml() }) { Text("Edit the YAML File") }
             Button(close, Modifier.align(Alignment.End)) { Text("Done") }
         }
+    }
+}
+
+@Composable
+private fun BaseFilters(data: BaseData, options: BaseOptions) {
+    var column by remember { mutableStateOf(options.filters.keys.firstOrNull()) }
+    val fields = data.names.indices.associateWith { data.names[it] }
+    val index = column
+    MenuChoice("Filter", fields[index] ?: "All", fields) { column = it }
+    if (index == null) return
+    val values = remember(data, index) {
+        data.rows.flatMap { it.cells[index].filterValues() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+    val selected = options.filters[index]?.ifBlank { "–" } ?: "All"
+    val choices = mapOf<String?, String>(null to "All") + values.associateWith { it.ifBlank { "–" } }
+    MenuChoice("Value", selected, choices) {
+        if (it == null) options.filters.remove(index) else options.filters[index] = it
     }
 }
