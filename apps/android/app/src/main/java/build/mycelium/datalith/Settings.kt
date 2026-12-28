@@ -2,6 +2,9 @@
 package build.mycelium.datalith
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -42,13 +45,24 @@ fun Settings(close: () -> Unit) {
             prefs.error?.let { problem ->
                 Text(problem, Modifier.clickable { prefs.error = null }.padding(12.dp), color = colors.danger)
             }
-            val selected = role
-            when {
-                selected != null -> FontList(prefs, selected)
-                page == SettingsPage.Main -> MainSettings(prefs) { page = it }
-                page == SettingsPage.Fonts -> Fonts(prefs) { role = it }
-                page == SettingsPage.Themes -> ThemeGallery(prefs)
-                else -> About()
+            val positions = rememberSaveableStateHolder()
+            AnimatedContent(page to role, modifier = Modifier.fillMaxSize(), transitionSpec = {
+                val forward = targetState.second != null || initialState.first == SettingsPage.Main
+                val ease = CubicBezierEasing(.2f, .8f, .2f, 1f)
+                val slide = slideInHorizontally(tween(300, easing = ease)) {
+                    (it * if (forward) .3f else -.3f).toInt()
+                }
+                (slide + fadeIn(tween(300, easing = ease))) togetherWith ExitTransition.None
+            }) { (screen, selected) ->
+                positions.SaveableStateProvider(screen.name + selected?.name.orEmpty()) {
+                    when {
+                        selected != null -> FontList(prefs, selected)
+                        screen == SettingsPage.Main -> MainSettings(prefs) { page = it }
+                        screen == SettingsPage.Fonts -> Fonts(prefs) { role = it }
+                        screen == SettingsPage.Themes -> ThemeGallery(prefs)
+                        else -> About()
+                    }
+                }
             }
         }
     }
