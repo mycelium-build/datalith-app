@@ -142,9 +142,11 @@ struct NoteScreen: View {
   private func move(_ step: Int) {
     matches.move(step)
     guard let selected = matches.selected else { return }
-    onScroll(selected.paragraph < 0
-      ? ScrollPosition(edge: .top)
-      : ReadingPlace.paragraph(selected.paragraph, anchor: 0.32).position)
+    if selected.paragraph < 0 {
+      if !onTop { onScroll(ScrollPosition(edge: .top)) }
+    } else {
+      onScroll(ReadingPlace.paragraph(selected.paragraph, anchor: 0.32).position)
+    }
   }
 
   @ViewBuilder private func blocks(top: CGFloat) -> some View {

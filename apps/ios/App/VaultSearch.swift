@@ -15,6 +15,22 @@ struct Passage: Equatable {
       excerpt = query
     }
   }
+
+  func task(in source: String, rows: [TaskRow]) -> UInt64? {
+    let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    let candidates = rows.compactMap { row -> (line: UInt64, text: String)? in
+      guard let i = Int(exactly: row.line), lines.indices.contains(i) else { return nil }
+      return (row.line, String(lines[i]))
+    }
+    if let exact = candidates.first(where: { $0.text.localizedStandardContains(query) }) { return exact.line }
+    if let all = candidates.first(where: { line in terms.allSatisfy { line.text.localizedStandardContains($0) } }) {
+      return all.line
+    }
+    return candidates.first {
+      $0.text.localizedStandardContains(excerpt) && snippet.localizedStandardContains($0.text)
+    }?.line
+  }
 }
 
 extension EnvironmentValues {

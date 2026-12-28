@@ -94,13 +94,12 @@ struct TaskScreen: View {
     query = ""
     finding = false
     let list = filters.list(current, collapsed: [], query: "", doneLast: doneLast)
-    let target = list.rows.first { row in
-      (row.description + " " + row.tags).localizedStandardContains(hit.excerpt)
-    }
+    let target = hit.task(in: current, rows: list.rows)
     await Task.yield()
-    guard !Task.isCancelled, let target else { return }
-    lit = target.line
-    position.scrollTo(id: target.line, anchor: .center)
+    guard !Task.isCancelled else { return }
+    lit = target
+    if let target { position.scrollTo(id: target) }
+    else { position.scrollTo(edge: .top) }
     try? await Task.sleep(for: .seconds(1.6))
     if !Task.isCancelled { lit = nil }
   }
