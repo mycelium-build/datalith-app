@@ -22,6 +22,7 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "build.mycelium.datalith.mobile"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
@@ -83,4 +84,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("junit:junit:4.13.2")
 }
