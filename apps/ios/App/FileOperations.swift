@@ -34,6 +34,7 @@ struct FileOperations: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      .environment(\.phoneWidth, layout.phone ? layout.size.width : 0)
       .environment(\.fileCommands, FileCommands(readOnly: folder.readOnly, perform: perform))
       .environment(\.editingNotice, editing ? message : nil)
       .disabled(busy)
