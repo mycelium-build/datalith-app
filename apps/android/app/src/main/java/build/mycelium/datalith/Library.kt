@@ -18,7 +18,7 @@ import build.mycelium.datalith.core.Entry
 import kotlinx.coroutines.*
 
 @Composable
-fun Library(folder: Folder, choose: () -> Unit) {
+fun Library(folder: Folder, picker: FolderPicker) {
     var panel by rememberSaveable { mutableStateOf(if (folder.documentation) Panel.Closed else Panel.Files) }
     val scope = rememberCoroutineScope()
     val files = remember { FileCommands(folder, scope) { panel = Panel.Closed } }
@@ -26,12 +26,13 @@ fun Library(folder: Folder, choose: () -> Unit) {
         Box(Modifier.fillMaxSize()) {
             val moving = files.dialog is FileCommand.Move
             LaunchedEffect(moving) { if (moving) panel = Panel.Files }
-            LibraryBody(folder, choose, panel) {
+            LibraryBody(folder, { picker.switcher = true }, panel) {
                 if (moving) files.dialog = null
                 panel = it
             }
             FileDialog(files)
             Messages(files)
+            IncomingLinkDialog(picker, files)
         }
     }
 }
@@ -47,12 +48,20 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         Editor(folder, draft)
         return
     }
-    val writer = LocalFiles.current.bases
+    val files = LocalFiles.current
+    val writer = files.bases
     val navigate = { entry: Entry, action: Visit ->
         writer.finishCell {
             setPanel(Panel.Closed)
             if (action != Visit.Open || entry != tabs.current.page?.entry) requested = entry to action
         }
+    }
+    LaunchedEffect(folder.ui.incomingPath) {
+        val path = folder.ui.incomingPath ?: return@LaunchedEffect
+        folder.ui.incomingPath = null
+        val entry = folder.files[path]
+        if (entry == null) files.notifyUser("This file could not be found.")
+        else navigate(entry, Visit.Open)
     }
     LoadPage(folder, requested) { requested = null }
     LibraryBack(panel, tabs.current, navigate, { setPanel(Panel.Closed) })

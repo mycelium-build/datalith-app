@@ -69,6 +69,10 @@ class FileCommands(
         }
     }
 
+    fun beforeOpeningLink(open: () -> Unit) {
+        bases.finishCell { perform { open() } }
+    }
+
     fun openNew(entry: Entry) = perform {
         val next = folder.read(entry)
         folder.ui.tabs.show(next, Visit.NewTab)

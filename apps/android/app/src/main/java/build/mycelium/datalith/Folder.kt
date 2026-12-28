@@ -13,6 +13,7 @@ class LibraryState(folder: Folder) {
     val expanded = mutableStateSetOf<String>()
     val treeScroll = androidx.compose.foundation.lazy.LazyListState()
     val tabs = NoteTabs()
+    var incomingPath by mutableStateOf<String?>(null)
     var lastSearch = ""
     val recent = mutableStateListOf<String>()
     fun record(entry: Entry) {

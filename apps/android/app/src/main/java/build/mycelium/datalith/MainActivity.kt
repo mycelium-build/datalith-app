@@ -17,10 +17,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import build.mycelium.datalith.core.IncomingLink
+import build.mycelium.datalith.core.incomingLink
+import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val folders by viewModels<FolderPicker>()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        folders.receive(intent)
+    }
 
     override fun onResume() {
         super.onResume()
@@ -35,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         build.mycelium.datalith.core.start(filesDir.path)
+        if (savedInstanceState == null) folders.receive(intent)
         enableEdgeToEdge()
         setContent {
             DatalithTheme {
@@ -61,6 +71,14 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
 
     init {
         recents.last?.let { open(it) }
+    }
+
+    var incoming by mutableStateOf<IncomingLink?>(null)
+
+    fun receive(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val url = intent.dataString ?: return
+        incoming = incomingLink(url, recents.all.map { it.name } + "Documentation")
     }
 
     fun home() {
@@ -91,9 +109,13 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         selected = active
     }
 
-    fun open(uri: Uri?, grant: Boolean = false) {
+    fun open(uri: Uri?, grant: Boolean = false, path: String? = null) {
         switcher = false
-        if (folder != null && selected == uri && failure == null) return
+        val current = folder
+        if (current != null && active == uri && failure == null) {
+            if (path != null) current.ui.incomingPath = path
+            return
+        }
         selected = uri
         loading = true
         failure = null
@@ -105,7 +127,8 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                     if (grant && uri != null) recents.grant(uri)
                     val next = Folder(uri?.let { SafProvider(getApplication(), it) })
                     pending = next
-                    if (next.documentation) {
+                    next.ui.incomingPath = path
+                    if (next.documentation && path == null) {
                         val page = next.read(next.files.getValue("Welcome.md"))
                         next.ui.tabs.show(page, Visit.Open)
                     }
@@ -166,8 +189,49 @@ private fun FolderScreen(picker: FolderPicker) {
     val folder = picker.folder
     when {
         picker.loading || picker.failure != null -> OpeningFolder(picker, choose)
-        folder == null -> Home(picker, choose)
-        else -> key(folder) { Library(folder) { picker.switcher = true } }
+        folder == null -> {
+            Home(picker, choose)
+            IncomingLinkDialog(picker, null)
+        }
+        else -> key(folder) { Library(folder, picker) }
     }
     if (picker.switcher) VaultSwitcher(picker, choose)
+}
+
+@Composable
+fun IncomingLinkDialog(picker: FolderPicker, files: FileCommands?) {
+    val link = picker.incoming ?: return
+    val current = picker.folder
+    val dismiss = { picker.incoming = null }
+    val window = LocalWindowInfo.current
+    var ready by remember(link) { mutableStateOf(false) }
+    LaunchedEffect(link) {
+        snapshotFlow { window.isWindowFocused }.first { it }
+        ready = true
+    }
+    if (!ready) return
+    if (link !is IncomingLink.OpenNote) {
+        if (link == IncomingLink.Launch) {
+            LaunchedEffect(link) { dismiss() }
+            return
+        }
+        val error = if (link == IncomingLink.UnknownVault) "Open this vault first."
+            else "This Datalith link could not be opened."
+        AlertDialog(dismiss, text = { Text(error) },
+            confirmButton = { TextButton(dismiss) { Text("OK") } })
+        return
+    }
+    val target = picker.recents.all.firstOrNull { it.name == link.vault }?.uri
+    if (current?.provider?.tree == target && current?.ui?.tabs?.current?.page?.entry?.path == link.path) {
+        LaunchedEffect(link) { dismiss() }
+        return
+    }
+    AlertDialog(dismiss, title = { Text("Open “" + link.path + "”?") },
+        text = { Text("A link from another app leads to this file in “" + link.vault + "”.") },
+        confirmButton = { TextButton({
+            dismiss()
+            if (files == null) picker.open(target, path = link.path)
+            else files.beforeOpeningLink { picker.open(target, path = link.path) }
+        }) { Text("Open") } },
+        dismissButton = { TextButton(dismiss) { Text("Cancel") } })
 }
