@@ -8,6 +8,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import build.mycelium.datalith.core.Entry
@@ -66,24 +70,46 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
             }
         }
         if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
-        CreateButton(true, Modifier.align(Alignment.End).padding(end = Tokens.fib8))
-        Row(Modifier.fillMaxWidth().padding(Tokens.fib8), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-            val background = if (colors.dark) colors.surfaceControl else colors.surfaceBar
-            Button(onClick = choose, Modifier.weight(1f).heightIn(min = Tokens.barAndroid),
-                contentPadding = PaddingValues(horizontal = Tokens.fib13),
-                colors = ButtonDefaults.buttonColors(background, colors.text)) {
-                PixelIcon("folder")
-                Spacer(Modifier.width(Tokens.fib13))
-                Text(folder.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = styles.ui)
-                Spacer(Modifier.width(Tokens.fib8))
-                PixelIcon("chevron-down", small = true)
-            }
-            FilledIconButton({ settings = true }, Modifier.size(Tokens.barAndroid),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = colors.text)) {
-                PixelIcon("gear", "Settings")
-            }
+        CreateButton(true, Modifier.align(Alignment.End).padding(end = 4.dp, bottom = 16.dp))
+        VaultControls(folder, choose) { settings = true }
+    }
+}
+
+@Composable
+private fun VaultControls(folder: Folder, choose: () -> Unit, settings: () -> Unit) {
+    val location = remember(folder) { folder.provider?.let { Recent(it.tree, folder.name).location } }
+    val shape = RoundedCornerShape(16.dp, 4.dp, 4.dp, 16.dp)
+    val container = if (colors.dark) colors.surfaceControl else colors.surface
+    val ink = colors.text
+    val muted = colors.textMuted
+    val secondary = if (contrast(muted, container) >= 4.5f) muted else ink
+    val height = with(LocalDensity.current) { maxOf(68.dp, styles.ui.lineHeight.toDp() + styles.caption.lineHeight.toDp() + 24.dp) }
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 12.dp).height(height),
+        horizontalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        SegmentedListItem(onClick = choose, modifier = Modifier.weight(1f).fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+            shapes = ListItemDefaults.shapes(shape = shape),
+            colors = ListItemDefaults.segmentedColors(containerColor = container, contentColor = ink,
+                leadingContentColor = ink, trailingContentColor = ink, supportingContentColor = secondary),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            leadingContent = { PixelIcon("folder") },
+            trailingContent = { PixelIcon("chevron-down", small = true) },
+            supportingContent = location?.let { { Text(it, style = styles.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+        ) {
+            Text(folder.name, style = styles.ui, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        FilledIconButton(onClick = settings, modifier = Modifier.size(height),
+            shapes = IconButtonDefaults.shapes(shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 4.dp)),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = container, contentColor = ink)) {
+            PixelIcon("gear", "Settings")
         }
     }
+}
+
+private fun contrast(first: Color, second: Color): Float {
+    val a = first.luminance() + .05f
+    val b = second.luminance() + .05f
+    return maxOf(a, b) / minOf(a, b)
 }
 
 @Composable
