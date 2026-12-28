@@ -258,6 +258,7 @@ struct FolderContents: View {
       })
       .environment(\.noteProvider, folder.provider)
       .environment(\.imageSizes, imageSizes)
+      .task(id: document.pendingText) { await navigation.resolveLinks(in: folder) }
       .environment(\.openURL, OpenURLAction { url in
         guard url.scheme == "datalith-reader" else { return .systemAction }
         let path = String(url.path(percentEncoded: false).dropFirst())

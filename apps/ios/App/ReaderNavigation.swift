@@ -84,6 +84,19 @@ final class ReaderNavigation {
 
   func update(_ document: OpenDocument) { tabs.reload(document) }
 
+  func resolveLinks(in folder: OpenFolder) async {
+    guard let text = document?.pendingText, let entry = document?.entry else { return }
+    while folder.catalog.state() == .loading {
+      do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+    }
+    guard folder.catalog.state() == .ready else { return }
+    let note = await Task.detached {
+      NoteSource(text, path: entry.path, catalog: folder.catalog, editable: !folder.readOnly)
+    }.value
+    guard !Task.isCancelled, document?.entry == entry, document?.pendingText == text else { return }
+    update(OpenDocument(entry: entry, content: .note(note), headings: note.headings))
+  }
+
   func tabActions(_ layout: PanelLayout, folder: OpenFolder, openWindow: OpenWindowAction) -> TabActions {
     TabActions(select: { [self] index in
       if index != tabs.selected {
