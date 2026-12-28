@@ -43,23 +43,50 @@ impl MobileVault {
     }
 }
 
-pub(super) fn issue(source: &str, message: String) -> BaseIssue {
+/// Report malformed front matter in one-based note coordinates, including the opening fence.
+#[uniffi::export]
+#[must_use]
+pub fn property_issue(source: &str) -> Option<BaseIssue> {
+    let (header, _) = datalith_core::markdown::extract_frontmatter(source);
+    let error = datalith_core::markdown::parse_frontmatter(&header?).error?;
+    // The front matter parser trims leading whitespace before scanning the YAML.
+    let skipped = source
+        .strip_prefix("---")?
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .filter(|&c| c == '\n')
+        .count();
+    let mut issue = yaml_issue(&error).unwrap_or(BaseIssue {
+        line: 1,
+        column: 1,
+        message: error,
+    });
+    issue.line = issue.line.saturating_add(u32::try_from(skipped).ok()?);
+    Some(issue)
+}
+
+fn yaml_issue(message: &str) -> Option<BaseIssue> {
     // The scanner detects a missing separator at the next token, after the unfinished key.
-    if let Some((problem, context)) = message.rsplit_once(", while ")
-        && (context.starts_with("scanning ") || context.starts_with("parsing a flow "))
-        && let Some((_, start)) = context.rsplit_once(" at line ")
-        && let Some((line, column)) = start.split_once(" column ")
-        && let (Ok(line), Ok(column)) = (line.parse(), column.parse())
-    {
-        let detail = problem.split_once(": ").map_or(problem, |(_, text)| text);
-        return BaseIssue {
-            line,
-            column,
-            message: detail
-                .rsplit_once(" at line ")
-                .map_or(detail, |(text, _)| text)
-                .to_owned(),
-        };
+    let (problem, location) = message
+        .rsplit_once(", while ")
+        .filter(|(_, s)| s.starts_with("scanning ") || s.starts_with("parsing a flow "))
+        .unwrap_or((message, message));
+    let (_, start) = location.rsplit_once(" at line ")?;
+    let (line, column) = start.split_once(" column ")?;
+    let detail = problem.split_once(": ").map_or(problem, |(_, text)| text);
+    Some(BaseIssue {
+        line: line.parse().ok()?,
+        column: column.parse().ok()?,
+        message: detail
+            .rsplit_once(" at line ")
+            .map_or(detail, |(text, _)| text)
+            .to_owned(),
+    })
+}
+
+pub(super) fn issue(source: &str, message: String) -> BaseIssue {
+    if let Some(issue) = yaml_issue(&message) {
+        return issue;
     }
     let position = message
         .strip_prefix("line ")
@@ -136,4 +163,13 @@ fn semantic_position(source: &str, message: &str) -> Option<(u32, u32)> {
         }
     }
     fallback.or(position)
+}
+
+#[test]
+fn property_issue_counts_from_the_opening_fence() {
+    let note = "---\nstatus: Active\nlimzz\ntopic: Orange\n---\n\nSample";
+    assert_eq!(
+        property_issue(note).map(|issue| (issue.line, issue.column)),
+        Some((3, 1))
+    );
 }

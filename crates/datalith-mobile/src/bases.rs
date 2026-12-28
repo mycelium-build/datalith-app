@@ -20,7 +20,7 @@ pub use graph::*;
 
 pub use cards::{BaseCardLayout, BoardColumn};
 use definition::issue;
-pub use definition::validate_base;
+pub use definition::{property_issue, validate_base};
 pub use edit::BaseEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
