@@ -27,6 +27,7 @@ struct FileOperations: ViewModifier {
   @State private var prompt: Prompt?
   @State private var removing: Entry?
   @State private var busy = false
+  @State private var checks: [String: String] = [:]
   @State private var notices: [FileNotice] = []
 
   func body(content: Content) -> some View {
@@ -115,9 +116,38 @@ struct FileOperations: ViewModifier {
     case .newTab(let entry): newTab(entry)
     case .share(let entry): share(entry)
     case .delete(let entry): removing = entry
-    case let .toggle(entry, source, offset): execute(.toggle(entry, source, offset))
+    case let .toggle(entry, source, offset): toggle(entry, source, offset)
     case .readOnly: show("Documentation is read-only.")
     case .copyPath, .copyLink, .notice, .copyCode, .copyDestination, .openInTab: break
+    }
+  }
+
+  // Checkmarks change a single byte. Further taps still address the same offsets while a save runs.
+  private func toggle(_ entry: Entry, _ source: String, _ offset: UInt32) {
+    let path = entry.path
+    let pending = checks[path]
+    guard !folder.readOnly, let next = toggleCheckbox(source: pending ?? source, offset: offset) else {
+      show(VaultError.Unavailable.message, error: true)
+      return
+    }
+    checks[path] = next
+    guard pending == nil else { return }
+    Task {
+      defer { checks[path] = nil }
+      var previous = source
+      do {
+        while let text = checks[path] {
+          let note = try await Task.detached { [folder, previous] in
+            try folder.vault.save(path: path, expected: previous, data: text)
+            return NoteSource(text, path: path, catalog: folder.catalog, editable: true)
+          }.value
+          navigation.update(OpenDocument(entry: entry, content: .note(note), headings: note.headings))
+          if checks[path] == text { break }
+          previous = text
+        }
+      } catch {
+        show(((error as? VaultError) ?? .Unavailable).message, error: true)
+      }
     }
   }
 

@@ -7,7 +7,6 @@ enum FileChange {
   case duplicate(Entry)
   case delete(Entry)
   case undo(UndoOption)
-  case toggle(Entry, String, UInt32)
 
   struct Result {
     var folder: OpenFolder
@@ -70,12 +69,6 @@ enum FileChange {
       try catalog.deleteItem(path: entry.path)
       result.removed = entry.path
       result.undo = try catalog.undoOptions().first { $0.path == entry.path }
-    case let .toggle(entry, source, offset):
-      guard !folder.readOnly, let text = toggleCheckbox(source: source, offset: offset) else {
-        throw VaultError.Unavailable
-      }
-      try folder.vault.save(path: entry.path, expected: source, data: text)
-      try catalog.refresh()
     case let .undo(option):
       let path = try catalog.undoDeleteById(id: option.id)
       result.expand = (path as NSString).deletingLastPathComponent
