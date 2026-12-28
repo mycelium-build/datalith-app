@@ -9,7 +9,8 @@ enum class Visit { Open, NewTab, Back, Forward }
 class Tab {
     var passage by mutableStateOf<Passage?>(null)
     var anchor by mutableStateOf<Pair<String, String>?>(null)
-    private data class Place(val entry: Entry, val index: Int, val offset: Int)
+    private data class Place(val entry: Entry, val index: Int, val offset: Int, val view: String?)
+    val baseView = mutableStateOf<String?>(null)
     private val past = mutableStateListOf<Place>()
     private val future = mutableStateListOf<Place>()
     val back get() = past.lastOrNull()?.entry
@@ -30,7 +31,7 @@ class Tab {
     fun reload(next: Page?) { page = next }
 
     fun show(next: Page, action: Visit) {
-        val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }
+        val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, baseView.value) }
         val restore = when (action) {
             Visit.Back -> past.removeAt(past.lastIndex)
             Visit.Forward -> future.removeAt(future.lastIndex)
@@ -41,6 +42,7 @@ class Tab {
             if (action == Visit.Open) future.clear()
         }
         scroll = LazyListState(restore?.index ?: 0, restore?.offset ?: 0)
+        baseView.value = restore?.view
         page = next
     }
 }

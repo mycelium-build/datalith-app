@@ -3,6 +3,11 @@ package build.mycelium.datalith
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.snapping.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -154,40 +159,70 @@ fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions
 }
 
 @Composable
-fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions) {
-    LazyRow(Modifier.fillMaxSize(), state = options.boardScroll, contentPadding = PaddingValues(horizontal = Tokens.fib13),
-        horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
-        items(sections) { section ->
-            val column = section.board?.toUInt()
-            val board = column?.let { actions.data.request.boardColumn(it) }
-            Column(Modifier.width(281.dp).fillMaxHeight().background(colors.surfaceSidebar).padding(10.dp)) {
-                Text(section.name + "  " + section.rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 112.dp)) {
-                    items(section.rows) { row -> RecordCard(actions, row, options, section) }
-                    if (column != null && board != null && board.createReason == null && actions.writable) item {
-                        TextButton({ actions.commands.bases.newCard(actions, column) }, enabled = !actions.commands.bases.busy) {
-                            PixelIcon("plus", small = true)
-                            Text("  New")
-                        }
-                    }
-                }
+fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
+    val drag = remember(actions) { BoardDrag(scroll, actions) }
+    BoxWithConstraints(Modifier.fillMaxSize().then(drag.boardModifier()).padding(bottom = Tokens.barAndroid + 24.dp)) {
+        val width = maxWidth * .78f
+        LazyRow(Modifier.fillMaxSize(), state = scroll,
+            flingBehavior = rememberSnapFlingBehavior(scroll, SnapPosition.Start),
+            contentPadding = PaddingValues(horizontal = Tokens.fib13),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+            itemsIndexed(sections) { index, section ->
+                BoardColumn(actions, section, options, drag, index == drag.target, width)
+            }
+        }
+        drag.FloatingCard(options)
+    }
+}
+
+@Composable
+private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOptions, drag: BoardDrag, target: Boolean, width: Dp) {
+    val rows = actions.boardRows(section)
+    val column = section.board?.toUInt()
+    val board = remember(actions, column) { column?.let { actions.data.request.boardColumn(it) } }
+    val tint = if (target) Modifier.background(colors.tintSoft).border(Tokens.focusWidth, colors.accent)
+        else Modifier.background(colors.surfaceSidebar)
+    val scroll = rememberLazyListState()
+    val find = LocalFind.current
+    Column(Modifier.width(width).fillMaxHeight().then(tint).padding(10.dp).pointerInput(scroll) {
+        awaitEachGesture {
+            awaitFirstDown(false, PointerEventPass.Initial)
+            if (scroll.canScrollBackward || scroll.isScrollInProgress) find.childScrolling = true
+        }
+    }) {
+        Text(section.name + "  " + rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
+        LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(rows) { row -> RecordCard(actions, row, options, drag, section.board) }
+        }
+        if (column != null && board != null && board.createReason == null && actions.writable) {
+            TextButton({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy) {
+                PixelIcon("plus", small = true)
+                Text("  New")
             }
         }
     }
 }
 
 @Composable
-private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptions, section: Section? = null) {
+private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptions, drag: BoardDrag? = null, current: Int? = null) {
     val data = actions.data
     var menu by remember(row.path) { mutableStateOf(false) }
-    val destinations = remember(data, row, section != null) {
-        if (section == null || !actions.writable) emptyMap()
+    val destinations = remember(data, row, drag) {
+        if (drag == null || !actions.writable || current == null) emptySet()
         else data.groups.indices.filter { data.request.moveCardError(row.index, it.toUInt()) == null }
-            .associateWith { data.groups[it].label.ifBlank { "None" } }
+            .toSet()
     }
-    val click = Modifier.combinedClickable(onClick = { actions.open(row.path) },
-        onLongClickLabel = "Move card", onLongClick = if (destinations.isEmpty()) null else { { menu = true } })
-    Card(modifier = click, shape = RectangleShape,
+    val modifier = drag?.cardModifier(row, destinations) { menu = true } ?: Modifier
+    Box {
+        CardBody(actions, row, options, modifier.clickable { actions.open(row.path) })
+        if (menu) MoveCard(actions, row, current, destinations) { menu = false }
+    }
+}
+
+@Composable
+fun CardBody(actions: BaseActions, row: BaseRecord, options: BaseOptions, modifier: Modifier) {
+    val data = actions.data
+    Card(modifier = modifier, shape = RectangleShape,
         border = BorderStroke(Tokens.borderWidth, colors.hairline),
         colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.text)) {
         val path = (row.image as? Destination.Local)?.path
@@ -200,22 +235,21 @@ private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptio
                     Text(cell.text, Modifier.padding(vertical = Tokens.fib3),
                         color = colors.textMuted, style = styles.uiSecondary)
             }
-            if (menu) MoveCard(actions, row, destinations) { menu = false }
         }
     }
 }
 
 @Composable
-private fun MoveCard(actions: BaseActions, row: BaseRecord, destinations: Map<Int, String>, close: () -> Unit) {
+private fun MoveCard(actions: BaseActions, row: BaseRecord, current: Int?, destinations: Set<Int>, close: () -> Unit) {
     DropdownMenu(true, close, shape = MaterialTheme.shapes.large) {
-        Text("Move to", Modifier.padding(Tokens.fib13), style = styles.uiSecondary, color = colors.textMuted)
-        destinations.forEach { (index, label) ->
-            DropdownMenuItem({ Text(label) }, {
+        MenuRow("Open", "note") { close(); actions.open(row.path) }
+        HorizontalDivider()
+        actions.data.groups.forEachIndexed { index, group ->
+            DropdownMenuItem({ Text(group.label.ifBlank { "None" }) }, {
                 close()
-                actions.commands.bases.applyEdit(row.path) { source ->
-                    actions.data.request.moveCard(row.index, index.toUInt(), source)
-                }
-            }, enabled = !actions.commands.bases.busy)
+                if (index != current) actions.move(row, index)
+            }, enabled = !actions.writer.busy && (index == current || index in destinations),
+                trailingIcon = { if (index == current) PixelIcon("check", "Current column") })
         }
     }
 }

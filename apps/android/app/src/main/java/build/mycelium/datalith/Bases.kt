@@ -52,7 +52,6 @@ class BaseOptions {
     var descending by mutableStateOf(false)
     val hidden = mutableStateSetOf<Int>()
     val collapsed = mutableStateSetOf<String>()
-    val boardScroll = LazyListState()
     val active get() = filter >= 0 || sort >= 0 || group != -1 || hidden.isNotEmpty()
 
     fun apply(rows: List<BaseRecord>, query: String): List<BaseRecord> {
@@ -76,6 +75,23 @@ class BaseActions(val data: BaseData, val commands: FileCommands, val open: (Str
     val writer get() = commands.bases
     val selected get() = writer.cell?.input
     val writable get() = commands.folder.writable
+    private var moving by mutableStateOf<Pair<BaseRecord, Int>?>(null)
+
+    fun move(row: BaseRecord, column: Int, failed: () -> Unit = {}) {
+        if (writer.busy || moving != null) return
+        moving = row to column
+        writer.moveCard(data, row, column) {
+            moving = null
+            failed()
+        }
+    }
+
+    fun boardRows(section: Section): List<BaseRecord> {
+        val (row, column) = moving ?: return section.rows
+        if (section.board == column) return listOf(row) + section.rows
+        return section.rows.filterNot { it.path == row.path }
+    }
+
     fun cell(row: BaseRecord, column: Int) {
         if (selected?.row?.path == row.path && selected?.column == column) return
         if (column == data.first || !writable || !row.cells[column].editable) open(row.path)
@@ -86,7 +102,8 @@ class BaseActions(val data: BaseData, val commands: FileCommands, val open: (Str
 @Composable
 fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (String) -> Unit) {
     val commands = LocalFiles.current
-    var name by remember { mutableStateOf<String?>(null) }
+    val tab = commands.folder.ui.tabs.current
+    var name by tab.baseView
     val writer = commands.bases
     var yaml by remember { mutableStateOf(false) }
     val source = page.text.orEmpty()
@@ -155,7 +172,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
     }
     when (data.view.kind) {
-        BaseKind.KANBAN -> Board(actions, sections, options)
+        BaseKind.KANBAN -> Board(actions, sections, options, scroll)
         BaseKind.CARDS -> CardGrid(actions, sections, options, scroll)
         BaseKind.GRAPH -> Graph(actions, graph)
         else -> Records(actions, sections, options, scroll)

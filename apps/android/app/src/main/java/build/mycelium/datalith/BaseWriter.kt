@@ -66,8 +66,11 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
         done()
     }
 
-    fun applyEdit(path: String, prepare: (String) -> BaseEdit) = perform {
-        saveEdit(path) { prepare(folder.vault.readText(path)) }
+    fun moveCard(data: BaseData, row: BaseRecord, column: Int, reset: () -> Unit) = perform(failure = {
+        reset()
+        folder.ui.notices.add(Notice("Couldn’t move the card. $it", true))
+    }) {
+        saveEdit(row.path) { data.request.moveCard(row.index, column.toUInt(), folder.vault.readText(row.path)) }
     }
 
     private suspend fun saveEdit(path: String, prepare: () -> BaseEdit) {

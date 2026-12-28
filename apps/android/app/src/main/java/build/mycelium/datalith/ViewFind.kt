@@ -42,6 +42,7 @@ val LocalFind = staticCompositionLocalOf<ViewFind> { error("View missing") }
 val LocalItem = compositionLocalOf { -1 }
 
 class ViewFind(val page: Page?) {
+    var childScrolling = false
     var supportsPull by mutableStateOf(true)
     var visible by mutableStateOf(false)
     var query by mutableStateOf("")
@@ -72,11 +73,12 @@ fun Modifier.pullForFind(find: ViewFind, scroll: LazyListState): Modifier {
     return pointerInput(find, scroll) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
-            if (scroll.canScrollBackward) return@awaitEachGesture
+            find.childScrolling = false
+            if (scroll.canScrollBackward && scroll.layoutInfo.orientation == androidx.compose.foundation.gestures.Orientation.Vertical) return@awaitEachGesture
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val point = event.changes.first()
-                if (!point.pressed || event.changes.size > 1) break
+                if (!point.pressed || event.changes.size > 1 || find.childScrolling) break
                 val delta = point.position - down.position
                 if (abs(delta.x) > 32.dp.toPx() || delta.y < -viewConfiguration.touchSlop) break
                 if (delta.y > 68.dp.toPx()) {
