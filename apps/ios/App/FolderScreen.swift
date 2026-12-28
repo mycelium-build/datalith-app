@@ -35,12 +35,7 @@ struct FolderScreen: View {
       .background(Colors.surface)
       .task { openWindowNote() }
       .onChange(of: phase) { _, value in
-        if value != .active, let folder {
-          let session = navigation.session(in: folder)
-          if let data = try? PropertyListEncoder().encode(session) {
-            UserDefaults.standard.set(data, forKey: sessionKey)
-          }
-        }
+        if value != .active { saveSession(forLaunch: true) }
       }
       .onOpenURL { receive($0, external: true) }
       .alert("Open “\(pending?.path ?? "")”?", isPresented: Binding(
@@ -140,10 +135,24 @@ struct FolderScreen: View {
     choose(choice)
   }
 
+  private func saveSession(forLaunch: Bool = false) {
+    guard let folder else { return }
+    let session = navigation.session(in: folder)
+    guard let data = try? PropertyListEncoder().encode(session) else { return }
+    UserDefaults.standard.set(data, forKey: sessionKey + session.folder)
+    if forLaunch { UserDefaults.standard.set(data, forKey: sessionKey) }
+  }
+
+  private func savedSession(_ key: String) -> NoteTabs.Session? {
+    guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+    return try? PropertyListDecoder().decode(NoteTabs.Session.self, from: data)
+  }
+
   private func choose(_ next: VaultChoice) {
     failure = nil
     switch next {
     case .home:
+      saveSession()
       UserDefaults.standard.removeObject(forKey: sessionKey)
       folder = nil
       first = nil
@@ -161,14 +170,14 @@ struct FolderScreen: View {
     do {
       try SavedFolder.save(remaining)
       recent = remaining
+      UserDefaults.standard.removeObject(forKey: sessionKey + item.id)
       removed = item.id
     } catch { failure = "Couldn’t save Recents." }
   }
 
   private func openWindowNote() {
     guard folder == nil, loading == nil else { return }
-    if let data = UserDefaults.standard.data(forKey: sessionKey),
-       let session = try? PropertyListDecoder().decode(NoteTabs.Session.self, from: data) {
+    if let session = savedSession(sessionKey) {
       if session.folder == OpenFolder.documentationID {
         resume = session
         openDocumentationVault(nil)
@@ -242,7 +251,7 @@ struct FolderScreen: View {
     loading = request
     lost = nil
     failure = nil
-    let session = resume
+    let launch = resume
     resume = nil
     let task = request.run(operation)
     Task {
@@ -250,8 +259,11 @@ struct FolderScreen: View {
       guard loading === request else { return }
       do {
         let next = try result.get()
+        let key = next.root.standardizedFileURL.path
+        let session = path == nil ? launch ?? savedSession(sessionKey + key) : nil
         let tabs = await Task.detached { session?.restore(in: next) ?? NoteTabs() }.value
         guard loading === request else { return }
+        saveSession()
         navigation = ReaderNavigation(tabs: tabs, barsHidden: session?.barsHidden ?? false)
         loading = nil
         if !next.readOnly { remember(next, replacing: item) }
