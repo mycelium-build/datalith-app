@@ -103,6 +103,10 @@ class BoardDrag(private val scroll: LazyListState) {
         }
     }
 
+    fun retarget(column: Int) {
+        lift?.takeIf { it.landing }?.destination = column
+    }
+
     private suspend fun land(drag: Lift) {
         try {
             val speed = drag.speed.calculateVelocity()

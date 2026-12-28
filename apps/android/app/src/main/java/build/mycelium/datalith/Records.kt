@@ -181,10 +181,14 @@ fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions
 @Composable
 fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     val drag = remember(scroll) { BoardDrag(scroll) }
+    val moved = remember(actions) { options.movedPath }
     LaunchedEffect(actions) {
-        val path = options.movedPath ?: return@LaunchedEffect
-        val index = sections.indexOfFirst { section -> section.rows.any { it.path == path } }
-        if (index >= 0 && scroll.firstVisibleItemIndex != index) scroll.scrollToItem(index)
+        if (moved == null) return@LaunchedEffect
+        val index = sections.indexOfFirst { section -> section.rows.any { it.path == moved } }
+        if (index >= 0) {
+            drag.retarget(index)
+            scroll.scrollToItem(index)
+        }
     }
     BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard(actions) }.padding(bottom = Tokens.barAndroid + 24.dp)) {
         val width = maxWidth * .78f
