@@ -33,11 +33,9 @@ struct DocumentScroll: ViewModifier {
       .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { _, nearTop in
         if phone && nearTop { hideBars(false) }
       }
-      .simultaneousGesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-        .onChanged { drag in
-          guard tracking, abs(drag.translation.height) > abs(drag.translation.width) else { return }
-          update(drag.translation.height)
-        })
+      .gesture(VerticalDrag { y in
+        if tracking { update(y) }
+      })
       .overlay(alignment: .top) {
         if let searchTop, pull > 0 {
           FindInView(query: .constant(""), preview: true) {}
@@ -68,6 +66,37 @@ struct DocumentScroll: ViewModifier {
     withAnimation(open || reduceMotion ? nil : .easeOut(duration: 0.22)) {
       pull = 0
       if open { find() }
+    }
+  }
+}
+
+// Observe vertical travel without claiming the horizontal swipe used by the panels.
+private struct VerticalDrag: UIGestureRecognizerRepresentable {
+  let update: (CGFloat) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
+    pan.delegate = context.coordinator
+    return pan
+  }
+
+  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    if pan.state == .began || pan.state == .changed { update(pan.translation(in: nil).y) }
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+      guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+      let v = pan.velocity(in: nil)
+      return abs(v.y) > abs(v.x)
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+      true
     }
   }
 }
