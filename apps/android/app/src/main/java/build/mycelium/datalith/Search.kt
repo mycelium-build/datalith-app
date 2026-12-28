@@ -88,22 +88,25 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                     else if (rows.isEmpty()) item { Text("No Results") }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-                TextField(query, {
-                    query = it
-                    folder.ui.lastSearch = it.text
-                    if (it.text.isNotEmpty()) raised = true
-                }, Modifier.weight(1f).focusRequester(focus),
-                    keyboardOptions = searchKeyboard,
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
-                    singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
-                    shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
-                    trailingIcon = if (query.text.isBlank()) null else {
-                        { IconButton({ query = TextFieldValue(); folder.ui.lastSearch = ""; focus.requestFocus() }) { PixelIcon("close", "Clear search", small = true) } }
-                    })
-                FilledIconButton(close, Modifier.size(Tokens.barAndroid), colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = colors.surfaceControl, contentColor = colors.text)) { PixelIcon("close", "Close search") }
-            }
+            TextField(query, {
+                query = it
+                folder.ui.lastSearch = it.text
+                if (it.text.isNotEmpty()) raised = true
+            }, Modifier.fillMaxWidth().padding(vertical = Tokens.fib8).focusRequester(focus),
+                keyboardOptions = searchKeyboard,
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
+                singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
+                shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
+                trailingIcon = {
+                    IconButton({
+                        if (query.text.isEmpty()) close()
+                        else {
+                            query = TextFieldValue()
+                            folder.ui.lastSearch = ""
+                            focus.requestFocus()
+                        }
+                    }) { PixelIcon("close", if (query.text.isEmpty()) "Close search" else "Clear search") }
+                })
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }
