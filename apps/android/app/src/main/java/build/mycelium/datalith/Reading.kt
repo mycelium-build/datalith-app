@@ -29,6 +29,10 @@ class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, V
         }
     }
 
+    fun missing(run: Inline) {
+        folder.ui.notices.add(Notice("“" + run.link.orEmpty().ifBlank { run.value } + "” doesn’t exist.", false))
+    }
+
     fun follow(path: String, link: String = "") {
         val file = folder.files[path] ?: return
         val tab = folder.ui.tabs.current

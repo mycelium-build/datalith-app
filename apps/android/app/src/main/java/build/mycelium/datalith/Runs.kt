@@ -4,7 +4,11 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.DpOffset
+import build.mycelium.datalith.core.datalithLink
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -57,9 +61,18 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
         }
     }
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    var menu by remember { mutableStateOf<Pair<Inline, DpOffset>?>(null) }
     val tap = Modifier.pointerInput(reader, runs) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val link = layout?.linkAt(runs, down.position)
+            if (link != null) {
+                if (held(down)) {
+                    menu = link to DpOffset(down.position.x.toDp(), (down.position.y - size.height).toDp())
+                    consumeRelease()
+                }
+                return@awaitEachGesture
+            }
             val up = waitForUpOrCancellation() ?: return@awaitEachGesture
             val result = layout ?: return@awaitEachGesture
             if ((up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
@@ -68,21 +81,83 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
             }
         }
     }
-    Text(highlighted(text), modifier.then(tap).drawBehind {
-        layout?.let { result ->
-            text.getStringAnnotations("missing", 0, text.length).forEach { range ->
-                val first = result.getLineForOffset(range.start)
-                val last = result.getLineForOffset(range.end - 1)
-                for (line in first..last) {
-                    val left = result.getBoundingBox(maxOf(range.start, result.getLineStart(line))).left
-                    val right = result.getBoundingBox(minOf(range.end, result.getLineEnd(line)) - 1).right
-                    val y = result.getLineBaseline(line) + 3.dp.toPx()
-                    drawLine(palette.textMuted, Offset(left, y), Offset(right, y), 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx())))
+    Box(modifier) {
+        Text(highlighted(text), tap.drawBehind {
+            layout?.let { result ->
+                text.getStringAnnotations("missing", 0, text.length).forEach { range ->
+                    val first = result.getLineForOffset(range.start)
+                    val last = result.getLineForOffset(range.end - 1)
+                    for (line in first..last) {
+                        val left = result.getBoundingBox(maxOf(range.start, result.getLineStart(line))).left
+                        val right = result.getBoundingBox(minOf(range.end, result.getLineEnd(line)) - 1).right
+                        val y = result.getLineBaseline(line) + 3.dp.toPx()
+                        drawLine(palette.textMuted, Offset(left, y), Offset(right, y), 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx())))
+                    }
                 }
             }
+        }, color = ink, style = style, onTextLayout = { layout = it })
+        menu?.let { LinkMenu(reader, it.first, it.second) { menu = null } }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.consumeRelease() {
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
+}
+
+private fun TextLayoutResult.linkAt(runs: List<Inline>, point: Offset): Inline? {
+    val index = getOffsetForPosition(point)
+    var start = 0
+    for (run in runs) {
+        val end = start + run.value.length
+        if (run.link != null && index in start..end && end > start) {
+            val rect = getBoundingBox(index.coerceAtMost(end - 1))
+            if (point.x in rect.left - rect.width..rect.right && point.y in rect.top..rect.bottom) return run
         }
-    }, color = ink, style = style, onTextLayout = { layout = it })
+        start = end
+    }
+    return null
+}
+
+private suspend fun AwaitPointerEventScope.held(down: PointerInputChange): Boolean {
+    return withTimeoutOrNull(400) {
+        while (true) {
+            val next = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+            if (next.isConsumed || !next.pressed || (next.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+        }
+        false
+    } ?: true
+}
+
+@Composable
+private fun LinkMenu(reader: Reader, run: Inline, offset: DpOffset, close: () -> Unit) {
+    val uri = LocalUriHandler.current
+    val context = LocalContext.current
+    val files = LocalFiles.current
+    val target = run.link.orEmpty()
+    val path = run.path
+    val external = target.startsWith("https://") || target.startsWith("http://") || target.startsWith("mailto:")
+    DropdownMenu(true, close, offset = offset) {
+        MenuRow("Open", if (external) "share" else "link") {
+            close()
+            when {
+                path != null -> reader.follow(path, target)
+                external -> runCatching { uri.openUri(target) }.onFailure { files.notifyUser("Couldn’t open this link.") }
+                else -> reader.missing(run)
+            }
+        }
+        path?.let { reader.folder.files[it] }?.let { entry ->
+            MenuRow("Open in a New Tab", "plus") { close(); files.openNew(entry) }
+        }
+        MenuRow("Copy Link", "link") {
+            close()
+            files.copy(context, path?.let { datalithLink(reader.folder.name, it) } ?: target.ifBlank { run.value })
+            files.notifyUser("Link copied", false)
+        }
+    }
 }
 
 private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Inline, links: TextLinkStyles, muted: Color) {
@@ -94,7 +169,8 @@ private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Inline, links
             withLink(LinkAnnotation.Url(link, links)) { append(run.value) }
         path != null -> withLink(LinkAnnotation.Clickable(path, links) { reader.follow(path, link) }) { append(run.value) }
         run.value.isNotEmpty() -> withAnnotation("missing", link) {
-            withStyle(SpanStyle(color = muted)) { append(run.value) }
+            val style = TextLinkStyles(SpanStyle(color = muted))
+            withLink(LinkAnnotation.Clickable(link, style) { reader.missing(run) }) { append(run.value) }
         }
     }
 }
