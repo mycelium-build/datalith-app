@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -104,12 +103,6 @@ private fun VaultControls(folder: Folder, choose: () -> Unit, settings: () -> Un
             PixelIcon("gear", "Settings")
         }
     }
-}
-
-private fun contrast(first: Color, second: Color): Float {
-    val a = first.luminance() + .05f
-    val b = second.luminance() + .05f
-    return maxOf(a, b) / minOf(a, b)
 }
 
 @Composable

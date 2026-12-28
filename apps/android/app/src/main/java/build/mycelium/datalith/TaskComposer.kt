@@ -241,9 +241,7 @@ private fun TaskChips(
     val progress by animateFloatAsState(if (active != null) 1f else 0f, tween(if (active != null) 420 else 380, easing = stretch))
     var last by remember { mutableStateOf(Option.Priority) }
     var origin by remember { mutableStateOf(0f to 0) }
-    val chipColors = FilterChipDefaults.filterChipColors(
-        labelColor = colors.text, selectedContainerColor = colors.text, selectedLabelColor = colors.surface,
-    )
+    val chipColors = taskChipColors()
     Box(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)) {
         if (active == null) Row(Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
@@ -288,6 +286,7 @@ private fun Modifier.reveal(index: Int, duration: Int, delay: Int, step: Int): M
 
 @Composable
 private fun Choices(options: Map<String, String>, selected: String, pick: (String) -> Unit, cancel: () -> Unit) {
+    val chipColors = taskChipColors()
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(cancel) { PixelIcon("chevron-left", "Back to task") }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -296,8 +295,8 @@ private fun Choices(options: Map<String, String>, selected: String, pick: (Strin
                 TextButton({ pick(key) }, Modifier.reveal(i.coerceAtMost(7), 260, 50, 22)
                     .defaultMinSize(minWidth = 44.dp), contentPadding = PaddingValues(horizontal = 8.dp),
                     shape = FilterChipDefaults.shape, colors = ButtonDefaults.textButtonColors(
-                        containerColor = if (key == selected) colors.text else androidx.compose.ui.graphics.Color.Transparent,
-                        contentColor = if (key == selected) colors.surface else colors.text)) {
+                        containerColor = if (key == selected) chipColors.selectedContainerColor else androidx.compose.ui.graphics.Color.Transparent,
+                        contentColor = if (key == selected) chipColors.selectedLabelColor else colors.text)) {
                     Text(label, maxLines = 1)
                 }
             }

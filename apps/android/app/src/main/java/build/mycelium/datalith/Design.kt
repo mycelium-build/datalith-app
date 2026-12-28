@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +23,12 @@ import build.mycelium.datalith.core.ThemePreference
 fun rgba(value: UInt): Color {
     fun channel(shift: Int) = (value shr shift and 0xFFu).toInt()
     return Color(channel(24), channel(16), channel(8), channel(0))
+}
+
+internal fun contrast(first: Color, second: Color): Float {
+    val a = first.luminance() + .05f
+    val b = second.luminance() + .05f
+    return maxOf(a, b) / minOf(a, b)
 }
 
 private val LocalColors = staticCompositionLocalOf { Colors(false) }

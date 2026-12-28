@@ -4,6 +4,9 @@ package build.mycelium.datalith
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -214,6 +217,26 @@ fun FilterChips(filters: Map<String, () -> Unit>) {
             InputChip(true, clear, { Text(name) }, trailingIcon = { PixelIcon("close", "Remove", small = true) })
         }
     }
+}
+
+@Composable
+internal fun taskChipColors(priority: String? = null): SelectableChipColors {
+    val tint = colors.accent.copy(alpha = colors.tintSoft.alpha).compositeOver(colors.surface)
+    val letter = priority?.let { priorityColor(it) }
+    val ink = letter?.takeIf { contrast(it, tint) >= 4.5f } ?: readableLink(colors.textLink, tint)
+    return FilterChipDefaults.filterChipColors(
+        labelColor = letter ?: colors.text, selectedContainerColor = tint, selectedLabelColor = ink,
+    )
+}
+
+private fun readableLink(link: Color, tint: Color): Color {
+    if (contrast(link, tint) >= 4.5f) return link
+    val target = if (contrast(Color.Black, tint) > contrast(Color.White, tint)) Color.Black else Color.White
+    for (step in 1..9) {
+        val candidate = lerp(link, target, step / 10f)
+        if (contrast(candidate, tint) >= 4.5f) return candidate
+    }
+    return target
 }
 
 @Composable

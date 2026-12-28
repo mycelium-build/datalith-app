@@ -211,7 +211,8 @@ private fun TaskDetails(priority: String, change: (String) -> Unit, due: String,
     val tick = selectionTick()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         priorities.forEach { p ->
-            FilterChip(priority == p, { if (p != priority) tick(); change(p) }, { Text(p.ifEmpty { "–" }, color = priorityColor(p)) })
+            FilterChip(priority == p, { if (p != priority) tick(); change(p) },
+                label = { Text(p.ifEmpty { "–" }) }, colors = taskChipColors(p))
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
