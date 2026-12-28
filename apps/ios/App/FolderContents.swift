@@ -10,6 +10,7 @@ struct FolderContents: View {
   let incoming: URL?
   let follow: (URL) -> Void
   let openFolder: () -> Void
+  @State private var preview: ImagePreview?
   @State private var imageSizes = ImageSizes()
   @State private var settings = false
   @State private var searching = false
@@ -73,9 +74,20 @@ struct FolderContents: View {
         settings: { afterEditing(layout) { settings = true } })
     } reader: {
       reader(layout)
+        .environment(\.imagePreview, $preview)
+        .accessibilityHidden(preview != nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .top) {
-          if layout.stackedTabs(navigation.panel(layout)) {
+          if let preview {
+            ImageViewport(preview: preview).background(Color.black)
+              .overlay(alignment: .topLeading) {
+                Button("Close", systemImage: "xmark") { self.preview = nil }
+                  .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
+                  .padding(.leading, Tokens.marginIos)
+                  .padding(.top, layout.insets.top + Tokens.fib8)
+              }
+              .accessibilityAction(.escape) { self.preview = nil }
+          } else if layout.stackedTabs(navigation.panel(layout)) {
             TabletTabs(tabs: navigation.tabs, actions: actions)
               .padding(.horizontal, Tokens.fib13)
               .padding(.top, layout.insets.top)
@@ -88,6 +100,7 @@ struct FolderContents: View {
         }
       } else if let headings = navigation.document?.headings {
         NoteOutline(headings: headings, position: navigation.outlinePosition) {
+          preview = nil
           if !layout.split { navigation.closeDrawer() }
         }
       }
@@ -98,6 +111,8 @@ struct FolderContents: View {
       if !layout.tablet || !hasViewTools { toolbar(layout) }
     }
     .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
+    .onChange(of: navigation.document?.entry.path) { preview = nil }
+    .onChange(of: navigation.requested) { preview = nil }
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
     .sheet(isPresented: $settings) {
       // A presented sheet can retain its previous override when the window returns to System.
@@ -171,6 +186,7 @@ struct FolderContents: View {
   }
 
   private func barVisibility(_ layout: PanelLayout) -> Visibility {
+    if preview != nil { return .hidden }
     if !layout.split && !layout.tablet && navigation.panel(layout) != nil { return .hidden }
     return layout.phone && navigation.barsHidden ? .hidden : .automatic
   }

@@ -10,6 +10,7 @@ final class ImageSizes {
 }
 
 extension EnvironmentValues {
+  @Entry var imagePreview: Binding<ImagePreview?> = .constant(nil)
   @Entry var imageSizes: ImageSizes?
   @Entry var noteProvider: FolderProvider?
 }
@@ -61,33 +62,27 @@ struct NoteImage: View {
 struct ZoomableImage: View {
   let bitmap: UIImage
   let label: String
-  @State private var enlarged = false
+  @Environment(\.imagePreview) private var preview
 
   var body: some View {
-    Button { enlarged = true } label: {
+    Button { preview.wrappedValue = ImagePreview(bitmap: bitmap, filename: label) } label: {
       Image(uiImage: bitmap).resizable().scaledToFit().frame(maxWidth: bitmap.size.width)
     }
     .buttonStyle(.plain)
     .accessibilityLabel(label)
-    .fullScreenCover(isPresented: $enlarged) {
-      NavigationStack {
-        ImageViewport(bitmap: bitmap, filename: label)
-          .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-              Button("Close", systemImage: "xmark") { enlarged = false }
-            }
-          }
-      }
-    }
   }
 }
 
-private struct ImageViewport: UIViewRepresentable {
+struct ImagePreview {
   let bitmap: UIImage
   let filename: String
+}
+
+struct ImageViewport: UIViewRepresentable {
+  let preview: ImagePreview
 
   func makeUIView(context: Context) -> ImageScrollView {
-    ImageScrollView(bitmap: bitmap, filename: filename)
+    ImageScrollView(bitmap: preview.bitmap, filename: preview.filename)
   }
   func updateUIView(_ view: ImageScrollView, context: Context) {}
 }

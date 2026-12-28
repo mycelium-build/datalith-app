@@ -284,13 +284,15 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    private let graphEdge: CGFloat = 44
     private weak var horizontal: UIScrollView?
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
       horizontal = nil
       var item = touch.view
       while let current = item {
-        if current is GraphSurface && touch.location(in: current).x > Tokens.marginIos { return false }
+        if let image = current as? ImageScrollView { return image.zoomScale <= image.minimumZoomScale }
+        if current is GraphSurface { return touch.location(in: current).x <= graphEdge }
         if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 {
           horizontal = scroll
           break
