@@ -141,8 +141,9 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     val recent = remember { RecentFolders(context) }
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(item.title) }
-    var tree by rememberSaveable { mutableStateOf(recent.last ?: recent.all.firstOrNull()?.uri) }
-    var parent by rememberSaveable { mutableStateOf("") }
+    val previous = remember { recent.lastShare }
+    var tree by rememberSaveable { mutableStateOf(previous?.first ?: recent.last ?: recent.all.firstOrNull()?.uri) }
+    var parent by rememberSaveable { mutableStateOf(previous?.second.orEmpty()) }
     var children by remember(tree) { mutableStateOf(emptyList<String>()) }
     var problem by remember { mutableStateOf<String?>(null) }
     val choose = rememberLauncherForActivityResult(OpenDocumentTree()) { result ->
@@ -161,6 +162,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
                 provider.name to MobileVault(provider, true).use { it.entries().filter(Entry::folder).map(Entry::path) }
             }
             recent.remember(selected, name)
+            if (parent !in folders) parent = ""
             children = listOf("") + folders
         } catch (_: Exception) {
             problem = "Choose a writable folder."
@@ -191,6 +193,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
                     val provider = SafProvider(context, selected)
                     check(provider.writable)
                     MobileVault(provider, false).use { item.save(it, destination, name) }
+                    recent.lastShare = selected to destination
                 }
                 close()
             } catch (_: Exception) {
