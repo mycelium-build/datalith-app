@@ -10,23 +10,33 @@ struct ThemeGallery: View {
   @State private var picking = false
   @State private var removing: PersonalTheme?
   @State private var removed: DeletedTheme?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var added: String?
   @State private var failure: String?
 
   var body: some View {
-    SettingsPage("Themes") {
-      Button { picking = true } label: {
-        HStack(spacing: Tokens.fib8) { PixelIcon(.download); Text("Import…").textStyle(.uiStrong) }
-          .frame(maxWidth: .infinity, minHeight: Tokens.actionLg)
-          .background(Colors.surfaceControl, in: .capsule)
+    ScrollViewReader { reader in
+      SettingsPage("Themes") {
+        Button { picking = true } label: {
+          HStack(spacing: Tokens.fib8) { PixelIcon(.download); Text("Import…").textStyle(.uiStrong) }
+            .frame(maxWidth: .infinity, minHeight: Tokens.actionLg)
+            .background(Colors.surfaceControl, in: .capsule)
+        }
+        Picker("Theme", selection: $night) {
+          Text("Light").tag(false)
+          Text("Dark").tag(true)
+        }.pickerStyle(.segmented)
+        personal
+        Text("Built In").textStyle(.uiSection)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.fib13), count: 2), spacing: Tokens.fib13) {
+          ForEach(builtIn.filter { $0.dark == night }, id: \.name) { tile($0) }
+        }
       }
-      Picker("Theme", selection: $night) {
-        Text("Light").tag(false)
-        Text("Dark").tag(true)
-      }.pickerStyle(.segmented)
-      personal
-      Text("Built In").textStyle(.uiSection)
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.fib13), count: 2), spacing: Tokens.fib13) {
-        ForEach(builtIn.filter { $0.dark == night }, id: \.name) { tile($0) }
+      .onChange(of: added) {
+        guard let added else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+          reader.scrollTo(added, anchor: .center)
+        }
       }
     }
     .onAppear {
@@ -45,6 +55,8 @@ struct ThemeGallery: View {
     .safeAreaInset(edge: .bottom) {
       if let failure {
         FileMessage(message: failure, dismiss: { self.failure = nil }, error: true)
+      } else if let added {
+        FileMessage(message: "Imported “\(added)”", dismiss: { self.added = nil }).id(added)
       } else if let removed {
         FileMessage(message: "Theme removed", dismiss: { self.removed = nil }, undo: { restore(removed) })
       }
@@ -62,7 +74,7 @@ struct ThemeGallery: View {
               PixelIcon(.trash).foregroundStyle(Colors.danger)
                 .frame(width: Tokens.rowIos, height: Tokens.rowIos)
             }.accessibilityLabel("Remove \(family.family)")
-          }
+          }.id(variant.name)
         }
       }
     }
@@ -108,6 +120,7 @@ struct ThemeGallery: View {
         if let choice = result.variants.first(where: { $0.dark == night }) ?? result.variants.first {
           night = choice.dark
           settings.select(choice)
+          added = choice.name
         }
       } catch { failure = "Couldn’t import this theme." }
     }
@@ -115,8 +128,13 @@ struct ThemeGallery: View {
 
   private func remove(_ family: PersonalTheme) {
     do {
+      added = nil
       removed = try deleteTheme(family: family.family, expected: family.revision)
       reload()
+      // The fallback warning for the theme just removed would cover the Undo button.
+      if family.variants.contains(where: { settings.theme($0.dark)?.saved == $0.name }) {
+        settings.dismissError()
+      }
     } catch { failure = "Couldn’t remove this theme." }
   }
 
