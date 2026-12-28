@@ -126,9 +126,12 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
             }
         }
     }
-    val issue by produceState<BaseIssue?>(null, draft.source) {
-        delay(85)
-        value = withContext(Dispatchers.Default) { yamlIssue(draft.source) }
+    val source = draft.source
+    val issue by key(source) {
+        produceState<BaseIssue?>(null) {
+            delay(85)
+            value = withContext(Dispatchers.Default) { yamlIssue(source) }
+        }
     }
     Dialog(cancel, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -145,18 +148,18 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
                     Text(page.entry.displayTitle, Modifier.weight(1f), style = styles.uiStrong)
                 }
                 val current = draft.source.take(draft.start).count { it == '\n' } + 1
-                val error = issue
+                val error = issue?.takeUnless { it.line.toInt() == current }
                 AndroidView({ field.apply { post { keyboard(true); positionYaml() } } },
                     Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = {
                         it.style(palette)
-                        it.showYamlIssue(error?.line?.toInt()?.takeUnless { line -> line == current }, palette)
+                        it.showYamlIssue(error?.line?.toInt(), palette)
                         it.isEnabled = !commands.bases.busy
                     })
                 val words = remember(draft.source, draft.start, draft.end) {
                     if (draft.start == draft.end) yamlWords(draft.source, draft.start) else emptyList()
                 }
-                if (error == null || current == error.line.toInt() && words.isNotEmpty()) YamlSuggestions(field, words)
-                else {
+                YamlSuggestions(field, words)
+                if (error != null) {
                     Text("Line ${error.line} · ${error.message}", Modifier.clickable {
                         field.setSelection(yamlLineEnd(draft.source, error.line.toInt() - 1))
                         field.positionYaml()
