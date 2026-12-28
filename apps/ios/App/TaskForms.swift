@@ -168,7 +168,7 @@ struct FilterTasks: View {
             }
           }
           Divider()
-          page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↓" : " ↑")) {
+          page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↑" : " ↓")) {
             ForEach(sorts, id: \.self) { key in
               Button {
                 filters.reverse = filters.sort == key && !filters.reverse

@@ -33,7 +33,7 @@ struct SortChoice: View {
   var body: some View {
     if selected {
       Label(descending ? "\(name) · Descending" : "\(name) · Ascending",
-        systemImage: descending ? "arrow.down" : "arrow.up")
+        systemImage: descending ? "arrow.up" : "arrow.down")
     } else { Text(name) }
   }
 }
