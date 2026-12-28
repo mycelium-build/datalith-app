@@ -175,18 +175,26 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var refreshing: Job? = null
+
     fun refresh() {
         val current = folder ?: return
         if (current.documentation || loading) return
-        viewModelScope.launch {
+        val previous = refreshing
+        refreshing = viewModelScope.launch {
+            previous?.join()
+            if (folder !== current || loading) return@launch
             try {
+                current.ui.tasks.flush()
                 current.refresh()
                 withContext(Dispatchers.IO) { current.catalog.refresh() }
                 if (folder === current) current.reloadDocuments()
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: build.mycelium.datalith.core.VaultException.Indexing) {
+                // The initial scan is still running.
             } catch (_: Exception) {
-                if (folder === current) failure = "The folder is no longer available."
+                if (folder === current) current.ui.notices.add(Notice("Couldn’t refresh this folder.", true))
             }
         }
     }
