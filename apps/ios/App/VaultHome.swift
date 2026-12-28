@@ -10,6 +10,7 @@ struct VaultHome: View {
   let current: String?
   let pick: (VaultChoice) -> Void
   let forget: (SavedFolder) -> Void
+  let notice: FileMessage?
 
   var body: some View {
     if current == nil {
@@ -57,6 +58,7 @@ struct VaultHome: View {
           }
         }
       }
+      notice
       FolderButton(title: "Open a Folder") { pick(.browse) }
       if current == nil { documentation.frame(maxWidth: .infinity) }
     }

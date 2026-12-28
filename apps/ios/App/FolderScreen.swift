@@ -10,6 +10,7 @@ struct FolderScreen: View {
   @State private var folder: OpenFolder?
   @State private var first: String?
   @State private var lost: SavedFolder?
+  @State private var removed: String?
   @State private var failure: String?
   @State private var link: URL?
 
@@ -25,17 +26,22 @@ struct FolderScreen: View {
         VaultHome(recent: recent, current: folder?.root.standardizedFileURL.path, pick: { value in
           choice = value
           switching = false
-        }, forget: forget)
+        }, forget: forget, notice: feedback)
       }
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
         if case .success(let url) = result { open(url, replacing: lost) }
       }
       .overlay(alignment: .bottom) {
-        if let failure {
-          FileMessage(message: failure, dismiss: { self.failure = nil }, error: true)
-            .padding(.bottom, Tokens.fib13)
-        }
+        if !switching && (folder != nil || lost != nil) { feedback?.padding(.bottom, Tokens.fib13) }
       }
+  }
+
+  private var feedback: FileMessage? {
+    if let failure {
+      FileMessage(message: failure, dismiss: { self.failure = nil }, error: true)
+    } else if removed != nil {
+      FileMessage(message: "Removed from Recents. No files were deleted.", dismiss: { self.removed = nil })
+    } else { nil }
   }
 
   @ViewBuilder private var content: some View {
@@ -53,7 +59,7 @@ struct FolderScreen: View {
       })
       .id(folder.root)
     } else {
-      VaultHome(recent: recent, current: nil, pick: choose, forget: forget)
+      VaultHome(recent: recent, current: nil, pick: choose, forget: forget, notice: feedback)
     }
   }
 
@@ -108,9 +114,12 @@ struct FolderScreen: View {
   }
 
   private func forget(_ item: SavedFolder) {
-    recent = SavedFolder.recent.filter { $0.id != item.id }
-    do { try SavedFolder.save(recent) }
-    catch { failure = "Couldn’t save Recents." }
+    let remaining = SavedFolder.recent.filter { $0.id != item.id }
+    do {
+      try SavedFolder.save(remaining)
+      recent = remaining
+      removed = item.id
+    } catch { failure = "Couldn’t save Recents." }
   }
 
   private func openWindowNote() {
