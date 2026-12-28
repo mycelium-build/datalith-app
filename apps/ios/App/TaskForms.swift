@@ -26,15 +26,18 @@ private struct DeadlinePicker: View {
 }
 
 struct TaskEditSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  private let initialText: String
   @State private var fields: TaskFields
   @State private var adding = false
+  @State private var discard = false
   @State private var child = ""
   @FocusState private var focus: Bool
   let save: (TaskFields, String) -> Void
   let remove: () -> Void
-  @Environment(\.dismiss) private var dismiss
 
   init(fields: TaskFields, save: @escaping (TaskFields, String) -> Void, remove: @escaping () -> Void) {
+    initialText = fields.text
     _fields = State(initialValue: fields)
     self.save = save
     self.remove = remove
@@ -59,7 +62,7 @@ struct TaskEditSheet: View {
         }
         Section {
           Button(role: .destructive, action: remove) {
-            Label { Text("Delete") } icon: { PixelIcon(.trash) }
+            Label { Text("Delete").foregroundStyle(Colors.text) } icon: { PixelIcon(.trash).foregroundStyle(Colors.danger) }
           }
         } footer: {
           if !fields.row.date.isEmpty {
@@ -69,16 +72,56 @@ struct TaskEditSheet: View {
       }
       .navigationTitle("Task")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) {
-          Button(role: .confirm) { save(fields, child.trimmingCharacters(in: .whitespaces)) }
-            .disabled(fields.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+      .background {
+        if changed { ConfirmTaskDismissal { discard = true } }
+      }
+      .sheetClose {
+        if changed { discard = true } else { dismiss() }
+      }
+      .scrollContentBackground(.hidden)
+      .background(Colors.surface)
+      .safeAreaInset(edge: .bottom) {
+        SheetSave { save(fields, child.trimmingCharacters(in: .whitespaces)) }
+          .disabled(fields.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          .background(Colors.surface)
       }
       .tint(Colors.accent)
     }
-    .presentationDetents([.medium, .large])
+    .presentationBackground(Colors.surface)
+    .alert("Discard changes?", isPresented: $discard) {
+      Button("Discard", role: .destructive) { dismiss() }
+      Button("Keep Editing", role: .cancel) {}
+    }
+  }
+
+  private var changed: Bool {
+    fields.text != initialText || fields.due != fields.row.due || fields.priority != fields.row.priority || !child.isEmpty
+  }
+}
+
+private struct ConfirmTaskDismissal: UIViewControllerRepresentable {
+  let confirm: () -> Void
+
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+  func updateUIViewController(_ controller: Controller, context: Context) { controller.confirm = confirm }
+
+  final class Controller: UIViewController, UIAdaptivePresentationControllerDelegate {
+    var confirm: (() -> Void)?
+    private weak var sheet: UIPresentationController?
+    private weak var original: UIAdaptivePresentationControllerDelegate?
+
+    override func didMove(toParent parent: UIViewController?) {
+      super.didMove(toParent: parent)
+      if let sheet, sheet.delegate === self { sheet.delegate = original }
+      var host = parent
+      while let next = host?.parent { host = next }
+      sheet = host?.presentationController
+      original = sheet?.delegate
+      sheet?.delegate = self
+    }
+
+    func presentationControllerShouldDismiss(_ controller: UIPresentationController) -> Bool { false }
+    func presentationControllerDidAttemptToDismiss(_ controller: UIPresentationController) { confirm?() }
   }
 }
 
