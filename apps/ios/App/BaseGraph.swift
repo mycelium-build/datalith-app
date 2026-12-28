@@ -265,8 +265,11 @@ final class GraphSurface: UIView {
     let font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for:
       UIFont(name: FontFamily.ibmPlexSans.postScriptName(weight: 400), size: 13) ?? .preferredFont(forTextStyle: .caption1))
     for (i, node) in model.nodes.enumerated() {
-      drawNode(node, index: UInt32(i), at: points[i], font: font, context: context)
+      drawNode(node, index: UInt32(i), at: points[i], context: context)
     }
+    context.setAlpha(1)
+    drawLabels(points, font)
+
   }
 
   private func drawEdge(_ edge: GraphEdge, _ points: [CGPoint], _ context: CGContext) {
@@ -298,7 +301,7 @@ final class GraphSurface: UIView {
     context.restoreGState()
   }
 
-  private func drawNode(_ node: GraphNode, index: UInt32, at point: CGPoint, font: UIFont, context: CGContext) {
+  private func drawNode(_ node: GraphNode, index: UInt32, at point: CGPoint, context: CGContext) {
     let focus = active == index
     let visible = active == nil || focus || neighbours.contains(index)
     context.setAlpha(visible ? 1 : 0.2)
@@ -311,11 +314,27 @@ final class GraphSurface: UIView {
       context.setLineWidth(focus ? 2 : CGFloat(node.border.width))
       context.strokeEllipse(in: frame)
     }
-    guard visible, labels.contains(index) || model.nodes.count < 15 else { return }
-    let text = node.label as NSString
+  }
+
+  private func drawLabels(_ points: [CGPoint], _ font: UIFont) {
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(Colors.text)]
-    let width = text.size(withAttributes: attributes).width
-    text.draw(at: CGPoint(x: max(0, min(bounds.width - width, point.x - width / 2)), y: frame.maxY + 2),
-      withAttributes: attributes)
+    var occupied: [CGRect] = []
+    let overview = labels.isEmpty && active == nil
+    for i in model.nodes.indices {
+      let index = UInt32(i)
+      guard bounds.contains(points[i]), overview || labels.contains(index),
+        active == nil || active == index || neighbours.contains(index) else { continue }
+      let node = model.nodes[i]
+      let text = node.label as NSString
+      let size = text.size(withAttributes: attributes)
+      let x = max(0, min(bounds.width - size.width, points[i].x - size.width / 2))
+      let y = points[i].y + max(4, CGFloat(node.radius) * zoom) + 2
+      let box = CGRect(origin: CGPoint(x: x, y: y), size: size)
+      if overview {
+        guard box.maxY <= bounds.height, !occupied.contains(where: { $0.intersects(box) }) else { continue }
+        occupied.append(box.insetBy(dx: -4, dy: -2))
+      }
+      text.draw(at: box.origin, withAttributes: attributes)
+    }
   }
 }
