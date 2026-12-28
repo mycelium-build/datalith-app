@@ -42,7 +42,7 @@ class BaseData(val request: BaseRequest, val info: BaseInfo) {
     }
 }
 
-private fun BaseCell.filterValues(): List<String> {
+internal fun BaseCell.filterValues(): List<String> {
     if (valueType != BaseValueType.LIST) return listOf(text)
     val array = org.json.JSONArray(raw)
     return List(array.length()) { array.optString(it) }.ifEmpty { listOf("") }
@@ -58,14 +58,14 @@ class BaseOptions(val name: String?, val source: String) {
     var descending by mutableStateOf(false)
     val hidden = mutableStateSetOf<Int>()
     val collapsed = mutableStateSetOf<String>()
-    val active get() = filters.isNotEmpty() || sort >= 0 || group != -1 || hidden.isNotEmpty()
+    val active get() = filters.isNotEmpty() || descending || sort >= 0 || group != -1 || hidden.isNotEmpty()
 
     fun apply(rows: List<BaseRecord>, query: String): List<BaseRecord> {
         val selected = if (filters.isEmpty()) rows else rows.filter { row ->
             filters.all { (index, value) -> value in row.cells[index].filterValues() }
         }
-        if (query.isEmpty() && sort < 0) return selected
-        return visibleBaseRows(selected, query, null, "",
+        if (query.isEmpty() && sort < 0) return if (descending) selected.asReversed() else selected
+        return visibleBaseRows(if (sort < 0 && descending) selected.asReversed() else selected, query, null, "",
             sort.takeIf { it >= 0 }?.toUInt(), descending)
     }
 
@@ -151,7 +151,12 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         if (data.view.kind != BaseKind.GRAPH) FindField(find)
         ViewTitle(page) {
             if (data.view.kind == BaseKind.GRAPH) IconButton({ graph.fitting++ }) { PixelIcon("fit", "Fit") }
-            FilterButton(options.active) { actions.writer.finishCell { menu = true } }
+            Box {
+                FilterButton(options.active) { actions.writer.finishCell { menu = true } }
+                if (menu && data.view.kind != BaseKind.GRAPH) {
+                    BaseMenu(data, options, actions.writable, { menu = false }, yaml)
+                }
+            }
         }
         ViewPicker(data) { name -> actions.writer.finishCell { find.close(); choose(name) } }
         FilterChips(options.filters.entries.associate { (index, value) ->
@@ -171,7 +176,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
     if (menu && data.view.kind == BaseKind.GRAPH) ModalBottomSheet({ menu = false }) {
         TextButton({ menu = false; find.visible = true }) { Text("Find a Note") }
         if (actions.writable) TextButton({ menu = false; yaml() }) { Text("Edit the YAML File") }
-    } else if (menu) ViewOptions(data, options, actions.writable, { menu = false }, yaml)
+    }
 }
 
 @Composable
@@ -199,56 +204,4 @@ private val BaseViewName.icon get() = when (kind) {
     BaseKind.CARDS -> "layout-grid"
     BaseKind.KANBAN -> "kanban"
     BaseKind.GRAPH -> "graph"
-}
-
-@Composable
-private fun ViewOptions(data: BaseData, options: BaseOptions, writable: Boolean, close: () -> Unit, yaml: () -> Unit) {
-    val fields = mapOf(-1 to "From File") + data.names.indices.associateWith { data.names[it] }
-    ModalBottomSheet(close, sheetState = expandedSheet()) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.marginAndroid)) {
-            BaseFilters(data, options)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChoiceMenu("Sort By · " + fields[options.sort], fields) { options.sort = it }
-                if (options.sort >= 0) IconButton({ options.descending = !options.descending }) {
-                    PixelIcon(if (options.descending) "arrow-down" else "arrow-up", "Reverse")
-                }
-            }
-            if (data.view.kind != BaseKind.KANBAN) {
-                val groups = mapOf(-1 to "From File", -2 to "None") + fields
-                ChoiceMenu("Group By · " + groups[options.group], groups) {
-                    if (options.group != it) options.collapsed.clear()
-                    options.group = it
-                }
-            }
-            Text("Columns", style = styles.uiStrong)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                data.names.forEachIndexed { index, label ->
-                    FilterChip(index !in options.hidden, {
-                        if (!options.hidden.remove(index)) options.hidden.add(index)
-                    }, { Text(label) }, enabled = index != data.first)
-                }
-            }
-            val find = LocalFind.current
-            if (options.active) TextButton({ options.reset(); find.close() }) { Text("Reset") }
-            if (writable) TextButton({ close(); yaml() }) { Text("Edit the YAML File") }
-            Button(close, Modifier.align(Alignment.End)) { Text("Done") }
-        }
-    }
-}
-
-@Composable
-private fun BaseFilters(data: BaseData, options: BaseOptions) {
-    var column by remember { mutableStateOf(options.filters.keys.firstOrNull()) }
-    val fields = data.names.indices.associateWith { data.names[it] }
-    val index = column
-    MenuChoice("Filter", fields[index] ?: "All", fields) { column = it }
-    if (index == null) return
-    val values = remember(data, index) {
-        data.rows.flatMap { it.cells[index].filterValues() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
-    }
-    val selected = options.filters[index]?.ifBlank { "–" } ?: "All"
-    val choices = mapOf<String?, String>(null to "All") + values.associateWith { it.ifBlank { "–" } }
-    MenuChoice("Value", selected, choices) {
-        if (it == null) options.filters.remove(index) else options.filters[index] = it
-    }
 }

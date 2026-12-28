@@ -18,85 +18,6 @@ internal val priorities = listOf("", "A", "B", "C", "D", "E")
 internal fun List<TaskRow>.tags(prefix: String) = flatMap { it.tags.split(" ") }.filter { it.startsWith(prefix) }.distinct().sorted()
 
 @Composable
-fun <T> ChoiceMenu(label: String, choices: Map<T, String>, pick: (T) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        AssistChip({ open = true }, { Text(label) }, trailingIcon = { PixelIcon("chevron-down", small = true) })
-        DropdownMenu(open, { open = false }) {
-            choices.forEach { (key, name) ->
-                DropdownMenuItem({ Text(name) }, { open = false; pick(key) })
-            }
-        }
-    }
-}
-
-@Composable
-fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
-    val sort = mapOf(TextKey.FILE_ORDER to "File order", TextKey.PRIORITY to "Priority", TextKey.DATE to "Created",
-        TextKey.DUE_DATE to "Due Date", TextKey.DESCRIPTION to "Description", TextKey.PROJECT to "Project",
-        TextKey.CONTEXT to "Context")
-    DropdownMenu(true, close, Modifier.width(296.dp), shape = MaterialTheme.shapes.large,
-        containerColor = colors.surfaceControl) {
-        Column(Modifier.padding(horizontal = Tokens.fib13)) {
-            Text("Show", style = styles.uiSecondary, color = colors.textMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                mapOf(TextKey.ALL to "All", TextKey.INCOMPLETE to "To Do", TextKey.COMPLETED to "Done").forEach { (key, title) ->
-                    FilterChip(options.status == key, { options.status = key }, { Text(title) })
-                }
-            }
-            Text("Priority", style = styles.uiSecondary, color = colors.textMuted)
-            Row {
-                priorities.forEach { p ->
-                    val active = p == options.priority
-                    TextButton({ options.priority = p }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.textButtonColors(
-                            containerColor = if (active) colors.accent else colors.surfaceSunken,
-                            contentColor = if (active) colors.textOnAccent else priorityColor(p))) {
-                        Text(p.ifEmpty { "All" })
-                    }
-                }
-            }
-            TaskFilter("Project", options.project, rows.tags("+")) { options.project = it }
-            TaskFilter("Context", options.context, rows.tags("@")) { options.context = it }
-            MenuChoice("Due Date", options.due.label, Deadline.entries.associateWith { it.label }) { options.due = it }
-            HorizontalDivider()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    MenuChoice("Sort By", sort.getValue(options.sort), sort) { options.sort = it }
-                }
-                IconButton({ options.reverse = !options.reverse }) {
-                    PixelIcon(if (options.reverse) "arrow-down" else "arrow-up", "Reverse Order")
-                }
-            }
-            if (options.active) TextButton(options::reset) { Text("Reset") }
-        }
-    }
-}
-
-@Composable
-private fun TaskFilter(title: String, selected: String, values: List<String>, pick: (String) -> Unit) {
-    if (values.isNotEmpty()) MenuChoice(title, selected.ifEmpty { "All" }, mapOf("" to "All") + values.associateWith { it }, pick)
-}
-
-@Composable
-fun <T> MenuChoice(title: String, value: String, choices: Map<T, String>, pick: (T) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.fillMaxWidth().clickable { open = true }.heightIn(min = Tokens.rowAndroid),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-            Text(title, Modifier.weight(1f))
-            Text(value, Modifier.widthIn(max = 125.dp), color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
-            PixelIcon("chevron-right", small = true)
-        }
-        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
-            choices.forEach { (key, name) ->
-                DropdownMenuItem({ Text(name) }, { open = false; pick(key) })
-            }
-        }
-    }
-}
-
-@Composable
 fun TaskCalendar(date: String, select: (String) -> Unit) {
     val initial = remember { runCatching { LocalDate.parse(date).toEpochDay() * 86400000L }.getOrNull() }
     val state = rememberDatePickerState(initial)
@@ -215,6 +136,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
                 IconButton({ form.save(true) }) { PixelIcon("close", "Close task") }
                 Text("Task", Modifier.weight(1f), style = styles.uiSection)
             }
+            RejectFeedback(form.error)
             form.error?.let { Text(it, color = colors.danger) }
             TaskInput(fields.title, "Description", form) { form.fields = form.fields.copy(title = it) }
             TaskDetails(fields.priority, {

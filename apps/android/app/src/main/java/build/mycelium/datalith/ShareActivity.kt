@@ -192,9 +192,9 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         HorizontalDivider()
         ShareDestination(recent.all, tree, { tree = it; parent = "" }, { choose.launch(null) })
         HorizontalDivider()
-        if (children.isNotEmpty()) MenuChoice("Folder", parent.ifEmpty { "Root" },
-            children.associateWith { it.ifEmpty { "Root" } }) { parent = it }
+        if (children.isNotEmpty()) FolderChoice(children, parent) { parent = it }
         HorizontalDivider()
+        RejectFeedback(problem)
         problem?.let { Text(it, color = colors.danger) }
     }
     Button({
@@ -261,6 +261,20 @@ private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Uni
                 MenuRow(recent.name + " · " + recent.location, "folder") { menu = false; select(recent.uri) }
             }
             MenuRow("Open a folder", "folder-plus") { menu = false; choose() }
+        }
+    }
+}
+
+@Composable
+private fun FolderChoice(children: List<String>, parent: String, choose: (String) -> Unit) {
+    var picking by remember(children) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(picking) { picking = false }
+    if (!picking) OptionRow("Folder", parent.ifEmpty { "Root" }) { picking = true }
+    else {
+        MenuPage("Folder") { picking = false }
+        children.forEach { folder ->
+            Option(folder.ifEmpty { "Root" }, parent == folder) { choose(folder); picking = false }
+            if (folder.isEmpty()) HorizontalDivider()
         }
     }
 }
