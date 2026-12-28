@@ -4,6 +4,11 @@ package build.mycelium.datalith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -63,9 +68,18 @@ fun CellSession(writer: BaseWriter, edit: CellDraft) {
 @Composable
 fun CellEditor(writer: BaseWriter, edit: CellDraft) {
     val focus = remember(edit) { FocusRequester() }
+    val reveal = remember(edit) { BringIntoViewRequester() }
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime.getBottom(density)
+    var bounds by remember(edit) { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(ime, bounds) {
+        if (ime > 0 && !bounds.isEmpty) reveal.bringIntoView(bounds)
+    }
     val ready = edit.expected != null && !writer.busy
     LaunchedEffect(edit, ready) { if (ready) focus.requestFocus() }
-    Row(Modifier.fillMaxWidth().border(Tokens.focusWidth, colors.accent).padding(start = Tokens.fib8),
+    Row(Modifier.fillMaxWidth().bringIntoViewRequester(reveal).onSizeChanged {
+        bounds = Rect(0f, 0f, it.width.toFloat(), it.height + with(density) { 24.dp.toPx() })
+    }.border(Tokens.focusWidth, colors.accent).padding(start = Tokens.fib8),
         verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.text.BasicTextField(
             edit.value,
