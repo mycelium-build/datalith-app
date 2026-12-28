@@ -168,20 +168,25 @@ pub fn run(args: SearchArgs) -> Result<ExitCode> {
     let effective_limit = config.settings.limit;
     let effective_weight = config.settings.hybrid_weight;
 
-    // For semantic/hybrid modes, incrementally sync the active vector DB if it already exists.
+    // For semantic/hybrid modes, incrementally sync the active vector DB if auto-update is enabled and the store already exists.
+    // A sync failure warns and falls back to querying the existing DB.
     if search_mode != SearchMode::Text
         && !(search_mode == SearchMode::Hybrid && effective_weight <= 0.0)
+        && config.settings.auto_update == AutoUpdateMode::Debounced
     {
         let resolved = config.require_model()?;
         if active_store_info(&vault_root, resolved)?.is_some() {
             let cancel = AtomicBool::new(false);
-            let _ = sync_vault_vectors(
+            if let Err(error) = sync_vault_vectors(
                 &catalog,
                 resolved,
                 default_store_config(&config.settings),
                 &cancel,
                 |_| {},
-            )?;
+            ) && !json
+            {
+                eprintln!("warning: could not update vector DB before search: {error}");
+            }
         }
     }
 
