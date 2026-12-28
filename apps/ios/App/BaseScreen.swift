@@ -63,7 +63,7 @@ struct BaseScreen: View {
         }
         header(data)
         if let data {
-          BaseRows(data: data, options: $options, selected: cell?.key, select: { key in
+          BaseRows(data: data, options: $options, edit: cell, vault: folder.vault, select: { key in
             guard key != cell?.key else { return }
             finishCell { setCell(BaseCellEdit(key, in: data)) }
           }, endEditing: { finishCell {} }, open: open,
@@ -86,7 +86,7 @@ struct BaseScreen: View {
     })
     .safeAreaInset(edge: .bottom) {
       if let cell {
-        BaseCellField(edit: cell, vault: folder.vault, cancel: { setCell(nil) }, submit: { finishCell {} })
+        BaseCellActions(edit: cell, cancel: { setCell(nil) }, submit: { finishCell {} })
           .id(ObjectIdentifier(cell))
           .padding(.bottom, layout.insets.bottom)
       }
@@ -138,6 +138,7 @@ struct BaseScreen: View {
         }
         BaseMenu(data: data, options: $options, find: { findingNode = true },
           yaml: { finishCell { yaml = true } }, writable: !folder.readOnly)
+          .disabled(cell != nil)
       }
     }
   }

@@ -68,37 +68,51 @@ final class BaseCellEdit {
 struct BaseCellField: View {
   let edit: BaseCellEdit
   let vault: MobileVault
-  let cancel: () -> Void
   let submit: () -> Void
   @FocusState private var focused: Bool
   @State private var selection: TextSelection?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Tokens.fib5) {
-      Text(edit.label).textStyle(.caption)
-      if let issue = edit.issue { Text(issue).textStyle(.caption).foregroundStyle(Colors.danger) }
-      HStack {
-        Button(action: cancel) { PixelIcon(.close) }.accessibilityLabel("Cancel")
-        TextField(edit.label, text: Binding(get: { edit.text }, set: edit.update), selection: $selection)
-          .focused($focused)
-          .disabled(!edit.ready)
-          .autocorrectionDisabled().textInputAutocapitalization(.never)
-          .submitLabel(.done).onSubmit(submit)
-          .padding(Tokens.fib13).glassEffect()
-        Button(action: submit) { PixelIcon(.check) }
-          .buttonStyle(.glassProminent).tint(Colors.accent)
-          .accessibilityLabel("Save Value").disabled(!edit.ready || edit.issue != nil)
+    TextField(edit.label, text: Binding(get: { edit.text }, set: edit.update), selection: $selection)
+      .focused($focused)
+      .disabled(!edit.ready)
+      .autocorrectionDisabled().textInputAutocapitalization(.never)
+      .submitLabel(.done).onSubmit(submit)
+      .padding(.horizontal, Tokens.fib5)
+      .frame(height: 36)
+      .background(Colors.surfaceControl)
+      .overlay { Rectangle().strokeBorder(Colors.accent, lineWidth: Tokens.focusWidth) }
+      .task { await edit.load(vault) }
+      .onChange(of: edit.ready, initial: true) { _, ready in
+        if ready { focused = true }
       }
+      .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
+        guard let field = event.object as? UITextField, field.isFirstResponder,
+          field.text == edit.text, !edit.text.isEmpty else { return }
+        selection = TextSelection(range: edit.text.startIndex..<edit.text.endIndex)
+      }
+  }
+}
+
+struct BaseCellActions: View {
+  let edit: BaseCellEdit
+  let cancel: () -> Void
+  let submit: () -> Void
+
+  var body: some View {
+    HStack {
+      Button(action: cancel) { PixelIcon(.close) }.accessibilityLabel("Cancel")
+      VStack(alignment: .leading) {
+        Text(edit.label).textStyle(.caption)
+        if let issue = edit.issue { Text(issue).textStyle(.caption).foregroundStyle(Colors.danger) }
+      }
+      Spacer()
+      Button(action: submit) { PixelIcon(.check) }
+        .buttonStyle(.glassProminent).tint(Colors.accent)
+        .accessibilityLabel("Save Value").disabled(!edit.ready || edit.issue != nil)
     }
     .padding(Tokens.fib13)
     .background(.regularMaterial)
     .disabled(edit.saving)
-    .task { await edit.load(vault) }
-    .onChange(of: edit.ready, initial: true) { _, ready in
-      if ready { focused = true }
-    }
-    .onChange(of: focused) { _, active in
-      if active { selection = TextSelection(range: edit.text.startIndex..<edit.text.endIndex) }
-    }
   }
 }

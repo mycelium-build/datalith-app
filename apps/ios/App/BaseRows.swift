@@ -3,7 +3,8 @@ import SwiftUI
 struct BaseRows: View {
   let data: BaseSnapshot
   @Binding var options: BaseOptions
-  let selected: BaseSelection?
+  let edit: BaseCellEdit?
+  let vault: MobileVault
   let select: (BaseSelection) -> Void
   let endEditing: () -> Void
   let open: (String) -> Void
@@ -81,7 +82,7 @@ struct BaseRows: View {
           }
         }
       }
-      .id(ObjectIdentifier(data.request))
+      .id(data.view.name)
       .frame(minWidth: width, alignment: .leading)
     }
     .onScrollPhaseChange { _, phase in
@@ -126,22 +127,25 @@ struct BaseRows: View {
     }
   }
 
-  private func value(_ row: BaseRecord, _ column: Int) -> some View {
+  @ViewBuilder private func value(_ row: BaseRecord, _ column: Int) -> some View {
     let cell = row.cells[column]
     let key = BaseSelection(row: row, column: column)
-    return Button {
-      if column == data.first { open(row.path) }
-      else if writable && cell.editable { select(key) }
-      else { open(cell.links.first?.destination.path ?? row.path) }
-    } label: {
-      Text(cell.text.isEmpty ? "–" : cell.text)
-        .textStyle(column == data.first ? .ui : .uiSecondary)
-        .foregroundStyle(column == data.first ? Colors.text : Colors.textMuted)
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
-        .contentShape(Rectangle())
-        .overlay { if selected == key { Rectangle().strokeBorder(Colors.accent, lineWidth: Tokens.focusWidth) } }
-    }.buttonStyle(.plain)
+    if let edit, edit.key == key {
+      BaseCellField(edit: edit, vault: vault, submit: endEditing).id(ObjectIdentifier(edit))
+    } else {
+      Button {
+        if column == data.first { open(row.path) }
+        else if writable && cell.editable { select(key) }
+        else { open(cell.links.first?.destination.path ?? row.path) }
+      } label: {
+        Text(cell.text.isEmpty ? "–" : cell.text)
+          .textStyle(column == data.first ? .ui : .uiSecondary)
+          .foregroundStyle(column == data.first ? Colors.text : Colors.textMuted)
+          .multilineTextAlignment(.leading)
+          .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
+          .contentShape(Rectangle())
+      }.buttonStyle(.plain)
+    }
   }
 
   @ViewBuilder private func group(_ section: BaseSection) -> some View {
