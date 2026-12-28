@@ -21,7 +21,7 @@ struct BaseRows: View {
   var body: some View {
     let sections = data.sections(options)
     switch data.view.kind {
-    case .table: table(sections)
+    case .table: table(sections).clipped()
     case .list, .cards:
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         ForEach(sections) { section in
@@ -29,7 +29,7 @@ struct BaseRows: View {
           if !options.collapsed.contains(section.id) { collection(section.rows) }
         }
       }
-    case .kanban: board(sections)
+    case .kanban: board(sections).clipped()
     case .graph: EmptyView()
     }
   }
