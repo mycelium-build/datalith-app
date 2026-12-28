@@ -179,10 +179,18 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
   }
 
+  private func titleOpacity(_ side: Panel, offset: CGFloat) -> Double {
+    guard layout.tablet && layout.split else { return 1 }
+    guard panel?.shows(side) == true else { return 0 }
+    // The toolbar stays at its resting position until the finger lets go.
+    return max(0, 1 - abs(offset) / Tokens.fib8)
+  }
+
   private func sidebar(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
     let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
     return VStack(alignment: .leading, spacing: 0) {
       title(side)
+        .opacity(titleOpacity(side, offset: offset))
       content
     }
     .padding(.top, besideToggle(side) || (layout.tablet && layout.split) ? max(0, layout.insets.top - 58) : layout.insets.top)
