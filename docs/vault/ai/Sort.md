@@ -4,7 +4,7 @@ category: guide
 
 **Sort** places notes into your vault's folder tree with a decision model. The model walks one branch point at a time, weighing each folder's purpose, two-level subfolder tree, and existing note titles until it settles, branching and comparing leaves head-to-head when options are close.
 
-With a local provider such as [LM Studio](https://lmstudio.ai/), note excerpts stay never leave your machine. Cloud providers receive the note excerpt and folder descriptions.
+With a local provider such as [LM Studio](https://lmstudio.ai/), note excerpts never leave your machine. Cloud providers receive the note excerpt and folder descriptions.
 
 # Recommended setup
 

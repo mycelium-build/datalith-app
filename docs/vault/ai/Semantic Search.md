@@ -8,10 +8,10 @@ With a local provider such as [LM Studio](https://lmstudio.ai/), note chunks nev
 
 # Recommended setup
 
-Use [LM Studio](https://lmstudio.ai/) with the recommended multilingual embedding model: [ibm-granite/granite-embedding-311m-multilingual-r2](mykor/granite-embedding-311m-multilingual-r2-GGUF) (GGUF `Q8_0`, 768 dims with Matryoshka support down to 128).
+Use [LM Studio](https://lmstudio.ai/) with the recommended multilingual embedding model: [mykor/granite-embedding-311m-multilingual-r2-GGUF](https://huggingface.co/mykor/granite-embedding-311m-multilingual-r2-GGUF) (GGUF `Q8_0`, 768 dims with Matryoshka support down to 128).
 
 1. In LM Studio, search for **granite-embedding-311m-multilingual-r2** (GGUF, for example `mykor/granite-embedding-311m-multilingual-r2-GGUF`) and download the **Q8_0** quantization.
-2. Then in Library tab, verify the model reports **Embedding** (override in **sidebar → info → domain control** if needed)
+2. Then in Library tab, verify the model reports **Embedding** (override in **sidebar → info → domain control** if needed).
 3. Open **Settings → AI** in Datalith, add an **OpenAI** provider pointing at `http://127.0.0.1:1234/v1`, and add a model with capability **Embedding** and id `text-embedding-granite-embedding-311m-multilingual-r2`.
 4. Pick the model under **Settings → Search → Semantic Search → Embedding Model**.
 5. Under **Settings → Search → Vault Vector Databases**, click **Build vector DB for active model** (leave **Vector dimensions** on `auto` for 768, or enter a smaller Matryoshka size such as `256` or `128`).
