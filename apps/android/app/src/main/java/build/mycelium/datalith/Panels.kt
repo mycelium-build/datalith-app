@@ -45,18 +45,22 @@ fun Panels(
         val outlineAvailable by rememberUpdatedState(hasOutline)
         val gestures = Modifier.pointerInput(panel, pixels) {
             val speed = VelocityTracker()
+            var owner = panel
             detectHorizontalDragGestures(
-                onDragStart = { speed.resetTracking() },
+                onDragStart = { owner = panel; speed.resetTracking() },
                 onDragCancel = { drag = null },
                 onDragEnd = {
                     val velocity = speed.calculateVelocity().x
-                    latest(destination(panel, position(), velocity / density, outlineAvailable))
+                    latest(destination(panel, position(), velocity / density, outlineAvailable, owner))
                     drag = null
                 },
             ) { event, distance ->
                 speed.addPosition(event.uptimeMillis, event.position)
-                val min = if (outlineAvailable && panel != Panel.Files) -1f else 0f
-                val max = if (panel == Panel.Outline) 0f else 1f
+                if (owner == Panel.Closed && distance != 0f) {
+                    owner = if (distance > 0) Panel.Files else Panel.Outline
+                }
+                val min = if (outlineAvailable && owner != Panel.Files) -1f else 0f
+                val max = if (owner == Panel.Outline) 0f else 1f
                 drag = (position() + distance / pixels).coerceIn(min, max)
             }
         }
@@ -105,12 +109,12 @@ fun Panels(
     }
 }
 
-private fun destination(start: Panel, position: Float, speed: Float, outline: Boolean): Panel {
+private fun destination(start: Panel, position: Float, speed: Float, outline: Boolean, owner: Panel = start): Panel {
     val projected = if (abs(speed) > 400f) position + speed / 1000 else position
     val threshold = if (start == Panel.Closed) .4f else .6f
     return when {
-        projected > threshold && start != Panel.Outline -> Panel.Files
-        projected < -threshold && outline && start != Panel.Files -> Panel.Outline
+        projected > threshold && owner != Panel.Outline -> Panel.Files
+        projected < -threshold && outline && owner != Panel.Files -> Panel.Outline
         else -> Panel.Closed
     }
 }
