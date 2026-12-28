@@ -35,8 +35,8 @@ struct BaseSnapshot {
       let records = options.apply(rows)
       if key < 0 { return [BaseSection(rows: records)] }
       let grouped = Dictionary(grouping: records) { $0.cells[key].text }
-      return grouped.keys.sorted().enumerated().map {
-        BaseSection(id: $0, name: $1, rows: grouped[$1] ?? [])
+      return grouped.keys.sorted().map {
+        BaseSection(name: $0, rows: grouped[$0] ?? [])
       }
     }
     guard !groups.isEmpty else {
@@ -46,14 +46,14 @@ struct BaseSnapshot {
     return groups.enumerated().map { index, group in
       let start = Int(group.offset)
       let visible = options.apply(Array(rows.dropFirst(start).prefix(Int(group.count))))
-      return BaseSection(id: index, name: group.label, rows: visible,
+      return BaseSection(name: group.label, rows: visible,
         stats: visible.count == Int(group.count) ? group.summaries : [], board: UInt32(index))
     }
   }
 }
 
 struct BaseSection: Identifiable {
-  var id = 0
+  var id: String { name ?? "" }
   var name: String?
   let rows: [BaseRecord]
   var stats: [BaseSummary] = []
@@ -69,7 +69,7 @@ struct BaseOptions {
   var descending = false
   var group: Int?
   var hidden: Set<Int> = []
-  var collapsed: Set<Int> = []
+  var collapsed: Set<String> = []
   var active: Bool { filter != nil || sort != nil || group != nil || !hidden.isEmpty }
 
   func apply(_ records: [BaseRecord]) -> [BaseRecord] {

@@ -52,10 +52,11 @@ struct BaseRows: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             .background(Colors.surfaceControl)
           if !options.collapsed.contains(section.id) {
-            ForEach(section.rows, id: \.index) { row in line(row) }
+            ForEach(section.rows, id: \.path) { row in line(row) }
           }
         }
       }
+      .id(ObjectIdentifier(data.request))
       .frame(minWidth: width, alignment: .leading)
     }
   }
@@ -156,10 +157,10 @@ struct BaseRows: View {
     if data.view.kind == .cards {
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.fib13, alignment: .top), count: 2),
         spacing: Tokens.fib13) {
-        ForEach(rows, id: \.index) { card($0) }
+        ForEach(rows, id: \.path) { card($0) }
       }.padding(.horizontal, Tokens.marginIos)
     } else {
-      ForEach(rows.enumerated(), id: \.element.index) { index, row in
+      ForEach(rows.enumerated(), id: \.element.path) { index, row in
         HStack(alignment: .top, spacing: Tokens.fib13) {
           Text(data.info.markers == "bullets" ? "•" : "\(index + 1).").foregroundStyle(Colors.textMuted)
           VStack(alignment: .leading, spacing: 0) {
@@ -214,7 +215,7 @@ struct BaseRows: View {
               Text(section.title).textStyle(.uiStrong)
               Text(section.rows.count.formatted()).foregroundStyle(Colors.textMuted)
             }.padding(.vertical, Tokens.fib8)
-            ForEach(section.rows, id: \.index) { row in
+            ForEach(section.rows, id: \.path) { row in
               card(row).contextMenu { destinations(row, sections) }
             }
             if writable, let column = section.board, let target = data.request.boardColumn(column: column) {
