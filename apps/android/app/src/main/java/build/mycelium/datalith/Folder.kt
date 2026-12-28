@@ -17,7 +17,7 @@ class LibraryState(folder: Folder) {
     fun record(entry: Entry) {
         recent.remove(entry.path)
         recent.add(0, entry.path)
-        if (recent.size > 30) recent.removeAt(recent.lastIndex)
+        if (recent.size > 20) recent.removeAt(recent.lastIndex)
     }
     val notices = mutableStateListOf<Notice>()
     val tasks = TaskWrites(CoroutineScope(Dispatchers.Main.immediate),

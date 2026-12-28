@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.runtime.*
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
@@ -39,11 +41,7 @@ class FileCommands(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notifyUser(when (e) {
-                    is VaultException.Conflict -> "The file changed or that name is already in use."
-                    is VaultException.Indexing -> "The folder is still loading."
-                    else -> "Could not complete the file operation."
-                })
+                notifyUser(e.vaultMessage())
             } finally {
                 busy = false
             }
@@ -64,11 +62,19 @@ class FileCommands(
         closePanel()
     }
 
+    private fun expand(path: String) {
+        var parent = path
+        while (parent.isNotEmpty()) {
+            folder.ui.expanded.add(parent)
+            parent = parent.substringBeforeLast('/', "")
+        }
+    }
+
     fun create(request: FileCommand.Create, name: String) = perform {
         val path = withContext(Dispatchers.IO) { folder.vault.createItem(request.parent, request.kind, name) }
         folder.refresh()
         dialog = null
-        if (request.parent.isNotEmpty()) folder.ui.expanded.add(request.parent)
+        expand(if (request.kind == TextKey.NEW_FOLDER) path else request.parent)
         val file = folder.files[path] ?: return@perform
         val page = folder.read(file)
         folder.ui.tabs.show(page, Visit.Open)
@@ -79,7 +85,11 @@ class FileCommands(
     fun duplicate(entry: Entry) = perform {
         val path = withContext(Dispatchers.IO) { folder.catalog.duplicate(entry.path) }
         folder.refresh()
-        notifyUser("Created " + path.substringAfterLast('/'), error = false)
+        if (entry.folder) expand(path)
+        else {
+            folder.ui.tabs.show(folder.read(folder.files.getValue(path)), Visit.Open)
+            closePanel()
+        }
     }
 
     fun relocate(entry: Entry, name: String? = null, parent: String = "") = perform {
@@ -89,7 +99,13 @@ class FileCommands(
         }
         dialog = null
         folder.reconcile(entry.path, result.path)
-        if (result.failed.isNotEmpty()) notifyUser("Some links could not be updated.")
+        expand(result.path.substringBeforeLast('/', ""))
+        if (name != null) {
+            val count = result.updated.size
+            val detail = if (count == 1) "Links updated in 1 file" else "Links updated in $count files"
+            notifyUser("Renamed “${entry.title}” to “${result.path.substringAfterLast('/')}” · $detail", false)
+        }
+        if (result.failed.isNotEmpty()) notifyUser("Some links couldn’t be updated in " + result.failed.joinToString())
     }
 
     fun delete(entry: Entry) = perform {
@@ -106,7 +122,7 @@ class FileCommands(
         val path = withContext(Dispatchers.IO) { folder.catalog.undoDeleteById(id) }
         done()
         folder.refresh()
-        folder.ui.expanded.add(path.substringBeforeLast('/', ""))
+        expand(path.substringBeforeLast('/', ""))
     }
 
     fun copy(context: Context, value: String) {
@@ -115,7 +131,13 @@ class FileCommands(
     }
 
     fun share(context: Context, entry: Entry) = perform {
-        val uri = requireNotNull(folder.provider).uri(entry.path)
+        val uri = folder.provider?.uri(entry.path) ?: withContext(Dispatchers.IO) {
+            val directory = File(context.cacheDir, "capture/documentation").apply { mkdirs() }
+            val file = File(directory, entry.path.substringAfterLast('/'))
+            if (entry.icon == "image") file.writeBytes(folder.catalog.imageBytes(entry.path))
+            else file.writeText(requireNotNull(documentationFile(entry.path)))
+            FileProvider.getUriForFile(context, context.packageName + ".capture", file)
+        }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = context.contentResolver.getType(uri) ?: "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -124,6 +146,16 @@ class FileCommands(
         }
         context.startActivity(Intent.createChooser(send, entry.title))
     }
+}
+
+fun Exception.vaultMessage(): String = when (this) {
+    is VaultException.Conflict -> "A file with that name already exists or was changed elsewhere."
+    is VaultException.ReadOnly -> "This folder is read-only."
+    is VaultException.UnlistedChildren -> "This folder contains hidden or unsupported files."
+    is VaultException.Indexing -> "The folder is still being indexed. Try again in a moment."
+    is VaultException.CannotRestore -> "The file couldn’t be backed up. Nothing was deleted."
+    is VaultException.CacheBusy -> "The folder is busy. Try again in a moment."
+    else -> "The file is unavailable. Check the folder and try again."
 }
 
 suspend fun Folder.reconcile(old: String, next: String?) {
@@ -135,10 +167,13 @@ suspend fun Folder.reconcile(old: String, next: String?) {
     val directories = ui.expanded.mapNotNull(::moved)
     ui.expanded.clear()
     ui.expanded.addAll(directories)
-    ui.tabs.all.forEach { tab ->
+    val recent = ui.recent.mapNotNull(::moved)
+    ui.recent.clear()
+    ui.recent.addAll(recent)
+    ui.tabs.all.toList().asReversed().forEach { tab ->
         tab.updateHistory { entry -> moved(entry.path)?.let(files::get) }
         val path = tab.page?.entry?.path ?: return@forEach
         val entry = moved(path)?.let(files::get)
-        tab.reload(entry?.let { read(it) })
+        if (entry == null) ui.tabs.close(tab) else tab.reload(read(entry))
     }
 }

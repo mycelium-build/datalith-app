@@ -45,8 +45,7 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message = if (e is VaultException.Conflict) "The file changed. Reopen it before saving."
-                    else "Could not save this edit."
+                val message = e.vaultMessage()
                 val editing = cell
                 if (editing == null) folder.ui.notices.add(Notice(message, true))
                 else editing.failure = message
