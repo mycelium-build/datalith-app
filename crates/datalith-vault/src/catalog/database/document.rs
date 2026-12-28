@@ -47,13 +47,10 @@ impl TrackedDocument {
     ) -> Option<Self> {
         let capabilities = file_types.capabilities(path)?;
         let relative = path.strip_prefix(root).ok()?.to_path_buf();
-        let embedded_bytes = if let Some(files) = snapshot {
+        let provider = snapshot.and_then(|files| files.get(&relative));
+        let embedded_bytes = if snapshot.is_some() {
             Some(std::borrow::Cow::Borrowed(
-                files
-                    .get(&relative)?
-                    .as_deref()
-                    .unwrap_or_default()
-                    .as_bytes(),
+                provider?.body.as_deref().unwrap_or_default().as_bytes(),
             ))
         } else if source::is_read_only(path) {
             Some(source::read(path).ok()?)
@@ -115,8 +112,12 @@ impl TrackedDocument {
             path: relative,
             extension,
             folder,
-            size_bytes,
-            modified_ns,
+            size_bytes: provider
+                .and_then(|file| file.size_bytes)
+                .map_or(size_bytes, |size| i64::try_from(size).unwrap_or(i64::MAX)),
+            modified_ns: provider
+                .and_then(|file| file.modified_ns)
+                .unwrap_or(modified_ns),
             created_ns,
             metadata: document_metadata,
             links: document_links,
@@ -682,9 +683,9 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let types = markdown_file_types();
         let mut files: source::Snapshot = (0..BATCH_SIZE)
-            .map(|n| (PathBuf::from(format!("Notes/Note{n}.md")), None))
+            .map(|n| (PathBuf::from(format!("Notes/Note{n}.md")), None.into()))
             .collect();
-        files.insert("Note1.md".into(), Some("[[note1]] [[Note2]]".into()));
+        files.insert("Note1.md".into(), Some("[[note1]] [[Note2]]".into()).into());
         let paths = files.keys().map(|p| root.join(p)).collect::<Vec<_>>();
         pollster::block_on(async {
             let database = CatalogDatabase::open(&root).await.unwrap();
@@ -702,7 +703,7 @@ mod tests {
             );
             assert_eq!(database.backlinks_under(&top).await.unwrap().len(), 1);
             let mut update = source::Snapshot::new();
-            update.insert("Other.md".into(), Some("[[Note1]]".into()));
+            update.insert("Other.md".into(), Some("[[Note1]]".into()).into());
             database
                 .synchronize_snapshot(&[top], &[root.join("Other.md")], &types, Some(&update))
                 .await

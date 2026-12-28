@@ -58,8 +58,25 @@ impl EmbeddedVault {
     }
 }
 
-/// A single provider scan, keyed by relative path. Only text documents need a body.
-pub type Snapshot = HashMap<PathBuf, Option<String>>;
+/// Provider metadata describes the document even when its body is not indexed.
+#[derive(Clone, Default)]
+pub struct ProviderFile {
+    pub body: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub modified_ns: Option<i64>,
+}
+
+impl From<Option<String>> for ProviderFile {
+    fn from(body: Option<String>) -> Self {
+        Self {
+            body,
+            ..Self::default()
+        }
+    }
+}
+
+/// A single provider scan, keyed by relative path.
+pub type Snapshot = HashMap<PathBuf, ProviderFile>;
 pub type Scan = Arc<dyn Fn() -> io::Result<Snapshot> + Send + Sync>;
 
 /// The backing source of a vault; source capability does not depend on its display name.

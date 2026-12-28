@@ -3,7 +3,10 @@ use crate::documentation::{DATA_DIR, DOCUMENTATION};
 use crate::{Entry, file_tree, storage::validate};
 use crate::{MobileVault, VaultError};
 use datalith_core::file_types::{FileKind, registered_file_types};
-use datalith_vault::{CatalogState, VaultCatalog, source::Snapshot};
+use datalith_vault::{
+    CatalogState, VaultCatalog,
+    source::{ProviderFile, Snapshot},
+};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -30,9 +33,8 @@ pub enum IndexState {
     Error,
 }
 
-// The original two-element checkpoint referred to absolute Tantivy keys.
-// Reject it once so a full sync removes those keys, including old containers.
-const CACHE_VERSION: u8 = 3;
+// Older inventories can match rows that never received the provider timestamps.
+const CACHE_VERSION: u8 = 4;
 // Only a provider token can authorize reuse without a byte check. When
 // absent, keep a digest alongside the size and date for deferred comparison.
 type Revision = (u64, i64, Option<String>, Option<[u8; 32]>);
@@ -68,7 +70,7 @@ impl MobileVault {
             } else {
                 None
             };
-            files.insert(path.to_owned(), text);
+            files.insert(path.to_owned(), text.into());
         }
     }
 
@@ -148,7 +150,11 @@ impl MobileVault {
         Ok(receiver)
     }
 
-    fn scan_listing(&self, inventory: &Mutex<Inventory>) -> Result<Inventory, VaultError> {
+    fn scan_listing(
+        &self,
+        inventory: &Mutex<Inventory>,
+    ) -> Result<(Inventory, Snapshot), VaultError> {
+        let mut listed = Snapshot::new();
         let mut seen = Inventory::default();
         let mut names = Vec::new();
         let mut folders = Vec::new();
@@ -178,6 +184,14 @@ impl MobileVault {
                     }
                     _ => None,
                 };
+                listed.insert(
+                    PathBuf::from(&path),
+                    ProviderFile {
+                        size_bytes: entry.size_bytes,
+                        modified_ns: entry.modified_ns,
+                        body: None,
+                    },
+                );
                 if seen
                     .tracked
                     .insert(PathBuf::from(&path), revision)
@@ -190,7 +204,7 @@ impl MobileVault {
         }
         inventory.lock().map_err(|_| VaultError::Unavailable)?.tree =
             Some(file_tree(names, folders));
-        Ok(seen)
+        Ok((seen, listed))
     }
 
     fn snapshot(
@@ -200,12 +214,12 @@ impl MobileVault {
         mut commit: impl FnMut(Snapshot) -> Result<(), VaultError>,
     ) -> Result<(), VaultError> {
         let mut files = Snapshot::new();
-        let mut seen = self.scan_listing(inventory)?;
+        let (mut seen, mut listed) = self.scan_listing(inventory)?;
         let mut waiting = BTreeSet::new();
         for (path, revision) in &mut seen.tracked {
             let name = path.to_string_lossy();
             if seen.skipped.contains(name.as_ref()) {
-                files.insert(path.clone(), None);
+                files.insert(path.clone(), listed.remove(path).unwrap_or_default());
                 *revision = None;
             } else if let Some((size, time, None, digest)) = revision
                 && let Some(Some((old_size, old_time, None, Some(hash)))) = previous.get(path)
@@ -218,7 +232,7 @@ impl MobileVault {
                 if FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search) {
                     waiting.insert(path.clone());
                 } else {
-                    files.insert(path.clone(), None);
+                    files.insert(path.clone(), listed.remove(path).unwrap_or_default());
                 }
             }
         }
@@ -231,7 +245,7 @@ impl MobileVault {
                 for path in waiting {
                     seen.skipped.insert(path.to_string_lossy().into_owned());
                     seen.tracked.insert(path.clone(), None);
-                    files.insert(path, None);
+                    files.insert(path.clone(), listed.remove(&path).unwrap_or_default());
                 }
                 break;
             };
@@ -252,7 +266,9 @@ impl MobileVault {
                 }
             }
             bytes = bytes.saturating_add(body.as_ref().map_or(0, String::len));
-            files.insert(path, body);
+            let mut file = listed.remove(&path).unwrap_or_default();
+            file.body = body;
+            files.insert(path, file);
             if bytes >= BATCH_BYTES {
                 commit(std::mem::take(&mut files))?;
                 bytes = 0;
@@ -287,7 +303,7 @@ impl MobileVault {
             return;
         };
         let body = kind.capabilities().text_search.then(|| data.to_owned());
-        self.changed(Vec::new(), Snapshot::from([(path, body)]));
+        self.changed(Vec::new(), Snapshot::from([(path, body.into())]));
     }
 }
 
@@ -297,10 +313,10 @@ impl Inventory {
             self.tracked.remove(path);
             self.skipped.remove(path.to_string_lossy().as_ref());
         }
-        for (path, body) in files {
+        for (path, file) in files {
             self.tracked.insert(path.clone(), None);
             let name = path.to_string_lossy();
-            if body.is_none()
+            if file.body.is_none()
                 && FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search)
             {
                 self.skipped.insert(name.into_owned());

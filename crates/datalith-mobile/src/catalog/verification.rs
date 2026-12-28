@@ -152,7 +152,14 @@ impl MobileCatalog {
                 .map(|_| (path, (size, time, None, hash)));
             self.apply(
                 Vec::new(),
-                Snapshot::from([(path.to_owned(), body)]),
+                Snapshot::from([(
+                    path.to_owned(),
+                    super::ProviderFile {
+                        body,
+                        size_bytes: Some(size),
+                        modified_ns: Some(time),
+                    },
+                )]),
                 verified,
             )?;
         }

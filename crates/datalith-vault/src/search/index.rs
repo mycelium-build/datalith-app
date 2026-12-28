@@ -183,7 +183,12 @@ pub fn add_files(
         let name = display_name(path);
         let content = snapshot.map_or_else(
             || source::read_to_string(path).unwrap_or_default(),
-            |files| files.get(path).cloned().flatten().unwrap_or_default(),
+            |files| {
+                files
+                    .get(path)
+                    .and_then(|file| file.body.clone())
+                    .unwrap_or_default()
+            },
         );
         writer.add_document(doc!(
             path_field => path.to_string_lossy().as_ref(),
@@ -199,7 +204,7 @@ fn fingerprint(path: &Path, snapshot: Option<&source::Snapshot>) -> Option<u64> 
     use std::hash::{Hash, Hasher};
     if let Some(files) = snapshot {
         let mut hash = std::collections::hash_map::DefaultHasher::new();
-        files.get(path)?.as_ref()?.as_bytes().hash(&mut hash);
+        files.get(path)?.body.as_ref()?.as_bytes().hash(&mut hash);
         Some(hash.finish())
     } else {
         source::is_file(path).then(|| file_fingerprint(path))

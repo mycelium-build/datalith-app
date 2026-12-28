@@ -326,7 +326,7 @@ impl MobileVault {
         {
             self.changed(
                 Vec::new(),
-                datalith_vault::source::Snapshot::from([((&copy).into(), None)]),
+                datalith_vault::source::Snapshot::from([((&copy).into(), None.into())]),
             );
         }
         Ok(copy)
