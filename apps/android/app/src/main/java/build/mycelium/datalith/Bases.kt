@@ -90,7 +90,7 @@ fun BasePage(page: Page, scroll: LazyListState, open: (String) -> Unit) {
     val writer = commands.bases
     var yaml by remember { mutableStateOf(false) }
     val source = page.text.orEmpty()
-    val request = remember(name, source, writer.generation) { commands.folder.catalog.graphView(source, name) }
+    val request = remember(name, source, writer.generation, commands.folder.catalogRevision) { commands.folder.catalog.graphView(source, name) }
     var data by remember(name, source) { mutableStateOf<BaseData?>(null) }
     val options = remember(name, source) { BaseOptions() }
     var issue by remember(request) { mutableStateOf<String?>(null) }

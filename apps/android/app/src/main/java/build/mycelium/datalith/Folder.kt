@@ -70,14 +70,20 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
         }
     }
 
-    suspend fun reloadNotes() {
+    var catalogRevision by mutableIntStateOf(0)
+        private set
+
+    suspend fun reloadDocuments() {
+        catalogRevision++
         ui.editing.draft?.let {
             if (!it.finishing) it.checkForChanges(this)
-            return
         }
-        val opened = ui.tabs.all.mapNotNull { it.page }.filter { it.note != null }.groupBy { it.entry }
+        val opened = ui.tabs.all.mapNotNull { it.page }.filter {
+            it.image == null && it.entry != ui.editing.draft?.page?.entry
+        }.groupBy { it.entry }
         for ((entry, pages) in opened) {
             if (entry.path !in files) continue
+            val previous = pages.associateWith { it.text }
             val updated = try {
                 read(entry)
             } catch (e: CancellationException) {
@@ -86,10 +92,12 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
                 ui.notices.add(Notice("Could not reload " + entry.title, true))
                 continue
             }
-            if (ui.editing.draft != null) return
+            if (ui.editing.draft?.page?.entry == entry) continue
             ui.tabs.all.forEach { tab ->
-                val page = tab.page
-                if (page in pages && page?.source != updated.source) tab.reload(updated)
+                val page = tab.page ?: return@forEach
+                if (page !in pages || page.text != previous[page]) return@forEach
+                if (page.source != updated.source) tab.reload(updated)
+                else page.text = updated.text
             }
         }
     }
