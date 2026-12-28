@@ -27,6 +27,11 @@ class FileCommands(
     var dialog by mutableStateOf<FileCommand?>(null)
     var findHeight by mutableStateOf(androidx.compose.ui.unit.Dp(0f))
     var reveal by mutableStateOf<String?>(null)
+    private val rowIds = mutableMapOf<String, Long>()
+    private var nextRow = 0L
+
+    fun rowId(path: String) = rowIds.getOrPut(path) { nextRow++ }
+
     val bases = BaseWriter(folder, scope)
     val messages = folder.ui.notices
     var busy by mutableStateOf(false)
@@ -115,6 +120,7 @@ class FileCommands(
         folder.refresh()
         dialog = null
         expand(if (request.kind == TextKey.NEW_FOLDER) path else request.parent)
+        if (request.kind == TextKey.NEW_FOLDER) reveal = path
         val file = folder.files[path] ?: return@perform
         val page = folder.read(file)
         folder.ui.tabs.show(page, Visit.Open)
@@ -138,10 +144,11 @@ class FileCommands(
             else folder.catalog.renameItem(entry.path, name)
         }
         dialog = null
+        rowIds.remove(entry.path)?.let { rowIds[result.path] = it }
         folder.reconcile(entry.path, result.path)
+        reveal = result.path
         expand(result.path.substringBeforeLast('/', ""))
         if (name == null) {
-            reveal = result.path
             if (undo != null) undo() else moved(entry, result.path, parent)
         } else {
             val count = result.updated.size

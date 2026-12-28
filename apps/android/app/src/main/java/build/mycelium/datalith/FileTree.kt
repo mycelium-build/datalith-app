@@ -47,11 +47,13 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
         var settings by remember { mutableStateOf(false) }
         PanelTitle("Files")
         if (settings) Settings { settings = false }
+        val motion = MaterialTheme.motionScheme
+        val keyed = remember(rows) { rows.map { files.rowId(it.path) to it } }
         LazyColumn(Modifier.weight(1f), state = folder.ui.treeScroll) {
-            items(rows, key = { it.path }) { entry ->
+            items(keyed, key = { it.first }) { (_, entry) ->
                 val isOpen = entry.path in expanded
                 var menu by remember { mutableStateOf(false) }
-                Box {
+                Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
                     FileRow(entry, isOpen, active == entry.path, { menu = true }) {
                         when {
                             !entry.folder -> navigate(entry, Visit.Open)
