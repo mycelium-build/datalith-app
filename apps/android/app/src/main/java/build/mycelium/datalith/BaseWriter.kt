@@ -22,7 +22,10 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
             return next()
         }
         val expected = edit.expected ?: return
-        if (edit.validation != null) return
+        edit.validation?.let {
+            edit.failure = it
+            return
+        }
         edit.failure = null
         val key = edit.input
         perform {

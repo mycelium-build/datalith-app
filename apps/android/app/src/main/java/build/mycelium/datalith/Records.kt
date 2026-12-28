@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.snapping.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -86,8 +88,10 @@ private fun SummaryRow(summary: List<BaseSummary>) {
 private fun TableLine(actions: BaseActions, row: BaseRecord?, columns: List<Int>, horizontal: ScrollState) {
     val first = actions.data.first
     if (actions.data.names.isEmpty()) return
+    val available = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val width = if (columns.size == 2) ((available - 1.dp) / 3).coerceIn(120.dp, 144.dp) else 144.dp
     @Composable fun field(i: Int) {
-        Box(Modifier.width(144.dp).heightIn(min = Tokens.rowAndroid), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.width(width).heightIn(min = Tokens.rowAndroid), contentAlignment = Alignment.CenterStart) {
             if (row == null) Text(actions.data.names[i], Modifier.padding(horizontal = Tokens.fib13),
                 color = colors.textMuted, style = styles.uiSecondary)
             else Cell(actions, row, i)

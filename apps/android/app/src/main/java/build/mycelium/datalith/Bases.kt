@@ -90,8 +90,10 @@ class BaseActions(val data: BaseData, val commands: FileCommands, val open: (Str
 
     fun cell(row: BaseRecord, column: Int) {
         if (selected?.row?.path == row.path && selected?.column == column) return
-        if (column == data.first || !writable || !row.cells[column].editable) open(row.path)
-        else writer.finishCell { writer.cell = CellDraft(SelectedCell(row, column), data) }
+        writer.finishCell {
+            if (column == data.first || !writable || !row.cells[column].editable) open(row.path)
+            else writer.cell = CellDraft(SelectedCell(row, column), data)
+        }
     }
 }
 

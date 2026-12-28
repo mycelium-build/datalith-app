@@ -34,17 +34,21 @@ import androidx.core.view.WindowCompat
 import kotlinx.coroutines.*
 
 class CellDraft(val input: SelectedCell, val data: BaseData) {
-    val original = input.row.cells[input.column].raw
+    private val cell = input.row.cells[input.column]
+    val original = cell.raw
+    val keyboard = if (cell.valueType == BaseValueType.NUMBER) androidx.compose.ui.text.input.KeyboardType.Decimal
+        else androidx.compose.ui.text.input.KeyboardType.Text
     val value = TextFieldState(original, TextRange(0, original.length))
     var expected by mutableStateOf<String?>(null)
     var failure by mutableStateOf<String?>(null)
-    val issue get() = failure ?: validation
+    val issue get() = validation ?: failure
     val validation get() = data.request.cellError(input.row.index, input.column.toUInt(), value.text.toString())
 }
 
 @Composable
 fun CellSession(writer: BaseWriter, edit: CellDraft) {
     RejectFeedback(edit.failure)
+    LaunchedEffect(edit.value.text) { if (edit.expected != null) edit.failure = null }
     val folder = LocalFiles.current.folder
     val input = edit.input
     LaunchedEffect(edit) {
@@ -78,17 +82,17 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
         if (ime > 0 && !bounds.isEmpty) reveal.bringIntoView(bounds)
     }
     val ready = edit.expected != null && !writer.busy
-    LaunchedEffect(edit, ready) { if (ready) focus.requestFocus() }
+    LaunchedEffect(edit) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().bringIntoViewRequester(reveal).onSizeChanged {
         bounds = Rect(0f, 0f, it.width.toFloat(), it.height + with(density) { 24.dp.toPx() })
     }.border(Tokens.focusWidth, colors.accent).padding(start = Tokens.fib8),
         verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.text.BasicTextField(
             edit.value,
-            Modifier.weight(1f).focusRequester(focus), enabled = ready,
+            Modifier.weight(1f).focusRequester(focus), readOnly = writer.busy,
             lineLimits = TextFieldLineLimits.SingleLine, textStyle = styles.uiSecondary.copy(color = colors.text),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(keyboardType = edit.keyboard, imeAction = ImeAction.Done, autoCorrectEnabled = false),
             onKeyboardAction = { writer.finishCell() },
         )
         IconButton({ writer.finishCell() }, enabled = ready && edit.validation == null) {
