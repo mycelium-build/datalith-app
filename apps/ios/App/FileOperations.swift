@@ -1,9 +1,5 @@
 import SwiftUI
 
-extension EnvironmentValues {
-  @Entry var editingNotice: FileMessages?
-}
-
 struct FileOperations: ViewModifier {
   let folder: OpenFolder
   let layout: PanelLayout
@@ -36,7 +32,6 @@ struct FileOperations: ViewModifier {
     content
       .environment(\.phoneWidth, layout.phone ? layout.size.width : 0)
       .environment(\.fileCommands, FileCommands(readOnly: folder.readOnly, perform: perform))
-      .environment(\.editingNotice, editing ? message : nil)
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
       .sheet(item: $prompt, content: dialog)
@@ -46,12 +41,7 @@ struct FileOperations: ViewModifier {
         Button("Delete", role: .destructive) { execute(.delete(entry)) }
         Button("Cancel", role: .cancel) {}
       }
-    Color.clear
-      .allowsHitTesting(false)
-      .frame(width: layout.size.width, height: layout.size.height)
-      .overlay(alignment: .bottom) {
-        if !editing { message?.padding(.bottom, Tokens.fib13) }
-      }
+      .modifier(FileMessagePlacement(layout: layout, editing: editing, message: message))
   }
 
   private var message: FileMessages? {

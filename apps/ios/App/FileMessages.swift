@@ -1,5 +1,26 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var editingNotice: FileMessages?
+}
+
+struct FileMessagePlacement: ViewModifier {
+  let layout: PanelLayout
+  let editing: Bool
+  let message: FileMessages?
+
+  func body(content: Content) -> some View {
+    content.environment(\.editingNotice, editing ? message : nil)
+    Color.clear
+      .allowsHitTesting(false)
+      .frame(width: layout.size.width, height: layout.size.height)
+      .overlay(alignment: .bottom) {
+        if !editing { message?.padding(.bottom, Tokens.fib13) }
+      }
+  }
+
+}
+
 struct FileMessages: View {
   let notices: [FileNotice]
   let dismiss: (UUID) -> Void

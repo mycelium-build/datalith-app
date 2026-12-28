@@ -39,11 +39,7 @@ struct FolderContents: View {
         .onChange(of: incoming) { _, url in
           if let url { afterEditing(layout) { follow(url) } }
         }
-        .modifier(FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
-          editing: draft != nil, afterEditing: { afterEditing(layout, then: $0) },
-          shared: { directory.refresh(navigation, excluding: draft) },
-          newTab: { navigate(.newTab($0), layout) },
-          complete: { changed($0, layout) }))
+        .modifier(fileOperations(layout))
       }
       .navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
@@ -54,6 +50,14 @@ struct FolderContents: View {
       if value == .inactive { finishCell {} }
     }
     .alert("This File Could Not Be Opened", isPresented: navigation.errorAlert) {}
+  }
+
+  private func fileOperations(_ layout: PanelLayout) -> FileOperations {
+    FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
+      editing: draft != nil, afterEditing: { afterEditing(layout, then: $0) },
+      shared: { directory.refresh(navigation, excluding: draft) },
+      newTab: { navigate(.newTab($0), layout) },
+      complete: { changed($0, layout) })
   }
 
   private func workspace(_ layout: PanelLayout) -> some View {
