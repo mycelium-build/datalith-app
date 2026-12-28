@@ -14,6 +14,9 @@ class Tab {
     var readingOffset by mutableStateOf<Int?>(null)
     var anchor by mutableStateOf<Pair<String, String>?>(null)
     private data class Place(val entry: Entry, val index: Int, val offset: Int, val view: String?, val options: BaseOptions?)
+    private val taskFilters = mutableMapOf<String, TaskOptions>()
+    fun taskOptions(path: String) = taskFilters.getOrPut(path) { TaskOptions() }
+
     val baseView = mutableStateOf<String?>(null)
     private var options: BaseOptions? = null
 

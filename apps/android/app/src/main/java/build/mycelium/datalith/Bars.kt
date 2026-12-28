@@ -43,6 +43,7 @@ class Bars(private val scroll: LazyListState, private val density: Float) : Nest
 @Composable
 fun BoxScope.NavigationBars(
     folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, search: () -> Unit, openTabs: () -> Unit,
+    addTask: () -> Unit,
 ) {
     val tabs = folder.ui.tabs
     val tab = tabs.current
@@ -58,7 +59,12 @@ fun BoxScope.NavigationBars(
         if (page != null) Box(Modifier.fillMaxWidth().background(colors.surfaceSidebar)
             .statusBarsPadding().heightIn(min = Tokens.barAndroid).padding(horizontal = Tokens.marginAndroid),
             contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.padding(end = Tokens.barAndroid)) { FileTitle(page.entry, compact = true) }
+            if (page.entry.icon == "todo") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { FileTitle(page.entry, compact = true) }
+                    TaskTools(page, addTask)
+                }
+            } else Box(Modifier.padding(end = Tokens.barAndroid)) { FileTitle(page.entry, compact = true) }
         }
     }
     if (page?.note != null && folder.writable && LocalFind.current.pull == null) {

@@ -188,7 +188,7 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
                 }
             }
             else EmptyTab()
-            if (!find.visible && !addingTask) NavigationBars(folder, bars, navigate, search) { openTabs() }
+            if (!find.visible && !addingTask) NavigationBars(folder, bars, navigate, search, openTabs) { addingTask = true }
             if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }

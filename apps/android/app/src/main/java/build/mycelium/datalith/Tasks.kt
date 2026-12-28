@@ -97,7 +97,7 @@ private fun Passage.taskIndex(source: String, rows: List<TaskRow>): Int {
 @Composable
 fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boolean) -> Unit) {
     val source = page.text.orEmpty()
-    val options = remember { TaskOptions() }
+    val options = LocalFiles.current.folder.ui.tabs.current.taskOptions(page.entry.path)
     LaunchedEffect(source.lineSequence().count()) { options.collapsed.clear() }
     val commands = LocalFiles.current
     val writable = commands.folder.writable
@@ -115,10 +115,6 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
         scroll.scrollToItem(index + 1, if (index < 0) 0 else -(scroll.layoutInfo.viewportSize.height * .35f).toInt())
     }
     var selected by remember { mutableStateOf<TaskRow?>(null) }
-    var filter by remember { mutableStateOf(false) }
-    val rows = remember(source, filter, adding) {
-        if (filter || adding) tasks(source, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows else emptyList()
-    }
     var added by remember { mutableStateOf<ULong?>(null) }
     var height by remember { mutableIntStateOf(0) }
     val flash = remember { Animatable(0f) }
@@ -140,15 +136,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
     ) {
         item {
             FindField(find)
-            ViewTitle(page) {
-                Box {
-                    FilterButton(options.active) { filter = true }
-                    if (filter) TaskFilters(options, rows) { filter = false }
-                }
-                if (commands.folder.writable) IconButton({ setAdding(!adding) }, enabled = writable) {
-                    PixelIcon("todo-plus", "Add a task")
-                }
-            }
+            ViewTitle(page) { TaskTools(page) { setAdding(!adding) } }
             TaskStatus(parsed, options)
         }
         items(parsed.rows, key = { it.line.toLong() }) { row ->
@@ -166,12 +154,29 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
         }
         item { Spacer(Modifier.height(maxOf(Tokens.barAndroid * 2, space))) }
     }
-    if (adding) NewTask(page, rows, {
+    if (adding) NewTask(page, allTasks(source), {
         options.clearFilters()
         find.close()
         added = it
     }) { setAdding(false) }
     selected?.let { EditTask(page, it) { selected = null } }
+}
+
+@Composable
+private fun allTasks(source: String) = remember(source) {
+    tasks(source, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows
+}
+
+@Composable
+fun TaskTools(page: Page, add: () -> Unit) {
+    val folder = LocalFiles.current.folder
+    val options = folder.ui.tabs.current.taskOptions(page.entry.path)
+    var filter by remember { mutableStateOf(false) }
+    Box {
+        FilterButton(options.active) { filter = true }
+        if (filter) TaskFilters(options, allTasks(page.text.orEmpty())) { filter = false }
+    }
+    if (folder.writable) IconButton(add) { PixelIcon("todo-plus", "Add a task") }
 }
 
 @Composable
