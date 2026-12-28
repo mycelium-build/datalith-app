@@ -64,7 +64,8 @@ struct VaultSearch: View {
   @Environment(\.dismiss) private var dismiss
   @FocusState private var focused: Bool
   @State private var selection: TextSelection?
-  @State private var detent = PresentationDetent.medium
+  @State private var expanded = false
+  @State private var displayedTerm = ""
   @State private var rows: [SearchRow] = []
   @State private var loading = false
   @State private var failure: String?
@@ -83,7 +84,7 @@ struct VaultSearch: View {
           else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
         }
       }
-      .id(term)
+      .id(displayedTerm)
       .padding(.horizontal, Tokens.marginIos)
       .padding(.top, Tokens.fib34)
     }
@@ -91,7 +92,8 @@ struct VaultSearch: View {
     .safeAreaInset(edge: .bottom) { field }
     .task(id: term) { await search(term) }
     .presentationBackground(Colors.surfaceSidebar)
-    .presentationDetents([.medium, .large], selection: $detent)
+    .presentationDetents(expanded ? [.large] : [.fraction(0.25)])
+    .onChange(of: query) { if !query.isEmpty { expanded = true } }
     .presentationDragIndicator(.visible)
     .onAppear { focused = true }
     .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
@@ -132,16 +134,17 @@ struct VaultSearch: View {
   }
 
   private func search(_ text: String) async {
-    rows = []
     failure = nil
-    guard !text.isEmpty else { loading = false; return }
-    detent = .large
+    guard !text.isEmpty else { rows = []; displayedTerm = ""; loading = false; return }
     loading = true
     let names = await Task.detached { [folder] in
       searchNames(entries: Array(folder.files.values), query: text)
     }.value
     guard !Task.isCancelled else { return }
-    rows = names.map { SearchRow(entry: $0) }
+    if rows.isEmpty {
+      displayedTerm = text
+      rows = names.map { SearchRow(entry: $0) }
+    }
     do {
       while folder.catalog.state() == .loading {
         try await Task.sleep(for: .milliseconds(150))
@@ -151,6 +154,7 @@ struct VaultSearch: View {
         return SearchRow.ranked(names, hits, folder: folder)
       }.value
       guard !Task.isCancelled else { return }
+      displayedTerm = text
       rows = ranked
     } catch {
       guard !Task.isCancelled else { return }
@@ -161,7 +165,7 @@ struct VaultSearch: View {
 
   private func open(_ item: SearchRow) {
     dismiss()
-    pick(term.isEmpty ? .open(item.entry) : .result(item.entry, Passage(term, item.hit)))
+    pick(term.isEmpty ? .open(item.entry) : .result(item.entry, Passage(displayedTerm, item.hit)))
   }
 
   private func row(_ item: SearchRow) -> some View {
@@ -199,7 +203,7 @@ struct VaultSearch: View {
 
   private func name(_ title: String) -> AttributedString {
     var result = AttributedString(title)
-    for range in TextMatches(term, in: title, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
+    for range in TextMatches(displayedTerm, in: title, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
       result.highlight(range)
     }
     return result
