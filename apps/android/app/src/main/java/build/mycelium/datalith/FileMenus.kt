@@ -78,7 +78,7 @@ fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
         if (!entry.folder) MenuRow("Share", "share") { dismiss(); files.share(context, entry) }
         if (writable) {
             HorizontalDivider()
-            MenuRow("Delete", "trash") { dismiss(); files.dialog = FileCommand.Delete(entry) }
+            MenuRow("Delete", "trash") { dismiss(); files.delete(entry) }
         }
     }
 }
@@ -115,7 +115,7 @@ fun FileDialog(files: FileCommands) {
         is FileCommand.Move -> Unit
         is FileCommand.Delete -> AlertDialog(onDismissRequest = close,
             title = { Text("Delete “${dialog.entry.title}”?") },
-            confirmButton = { TextButton({ files.delete(dialog.entry) }) { Text("Delete", color = colors.danger) } },
+            confirmButton = { TextButton({ files.delete(dialog.entry, confirmed = true) }) { Text("Delete", color = colors.danger) } },
             dismissButton = { TextButton(close) { Text("Cancel") } })
         null -> Unit
     }

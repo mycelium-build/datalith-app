@@ -134,6 +134,8 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
     private fun digest(uri: Uri) = resolver.openInputStream(uri)?.use { digest(it) }
         ?: throw VaultException.Unavailable()
 
+    fun hasChildren(path: String) = siblings(uri(path)).isNotEmpty()
+
     fun uri(path: String) = synchronized(lock) { children.getValue(path) }
     override fun read(path: String) = synchronized(lock) { bytes(uri(path)) }
 

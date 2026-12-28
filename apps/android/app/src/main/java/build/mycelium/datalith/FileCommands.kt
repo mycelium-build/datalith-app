@@ -162,7 +162,11 @@ class FileCommands(
 
     private data class ClosedTab(val index: Int, val suffix: String, val tab: Tab)
 
-    fun delete(entry: Entry) = perform {
+    fun delete(entry: Entry, confirmed: Boolean = false) = perform {
+        if (entry.folder && !confirmed && withContext(Dispatchers.IO) { folder.provider?.hasChildren(entry.path) != false }) {
+            dialog = FileCommand.Delete(entry)
+            return@perform
+        }
         val closed = folder.ui.tabs.all.mapIndexedNotNull { index, tab ->
             val path = tab.page?.entry?.path ?: return@mapIndexedNotNull null
             if (path == entry.path || path.startsWith(entry.path + "/")) ClosedTab(index, path.removePrefix(entry.path), tab) else null
@@ -181,6 +185,7 @@ class FileCommands(
         done()
         folder.refresh()
         expand(path.substringBeforeLast('/', ""))
+        reveal = path
         for ((index, suffix, tab) in closed) {
             val file = folder.files[path + suffix] ?: continue
             tab.updateHistory { folder.files[it.path] }
