@@ -129,9 +129,19 @@ private fun PadGroup(modifier: Modifier = Modifier, content: @Composable RowScop
 }
 
 private fun SourceField.sendKey(code: Int, select: Boolean = false) {
-    val meta = if (select) KeyEvent.META_SHIFT_ON else 0
-    dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
-    dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
+    if (select) {
+        val lines = layout ?: return
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> android.text.Selection.extendLeft(text, lines)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> android.text.Selection.extendRight(text, lines)
+            KeyEvent.KEYCODE_DPAD_UP -> android.text.Selection.extendUp(text, lines)
+            KeyEvent.KEYCODE_DPAD_DOWN -> android.text.Selection.extendDown(text, lines)
+        }
+        bringPointIntoView(selectionEnd)
+    } else {
+        dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
 }
 
 private fun SourceField.deleteLine() {
