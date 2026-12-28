@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextDecoration
@@ -29,8 +31,14 @@ class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, V
         }
     }
 
+    fun editAt(offset: Int) {
+        if (!folder.writable) return readOnly()
+        folder.ui.editing.begin(page, offset)
+    }
+
     fun missing(run: Inline) {
-        folder.ui.notices.add(Notice("“" + run.link.orEmpty().ifBlank { run.value } + "” doesn’t exist.", false))
+        val name = android.net.Uri.decode(run.link.orEmpty().ifBlank { run.value })
+        folder.ui.notices.add(Notice("“$name” doesn’t exist.", false))
     }
 
     fun follow(path: String, link: String = "") {
@@ -142,6 +150,20 @@ private fun Properties(reader: Reader, properties: List<Field>) {
     }
 }
 
+private fun paragraphTaps(reader: Reader, p: Line, space: androidx.compose.ui.unit.Dp): Modifier {
+    return if (p.runs.isEmpty() || p.code) Modifier else Modifier.pointerInput(reader, p) {
+        detectTapGestures { point ->
+            val source = reader.page.source
+            val offset = when {
+                point.y >= space.toPx() -> source.take(p.end).trimEnd('\n', '\r').length
+                p.start >= 2 && source[p.start - 2] == '\n' -> p.start - 1
+                else -> p.start
+            }
+            reader.editAt(offset)
+        }
+    }
+}
+
 @Composable
 private fun ParagraphView(reader: Reader, p: Line) {
     val margin = Tokens.marginAndroid
@@ -154,7 +176,7 @@ private fun ParagraphView(reader: Reader, p: Line) {
     val indent = (p.listDepth.toInt() - 1).coerceIn(0, 6)
     val find = LocalFind.current
     val accent = if (find.flash != null && find.current?.item == LocalItem.current) Modifier.passageTint(find) else Modifier
-    Row(Modifier.fillMaxWidth().padding(start = margin + Tokens.fib21 * indent,
+    Row(Modifier.fillMaxWidth().then(paragraphTaps(reader, p, space)).padding(start = margin + Tokens.fib21 * indent,
         end = if (p.table.isEmpty()) margin else 0.dp, top = space).then(accent).quote(p.quoteDepth.toInt())) {
         val checked = p.task?.checked
         when {

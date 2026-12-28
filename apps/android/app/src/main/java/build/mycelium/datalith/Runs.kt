@@ -76,6 +76,7 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
             val up = waitForUpOrCancellation() ?: return@awaitEachGesture
             val result = layout ?: return@awaitEachGesture
             if ((up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
+                up.consume()
                 val offset = result.getOffsetForPosition(up.position)
                 reader.edit(runs, offset.coerceAtMost(text.length - 1).coerceAtLeast(0))
             }
