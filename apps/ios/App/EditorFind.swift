@@ -33,6 +33,7 @@ struct EditorFind: View {
   @State private var query = ""
   @State private var replacement = ""
   @FocusState private var focused: Bool
+  @Environment(\.fileCommands) private var commands
 
   var body: some View {
     VStack(spacing: Tokens.fib8) {
@@ -96,7 +97,9 @@ struct EditorFind: View {
   }
 
   private func replaceAll() {
+    let count = matches.ranges.count
     controls.replaceAll(matches.ranges, with: replacement)
+    commands?.perform(.notice(count == 1 ? "1 replacement" : "\(count) replacements"))
     update()
   }
 }
