@@ -82,7 +82,7 @@ struct ReadingLink: ViewModifier {
     Button {
       if let url { openURL(url) }
       else if case .missing(let target) = destination {
-        commands?.perform(.notice("“\(target)” doesn’t exist."))
+        commands?.perform(.notice("“\(target.removingPercentEncoding ?? target)” doesn’t exist."))
       } else { commands?.perform(.notice("This link is unavailable.")) }
     } label: { content.contentShape(Rectangle()) }
       .buttonStyle(.plain)
