@@ -49,7 +49,7 @@ class TaskOptions {
     var reverse by mutableStateOf(false)
     val collapsed = mutableStateSetOf<ULong>()
     val filters get() = buildMap<String, () -> Unit> {
-        if (status != TextKey.ALL) put(if (status == TextKey.COMPLETED) "Done" else "To do") { status = TextKey.ALL }
+        if (status != TextKey.ALL) put(if (status == TextKey.COMPLETED) "Done" else "To Do") { status = TextKey.ALL }
         if (priority.isNotEmpty()) put("Priority $priority") { priority = "" }
         if (project.isNotEmpty()) put(project) { project = "" }
         if (context.isNotEmpty()) put(context) { context = "" }
@@ -123,7 +123,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
                     FilterButton(options.active) { filter = true }
                     if (filter) TaskFilters(options, rows) { filter = false }
                 }
-                if (commands.folder.writable) IconButton({ setAdding(true) }, enabled = writable) {
+                if (commands.folder.writable) IconButton({ setAdding(!adding) }, enabled = writable) {
                     PixelIcon("todo-plus", "Add a task")
                 }
             }

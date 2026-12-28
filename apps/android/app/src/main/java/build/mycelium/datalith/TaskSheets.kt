@@ -42,7 +42,7 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
         Column(Modifier.padding(horizontal = Tokens.fib13)) {
             Text("Show", style = styles.uiSecondary, color = colors.textMuted)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                mapOf(TextKey.ALL to "All", TextKey.INCOMPLETE to "To do", TextKey.COMPLETED to "Done").forEach { (key, title) ->
+                mapOf(TextKey.ALL to "All", TextKey.INCOMPLETE to "To Do", TextKey.COMPLETED to "Done").forEach { (key, title) ->
                     FilterChip(options.status == key, { options.status = key }, { Text(title) })
                 }
             }
@@ -60,11 +60,11 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
             }
             TaskFilter("Project", options.project, rows.tags("+")) { options.project = it }
             TaskFilter("Context", options.context, rows.tags("@")) { options.context = it }
-            MenuChoice("Due date", options.due.label, Deadline.entries.associateWith { it.label }) { options.due = it }
+            MenuChoice("Due Date", options.due.label, Deadline.entries.associateWith { it.label }) { options.due = it }
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    MenuChoice("Sort by", sort.getValue(options.sort), sort) { options.sort = it }
+                    MenuChoice("Sort By", sort.getValue(options.sort), sort) { options.sort = it }
                 }
                 IconButton({ options.reverse = !options.reverse }) {
                     PixelIcon(if (options.reverse) "arrow-down" else "arrow-up", "Reverse Order")
@@ -106,6 +106,11 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
     var due by remember { mutableStateOf("") }
     var calendar by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    fun insert(value: String) {
+        if (description.isNotEmpty() && !description.endsWith(" ")) description += " "
+        description += value
+        focus.requestFocus()
+    }
     fun add() {
         val input = listOfNotNull(priority.takeIf { it.isNotEmpty() }?.let { "($it)" },
             LocalDate.now().toString(), description.trim(), due.takeIf { it.isNotEmpty() }?.let { "due:$it" })
@@ -119,19 +124,20 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
                 horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
                 Bubble(priority.ifEmpty { "Priority" }, priorities.associateWith { it.ifEmpty { "None" } }) { priority = it }
-                BubbleButton(due.ifEmpty { "Due date" }) { calendar = true }
-                TagMenu("Project", rows.tags("+"), "+") { description = description.trimEnd() + " " + it }
-                TagMenu("Context", rows.tags("@"), "@") { description = description.trimEnd() + " " + it }
+                BubbleButton(if (due.isEmpty()) "Due Date" else shortDate(due)) { calendar = true }
+                TagMenu("Project", rows.tags("+"), "+", ::insert)
+                TagMenu("Context", rows.tags("@"), "@", ::insert)
             }
             Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
                 verticalAlignment = Alignment.CenterVertically) {
+                IconButton(close) { PixelIcon("close", "Cancel") }
                 TextField(description, { description = it }, Modifier.weight(1f).focusRequester(focus).shadow(Tokens.fib3, CircleShape),
-                    placeholder = { Text("New task") }, singleLine = true, shape = CircleShape, colors = findColors(),
+                    placeholder = { Text("New Task") }, singleLine = true, shape = CircleShape, colors = findColors(),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
                         if (description.isNotBlank()) add()
                     }))
                 FilledIconButton(::add, Modifier.size(Tokens.barAndroid), enabled = description.isNotBlank()) {
-                    PixelIcon("check", "Add")
+                    PixelIcon("check", "Add Task")
                 }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
@@ -166,7 +172,7 @@ private fun Bubble(label: String, options: Map<String, String>, pick: (String) -
 
 @Composable
 private fun TagMenu(name: String, values: List<String>, prefix: String, insert: (String) -> Unit) {
-    Bubble(name, values.associateWith { it } + (prefix to "New " + name.lowercase()), insert)
+    Bubble(name, values.associateWith { it } + (prefix to "New…")) { insert(if (it == prefix) it else "$it ") }
 }
 
 @Composable
@@ -209,20 +215,24 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
         }
     }
     val changed = text != initial || priority != row.priority || due != row.due || !child.isNullOrBlank()
-    EditSheet(changed, "Discard task changes?", close) { cancel ->
+    EditSheet(changed, "Discard changes?", close) { cancel ->
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(cancel) { PixelIcon("close", "Cancel") }
                 Text("Task", Modifier.weight(1f), style = styles.uiSection)
-                FilledIconButton(::finish) { PixelIcon("check", "Save task") }
+                FilledIconButton(::finish, enabled = text.isNotBlank()) { PixelIcon("check", "Save task") }
             }
             TextField(text, { text = it.taskLine() }, Modifier.fillMaxWidth(), singleLine = true, isError = error,
                 shape = MaterialTheme.shapes.medium, colors = findColors())
             TaskDetails(priority, { priority = it }, due) { due = it }
-            if (child == null) TextButton({ child = "" }) { Text("+  Add a subtask") }
-            else TextField(child.orEmpty(), { child = it.taskLine() }, singleLine = true,
-                shape = MaterialTheme.shapes.medium, colors = findColors(), label = { Text("Subtask") })
+            if (child == null) TextButton({ child = "" }) { Text("+  Add a Subtask") }
+            else {
+                val focus = remember { FocusRequester() }
+                TextField(child.orEmpty(), { child = it.taskLine() }, Modifier.focusRequester(focus), singleLine = true,
+                    shape = MaterialTheme.shapes.medium, colors = findColors(), label = { Text("Subtask") })
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            }
             TextButton({
                 commands.folder.ui.tasks.delete(page, source, row)
                 close()
@@ -241,9 +251,9 @@ private fun TaskDetails(priority: String, change: (String) -> Unit, due: String,
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Due date", Modifier.weight(1f))
+        Text("Due Date", Modifier.weight(1f))
         if (due.isNotEmpty()) TextButton({ calendar = true }) { Text(due) }
-        Switch(due.isNotEmpty(), { if (it) calendar = true else update("") })
+        Switch(due.isNotEmpty(), { update(if (it) LocalDate.now().toString() else "") })
     }
     if (calendar) DateDialog(due, { calendar = false }, update)
 }
@@ -274,7 +284,7 @@ fun EditSheet(
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false }, title = { Text(discardTitle) },
         confirmButton = { TextButton(close) { Text("Discard", color = colors.danger) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Keep editing") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep Editing") } },
     )
 }
 
