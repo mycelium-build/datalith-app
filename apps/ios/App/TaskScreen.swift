@@ -77,15 +77,7 @@ struct TaskScreen: View {
     }
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
-        TaskEditSheet(row: row, source: { current }, save: { next in
-          if let next { persist(next) }
-          else { failure = "The task changed or couldn’t be found. Check the list before trying again." }
-        }) { change in
-          if deleted.count == 3 { deleted.removeFirst() }
-          deleted.append(Removed(title: row.description, change: change))
-          editing = nil
-          persist(change.source)
-        }
+        TaskEditSheet(row: row, source: { current }, save: edit, remove: remove)
         .alert("Couldn’t Save Task", isPresented: errorAlert) { retry } message: { Text(failure ?? "") }
       }
     }
@@ -109,7 +101,7 @@ struct TaskScreen: View {
         ForEach(list.rows.map { IdentifiedTask(row: $0, id: writes.id(for: $0.line)) }) { task in
           let row = task.row
           TaskLine(row: row, collapsed: collapsed.contains(row.line),
-            toggle: { Feedback.tick(); persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
+            toggle: { toggle(row) },
             edit: { editing = row },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
             .disabled(folder.readOnly || adding)
@@ -146,7 +138,7 @@ struct TaskScreen: View {
 
   @ViewBuilder private var retry: some View {
     if writes.failedSave {
-      Button("Try Again") { persist(writes.pending) }
+      Button("Try Again") { if let pending = writes.pending { persist(pending) } }
       Button("Keep Editing", role: .cancel) {}
     }
   }
@@ -197,7 +189,7 @@ struct TaskScreen: View {
       return
     }
     dismiss(item)
-    persist(next)
+    persist(next) { undoTaskDeletion(source: $0, deletion: item.change) }
   }
 
   @ViewBuilder private func header(_ list: TaskList) -> some View {
@@ -238,7 +230,7 @@ struct TaskScreen: View {
     finding = false
     query = ""
     let line = UInt64(next.count(where: \.isNewline) - 1)
-    persist(next)
+    persist(next) { addTask(source: $0, input: input) }
     inserted = writes.id(for: line)
     adding = more
     draft = NewTask()
@@ -254,18 +246,60 @@ struct TaskScreen: View {
     withAnimation(reduceMotion ? nil : Feedback.shift) { glowing = false }
   }
 
-  private func persist(_ next: String?) {
+  private func toggle(_ row: TaskRow) {
+    Feedback.tick()
+    let fields = TaskFields(row: row, source: current)
+    let today = TaskDate.today
+    persist(toggleTask(source: current, line: row.line, today: today)) { source in
+      guard let line = fields.line(in: source) else { return nil }
+      return toggleTask(source: source, line: line, today: today)
+    }
+  }
+
+  private func edit(_ fields: TaskFields, child: String) -> String? {
+    let today = TaskDate.today
+    func apply(_ source: String) -> String? {
+      guard let next = fields.apply(to: source) else { return nil }
+      guard !child.isEmpty else { return next }
+      guard let line = fields.line(in: source) else { return nil }
+      return addSubtask(source: next, line: line, today: today, description: child)
+    }
+    guard let next = apply(current) else { taskChanged(); return nil }
+    persist(next, reapply: apply)
+    return next
+  }
+
+  private func remove(_ fields: TaskFields) -> Bool {
+    guard let change = fields.deletion(in: current) else { taskChanged(); return false }
+    if deleted.count == 3 { deleted.removeFirst() }
+    deleted.append(Removed(title: fields.row.description, change: change))
+    editing = nil
+    persist(change.source) { fields.deletion(in: $0)?.source }
+    return true
+  }
+
+  private func taskChanged() {
+    editing = nil
+    failure = "The task changed or couldn’t be found. The list has been reloaded."
+  }
+
+  private func persist(_ next: String, reapply: ((String) -> String?)? = nil) {
     guard !folder.readOnly else { return }
-    guard let next else { failure = "Check the task text and date."; return }
     if current.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
-    writes.submit(next, original: source, entry: entry, vault: folder.vault, updated: updated) { error in
-      failure = ((error as? VaultError)?.message ?? error.localizedDescription) + " Your changes are still in this list."
+    writes.submit(next, original: source, reapply: reapply, entry: entry, vault: folder.vault, updated: updated) { error in
+      if !writes.failedSave {
+        deleted.removeAll()
+        collapsed.removeAll()
+        taskChanged()
+      } else {
+        failure = ((error as? VaultError)?.message ?? error.localizedDescription) + " Your changes are still in this list."
+      }
     }
   }
 }
 
 @MainActor @Observable
-private final class TaskWrites {
+final class TaskWrites {
   private var lineIDs: [UInt64] = []
   private var nextID: UInt64 = 0
 
@@ -297,25 +331,49 @@ private final class TaskWrites {
   private var running = false
   private var expected: String?
 
-  func submit(_ next: String, original: String, entry: Entry, vault: MobileVault,
-    updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
+  private var changes: [(String) -> String?] = []
+
+  func submit(_ next: String, original: String, reapply: ((String) -> String?)? = nil,
+    entry: Entry, vault: MobileVault, updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
     keepIdentities(from: pending ?? original, to: next)
     pending = next
+    if let reapply { changes.append(reapply) }
     guard !running else { return }
     running = true
     failedSave = false
     Task {
       defer { running = false }
       var saved = expected ?? original
+      var retried = false
       do {
         while let snapshot = pending {
-          try await Task.detached { [saved] in
-            try vault.save(path: entry.path, expected: saved, data: snapshot)
-          }.value
+          let count = changes.count
+          do {
+            try await Task.detached { [saved] in
+              try vault.save(path: entry.path, expected: saved, data: snapshot)
+            }.value
+          } catch VaultError.Conflict {
+            saved = try await Task.detached { try vault.readText(path: entry.path) }.value
+            guard !retried, let merged = replay(on: saved) else {
+              keepIdentities(from: pending ?? snapshot, to: saved)
+              pending = nil
+              changes.removeAll()
+              expected = nil
+              updated(OpenDocument(entry: entry, content: .text(saved), headings: nil))
+              failed(VaultError.Conflict)
+              return
+            }
+            keepIdentities(from: pending ?? snapshot, to: merged)
+            pending = merged
+            retried = true
+            continue
+          }
           saved = snapshot
+          retried = false
           expected = nil
+          changes.removeFirst(count)
+          if changes.isEmpty { pending = nil }
           updated(OpenDocument(entry: entry, content: .text(snapshot), headings: nil))
-          if pending == snapshot { pending = nil }
         }
       } catch {
         expected = saved
@@ -323,6 +381,15 @@ private final class TaskWrites {
         failed(error)
       }
     }
+  }
+
+  private func replay(on source: String) -> String? {
+    var result = source
+    for change in changes {
+      guard let next = change(result) else { return nil }
+      result = next
+    }
+    return result
   }
 }
 

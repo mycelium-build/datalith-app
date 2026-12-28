@@ -74,10 +74,11 @@ struct TaskEditSheet: View {
   @State private var removing = false
   @State private var child = ""
   @FocusState private var focus: Field?
-  let save: (String?) -> Void
-  let remove: (TaskDeletion) -> Void
+  let save: (TaskFields, String) -> String?
+  let remove: (TaskFields) -> Bool
 
-  init(row: TaskRow, source: @escaping () -> String, save: @escaping (String?) -> Void, remove: @escaping (TaskDeletion) -> Void) {
+  init(row: TaskRow, source: @escaping () -> String, save: @escaping (TaskFields, String) -> String?,
+       remove: @escaping (TaskFields) -> Bool) {
     self.source = source
     _fields = State(initialValue: TaskFields(row: row, source: source()))
     self.save = save
@@ -102,9 +103,7 @@ struct TaskEditSheet: View {
         }
         Section {
           Button(role: .destructive) {
-            guard let change = fields.deletion(in: source()) else { save(nil); return }
-            removing = true
-            remove(change)
+            removing = remove(fields)
           } label: {
             Label { Text("Delete").foregroundStyle(Colors.text) } icon: { PixelIcon(.trash).foregroundStyle(Colors.danger) }
           }
@@ -134,16 +133,10 @@ struct TaskEditSheet: View {
     let current = source()
     let title = child.trimmingCharacters(in: .whitespaces)
     guard fields.changed || !title.isEmpty else { return }
-    guard let line = fields.line(in: current), var next = fields.apply(to: current) else { save(nil); return }
-    if !title.isEmpty {
-      guard let added = addSubtask(source: next, line: line, today: TaskDate.today, description: title)
-      else { save(nil); return }
-      next = added
-      child = ""
-      adding = false
-    }
+    guard let next = save(fields, title), let line = fields.line(in: current) else { return }
+    child = ""
+    adding = false
     fields.accept(next, line: line)
-    save(next)
   }
 }
 
