@@ -44,6 +44,23 @@ impl MobileVault {
 }
 
 pub(super) fn issue(source: &str, message: String) -> BaseIssue {
+    // The scanner detects a missing separator at the next token, after the unfinished key.
+    if let Some((problem, context)) = message.rsplit_once(", while ")
+        && (context.starts_with("scanning ") || context.starts_with("parsing a flow "))
+        && let Some((_, start)) = context.rsplit_once(" at line ")
+        && let Some((line, column)) = start.split_once(" column ")
+        && let (Ok(line), Ok(column)) = (line.parse(), column.parse())
+    {
+        let detail = problem.split_once(": ").map_or(problem, |(_, text)| text);
+        return BaseIssue {
+            line,
+            column,
+            message: detail
+                .rsplit_once(" at line ")
+                .map_or(detail, |(text, _)| text)
+                .to_owned(),
+        };
+    }
     let position = message
         .strip_prefix("line ")
         .and_then(|s| s.split_once(", column "))

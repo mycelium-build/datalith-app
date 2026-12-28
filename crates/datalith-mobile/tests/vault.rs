@@ -2813,6 +2813,13 @@ fn check_cell_spaces() {
 }
 
 #[test]
+fn points_to_the_unfinished_key_before_the_next_field() {
+    let draft = "views:\n  - type: table\n    so\n    name: Inventory\n";
+    let issue = datalith_mobile::validate_base(draft).unwrap();
+    assert_eq!((issue.line, issue.column), (3, 5), "{}", issue.message);
+}
+
+#[test]
 fn locates_yaml_and_semantic_errors() {
     use datalith_mobile::validate_base;
     let source = "views:\n  - type: table\n    name: One\n    limit: 1\n  - type: list\n    name: Two\n    limit: 0";
