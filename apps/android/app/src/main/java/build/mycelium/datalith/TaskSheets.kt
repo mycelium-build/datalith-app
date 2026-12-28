@@ -11,17 +11,11 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
 import java.time.LocalDate
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.window.PopupProperties
 
-private val priorities = listOf("", "A", "B", "C", "D", "E")
-private fun List<TaskRow>.tags(prefix: String) = flatMap { it.tags.split(" ") }.filter { it.startsWith(prefix) }.distinct().sorted()
+internal val priorities = listOf("", "A", "B", "C", "D", "E")
+internal fun List<TaskRow>.tags(prefix: String) = flatMap { it.tags.split(" ") }.filter { it.startsWith(prefix) }.distinct().sorted()
 
 @Composable
 fun <T> ChoiceMenu(label: String, choices: Map<T, String>, pick: (T) -> Unit) {
@@ -102,123 +96,19 @@ fun <T> MenuChoice(title: String, value: String, choices: Map<T, String>, pick: 
     }
 }
 
-class NewTaskDraft {
-    val field = mutableStateOf(TextFieldValue())
-    val priority = mutableStateOf("")
-    val due = mutableStateOf("")
-    var saving by mutableStateOf(false)
-}
-
 @Composable
-fun NewTask(page: Page, rows: List<TaskRow>, added: (ULong) -> Unit, close: () -> Unit) {
-    val commands = LocalFiles.current
-    val ui = commands.folder.ui
-    val draft = ui.taskDrafts.getOrPut(page.entry.path) { NewTaskDraft() }
-    var field by draft.field
-    val description = field.text
-    var priority by draft.priority
-    var due by draft.due
-    var calendar by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-    fun insert(value: String) {
-        val space = if (description.isEmpty() || description.endsWith(" ")) "" else " "
-        val next = description + space + value
-        field = TextFieldValue(next, TextRange(next.length))
-        focus.requestFocus()
-    }
-    fun add(continueWriting: Boolean) {
-        if (draft.saving || description.isBlank()) return
-        val input = listOfNotNull(priority.takeIf { it.isNotEmpty() }?.let { "($it)" },
-            LocalDate.now().toString(), description.trim(), due.takeIf { it.isNotEmpty() }?.let { "due:$it" })
-        val source = page.text.orEmpty()
-        val next = addTask(source, input.joinToString(" "))
-        val previous = Triple(field, priority, due)
-        draft.saving = true
-        field = TextFieldValue()
-        priority = ""
-        due = ""
-        ui.tasks.submit(page, source, next) { saved ->
-            draft.saving = false
-            if (saved) {
-                added((next.count { it == '\n' } - 1).toULong())
-                if (!continueWriting && field.text.isEmpty()) close()
-            } else {
-                val restored = listOf(previous.first.text, field.text).filter(String::isNotEmpty).joinToString(" ")
-                field = TextFieldValue(restored, TextRange(restored.length))
-                priority = previous.second
-                due = previous.third
-                commands.notifyUser("Couldn’t add the task. Your draft is still here.")
-            }
+fun TaskCalendar(date: String, select: (String) -> Unit) {
+    val initial = remember { runCatching { LocalDate.parse(date).toEpochDay() * 86400000L }.getOrNull() }
+    val state = rememberDatePickerState(initial)
+    val choose by rememberUpdatedState(select)
+    LaunchedEffect(state) {
+        var last = initial
+        snapshotFlow { state.selectedDateMillis }.collect { day ->
+            if (day != null && day != last) choose(LocalDate.ofEpochDay(day / 86400000L).toString())
+            last = day
         }
     }
-    androidx.activity.compose.BackHandler(onBack = close)
-    Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-        Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close))
-        Column(Modifier.fillMaxWidth().padding(bottom = Tokens.fib8)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
-                horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-                Bubble(priority.ifEmpty { "Priority" }, priorities.associateWith { it.ifEmpty { "None" } }) { priority = it }
-                BubbleButton(if (due.isEmpty()) "Due Date" else shortDate(due)) { calendar = true }
-                TagMenu("Project", rows.tags("+"), "+", ::insert)
-                TagMenu("Context", rows.tags("@"), "@", ::insert)
-            }
-            Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(close) { PixelIcon("close", "Cancel") }
-                TextField(field, { field = it }, Modifier.weight(1f).focusRequester(focus).shadow(Tokens.fib3, CircleShape),
-                    placeholder = { Text("New Task") }, singleLine = true, shape = CircleShape, colors = findColors(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
-                        add(true)
-                    }))
-                FilledIconButton({ add(false) }, Modifier.size(Tokens.barAndroid), enabled = !draft.saving && description.isNotBlank()) {
-                    PixelIcon("check", "Add Task")
-                }
-            }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-        }
-    }
-    if (calendar) DateDialog(due, { calendar = false }) { due = it }
-}
-
-@Composable
-private fun BubbleButton(label: String, click: () -> Unit) {
-    Surface(click, shape = CircleShape, color = if (colors.dark) colors.surfaceControl else colors.surfaceBar,
-        contentColor = colors.text, shadowElevation = Tokens.fib3) {
-        Box(Modifier.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.fib13), contentAlignment = Alignment.Center) {
-            Text(label, style = styles.ui)
-        }
-    }
-}
-
-@Composable
-private fun Bubble(label: String, options: Map<String, String>, pick: (String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        BubbleButton(label) { menu = true }
-        DropdownMenu(menu, { menu = false }, properties = PopupProperties(focusable = false),
-            shape = MaterialTheme.shapes.large) {
-            options.forEach { (key, name) ->
-                DropdownMenuItem({ Text(name) }, { menu = false; pick(key) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun TagMenu(name: String, values: List<String>, prefix: String, insert: (String) -> Unit) {
-    Bubble(name, values.associateWith { it } + (prefix to "New…")) { insert(if (it == prefix) it else "$it ") }
-}
-
-@Composable
-private fun DateDialog(date: String, close: () -> Unit, select: (String) -> Unit) {
-    val state = rememberDatePickerState(runCatching { LocalDate.parse(date).toEpochDay() * 86400000L }.getOrNull())
-    DatePickerDialog(close, confirmButton = {
-        TextButton({
-            state.selectedDateMillis?.let { select(LocalDate.ofEpochDay(it / 86400000L).toString()) }
-            close()
-        }) { Text("Done") }
-    }, dismissButton = { TextButton({ select(""); close() }) { Text("Clear") } }) { DatePicker(state) }
+    DatePicker(state, title = null, headline = null, showModeToggle = false)
 }
 
 private data class TaskFields(val title: String, val priority: String, val due: String, val child: String = "")
@@ -346,6 +236,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
 @Composable
 private fun TaskDetails(priority: String, change: (String) -> Unit, due: String, update: (String) -> Unit) {
     var calendar by remember { mutableStateOf(false) }
+    val manager = androidx.compose.ui.platform.LocalFocusManager.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         priorities.forEach { p ->
             FilterChip(priority == p, { change(p) }, { Text(p.ifEmpty { "–" }, color = priorityColor(p)) })
@@ -353,10 +244,10 @@ private fun TaskDetails(priority: String, change: (String) -> Unit, due: String,
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Due Date", Modifier.weight(1f))
-        if (due.isNotEmpty()) TextButton({ calendar = true }) { Text(due) }
-        Switch(due.isNotEmpty(), { update(if (it) LocalDate.now().toString() else "") })
+        if (due.isNotEmpty()) TextButton({ manager.clearFocus(); calendar = !calendar }) { Text(due) }
+        Switch(due.isNotEmpty(), { calendar = false; update(if (it) LocalDate.now().toString() else "") })
     }
-    if (calendar) DateDialog(due, { calendar = false }, update)
+    if (calendar) TaskCalendar(due, update)
 }
 
 @Composable
