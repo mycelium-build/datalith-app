@@ -1,6 +1,10 @@
 package build.mycelium.datalith
 
 import android.view.KeyEvent
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import kotlinx.coroutines.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,12 +30,12 @@ fun Gamepad(field: SourceField, draft: Draft, height: androidx.compose.ui.unit.D
         Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
             Box(Modifier.weight(3f)) { HeadingMenu(field, heading) }
             PadGroup(Modifier.weight(2f)) {
-                Key("outdent", "Outdent") { shift(true) }
-                Key("indent", "Indent") { shift(false) }
+                PadKey("outdent", "Outdent") { shift(true) }
+                PadKey("indent", "Indent") { shift(false) }
             }
             PadGroup(Modifier.weight(2f)) {
-                Key("arrow-up-from-line", "Move line up") { field.action(MOVE_UP) }
-                Key("arrow-down-from-line", "Move line down") { field.action(MOVE_DOWN) }
+                PadKey("arrow-up-from-line", "Move line up") { field.action(MOVE_UP) }
+                PadKey("arrow-down-from-line", "Move line down") { field.action(MOVE_DOWN) }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -41,15 +45,15 @@ fun Gamepad(field: SourceField, draft: Draft, height: androidx.compose.ui.unit.D
         }
         Row(horizontalArrangement = Arrangement.SpaceBetween) {
             PadGroup(Modifier.weight(3f)) {
-                Key("trash", "Delete line") { field.deleteLine() }
+                PadKey("trash", "Delete line") { field.deleteLine() }
                 CompositionLocalProvider(LocalContentColor provides if (selecting) colors.textSelected else colors.text) {
-                    Key("select", "Select while moving") { selecting = !selecting }
+                    PadKey("select", "Select while moving") { selecting = !selecting }
                 }
             }
             Spacer(Modifier.weight(.8f))
             PadGroup(Modifier.weight(3f)) {
-                Key("backspace", "Backspace") { field.sendKey(KeyEvent.KEYCODE_DEL) }
-                Key("enter", "New line") { field.sendKey(KeyEvent.KEYCODE_ENTER) }
+                PadKey("backspace", "Backspace", repeat = true) { field.sendKey(KeyEvent.KEYCODE_DEL) }
+                PadKey("enter", "New line") { field.sendKey(KeyEvent.KEYCODE_ENTER) }
             }
         }
     }
@@ -76,19 +80,19 @@ private fun Formatting(field: SourceField, modifier: Modifier) {
     var more by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         PadGroup {
-            Key("list", "Bullet list") { field.action(BULLET) }
-            Key("list-ordered", "Numbered list") { field.action(NUMBER) }
-            Key("todo", "Checklist") { field.action(TASK) }
+            PadKey("list", "Bullet list") { field.action(BULLET) }
+            PadKey("list-ordered", "Numbered list") { field.action(NUMBER) }
+            PadKey("todo", "Checklist") { field.action(TASK) }
         }
         PadGroup {
-            Key("strikethrough", "Strikethrough") { field.action(STRIKE) }
-            Key("code", "Inline code") { field.action(INLINE_CODE) }
-            Key("quote", "Quote") { field.action(QUOTE) }
+            PadKey("strikethrough", "Strikethrough") { field.action(STRIKE) }
+            PadKey("code", "Inline code") { field.action(INLINE_CODE) }
+            PadKey("quote", "Quote") { field.action(QUOTE) }
         }
         PadGroup {
-            Key("braces", "Code block") { field.action(CODE_BLOCK) }
-            Key("table", "Table") { field.insert("\n|   |   |\n|---|---|\n|   |   |\n") }
-            Key("plus", "Insert") { more = true }
+            PadKey("braces", "Code block") { field.action(CODE_BLOCK) }
+            PadKey("table", "Table") { field.insert("\n|   |   |\n|---|---|\n|   |   |\n") }
+            PadKey("plus", "Insert") { more = true }
             DropdownMenu(more, { more = false }) {
                 DropdownMenuItem(text = { Text("Horizontal rule") }, onClick = { field.insert("\n---\n"); more = false })
                 DropdownMenuItem(text = { Text("Web link") }, onClick = {
@@ -106,15 +110,15 @@ private fun CursorPad(field: SourceField, selecting: Boolean, modifier: Modifier
     fun move(key: Int) = field.sendKey(key, selecting)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         PadGroup(Modifier.width(Tokens.rowAndroid)) {
-            Key("chevron-up", "Up") { move(KeyEvent.KEYCODE_DPAD_UP) }
+            PadKey("chevron-up", "Up", repeat = true) { move(KeyEvent.KEYCODE_DPAD_UP) }
         }
         PadGroup {
-            Key("chevron-left", "Left") { move(KeyEvent.KEYCODE_DPAD_LEFT) }
+            PadKey("chevron-left", "Left", repeat = true) { move(KeyEvent.KEYCODE_DPAD_LEFT) }
             Spacer(Modifier.weight(1f))
-            Key("chevron-right", "Right") { move(KeyEvent.KEYCODE_DPAD_RIGHT) }
+            PadKey("chevron-right", "Right", repeat = true) { move(KeyEvent.KEYCODE_DPAD_RIGHT) }
         }
         PadGroup(Modifier.width(Tokens.rowAndroid)) {
-            Key("chevron-down", "Down") { move(KeyEvent.KEYCODE_DPAD_DOWN) }
+            PadKey("chevron-down", "Down", repeat = true) { move(KeyEvent.KEYCODE_DPAD_DOWN) }
         }
     }
 }
@@ -150,4 +154,39 @@ private fun SourceField.deleteLine() {
     val right = raw.indexOf('\n', maxOf(selectionStart, selectionEnd))
     setSelection(left, if (right < 0) raw.length else right + 1)
     insert("")
+}
+
+@Composable
+private fun RowScope.PadKey(icon: String, label: String, repeat: Boolean = false, action: () -> Unit) {
+    val tick = selectionTick()
+    val perform by rememberUpdatedState(action)
+    var down by remember { mutableStateOf(false) }
+    val fill = if (down) colors.selection else androidx.compose.ui.graphics.Color.Transparent
+    Box(Modifier.weight(1f).heightIn(min = Tokens.barAndroid).background(fill)
+        .semantics { role = Role.Button; onClick { tick(); perform(); true } }
+        .pointerInput(icon) {
+            detectTapGestures(onPress = {
+                down = true
+                try {
+                    tick()
+                    if (repeat) perform()
+                    coroutineScope {
+                        val held = if (repeat) launch {
+                            delay(android.view.ViewConfiguration.getKeyRepeatTimeout().toLong())
+                            while (isActive) {
+                                perform()
+                                delay(android.view.ViewConfiguration.getKeyRepeatDelay().toLong())
+                            }
+                        } else null
+                        val released = tryAwaitRelease()
+                        held?.cancel()
+                        if (released && !repeat) perform()
+                    }
+                } finally {
+                    down = false
+                }
+            })
+        }, contentAlignment = Alignment.Center) {
+        PixelIcon(icon, label, LocalContentColor.current)
+    }
 }

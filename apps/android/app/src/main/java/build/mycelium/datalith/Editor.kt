@@ -101,6 +101,7 @@ private fun KeyboardPosition(field: SourceField, returning: Boolean, returned: (
 @Composable
 private fun SaveError(editing: Editing, draft: Draft) {
     val scope = rememberCoroutineScope()
+    RejectFeedback(draft.error)
     val conflict = draft.error is VaultException.Conflict
     var asking by remember(conflict) { mutableStateOf(conflict) }
     Column(Modifier.padding(horizontal = Tokens.marginAndroid)) {
