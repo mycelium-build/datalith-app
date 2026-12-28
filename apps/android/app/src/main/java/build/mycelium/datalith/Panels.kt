@@ -41,19 +41,20 @@ fun Panels(
         val width = maxWidth - Tokens.barAndroid
         val pixels = with(LocalDensity.current) { width.toPx() }
         val density = LocalDensity.current.density
-        val gestures = Modifier.pointerInput(panel, hasOutline, pixels) {
+        val outlineAvailable by rememberUpdatedState(hasOutline)
+        val gestures = Modifier.pointerInput(panel, pixels) {
             val speed = VelocityTracker()
             detectHorizontalDragGestures(
                 onDragStart = { speed.resetTracking() },
                 onDragCancel = { drag = null },
                 onDragEnd = {
                     val velocity = speed.calculateVelocity().x
-                    latest(destination(panel, position(), velocity / density, hasOutline))
+                    latest(destination(panel, position(), velocity / density, outlineAvailable))
                     drag = null
                 },
             ) { event, distance ->
                 speed.addPosition(event.uptimeMillis, event.position)
-                val min = if (hasOutline && panel != Panel.Files) -1f else 0f
+                val min = if (outlineAvailable && panel != Panel.Files) -1f else 0f
                 val max = if (panel == Panel.Outline) 0f else 1f
                 drag = (position() + distance / pixels).coerceIn(min, max)
             }
