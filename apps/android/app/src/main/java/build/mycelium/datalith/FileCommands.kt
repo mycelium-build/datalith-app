@@ -99,12 +99,14 @@ class FileCommands(
         }
         dialog = null
         folder.reconcile(entry.path, null)
-        messages.add(Notice("Deleted " + entry.title, false, id?.let { { restore(it) } }))
+        messages.add(Notice("Deleted “${entry.path}”", false, id?.let { key -> { done -> restore(key, done) } }))
     }
 
-    private fun restore(id: String) = perform {
-        withContext(Dispatchers.IO) { folder.catalog.undoDeleteById(id) }
+    private fun restore(id: String, done: () -> Unit) = perform {
+        val path = withContext(Dispatchers.IO) { folder.catalog.undoDeleteById(id) }
+        done()
         folder.refresh()
+        folder.ui.expanded.add(path.substringBeforeLast('/', ""))
     }
 
     fun copy(context: Context, value: String) {

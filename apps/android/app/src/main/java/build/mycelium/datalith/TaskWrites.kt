@@ -32,8 +32,13 @@ class TaskWrites(
             return
         }
         enqueue(page.entry.path, source, deletion.source) {
-            notice(Notice("Deleted " + row.description.ifBlank { row.tags }, false) {
-                change(page) { current -> undoTaskDeletion(current, deletion) }
+            val title = row.description.ifBlank { row.tags }
+            notice(Notice("Deleted “$title”", false) { done ->
+                val path = page.entry.path
+                val current = pages().firstOrNull { it.entry.path == path }?.text ?: page.text.orEmpty()
+                val restored = undoTaskDeletion(current, deletion)
+                if (restored == null) notice(Notice("The list changed. This task couldn’t be restored.", true))
+                else enqueue(path, current, restored, done)
             })
         }
     }

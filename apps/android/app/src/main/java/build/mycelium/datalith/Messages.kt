@@ -14,19 +14,19 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.*
 import kotlinx.coroutines.delay
 
-class Notice(val text: String, val error: Boolean, val undo: (() -> Unit)? = null)
+class Notice(val text: String, val error: Boolean, val undo: ((() -> Unit) -> Unit)? = null)
 
 @Composable
 fun BoxScope.Messages(commands: FileCommands) {
     val items = commands.messages
     val accessibility = LocalAccessibilityManager.current
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
-        .padding(start = 12.dp, end = 12.dp, bottom = Tokens.barAndroid + Tokens.fib34),
+        .padding(start = 12.dp, end = 12.dp, bottom = Tokens.barAndroid + Tokens.fib34).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { notice ->
             key(notice) {
-                val duration = if (notice.undo == null) 4500L else 10000L
-                LaunchedEffect(notice) {
+                if (notice.undo == null) LaunchedEffect(notice) {
+                    val duration = 5000L
                     delay(accessibility?.calculateRecommendedTimeoutMillis(duration,
                         containsIcons = true, containsText = true, containsControls = true) ?: duration)
                     items.remove(notice)
@@ -38,8 +38,7 @@ fun BoxScope.Messages(commands: FileCommands) {
                         if (notice.error) PixelIcon("triangle-alert", "Error", colors.danger)
                         Text(notice.text, Modifier.weight(1f).padding(8.dp), style = styles.uiSecondary)
                         if (notice.undo != null) TextButton({
-                            items.remove(notice)
-                            notice.undo()
+                            commands.bases.finishCell { notice.undo { items.remove(notice) } }
                         }, enabled = !commands.busy) { Text("Undo", color = colors.textLink) }
                         IconButton({ items.remove(notice) }) { PixelIcon("close", "Dismiss", small = true) }
                     }
