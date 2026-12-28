@@ -104,15 +104,17 @@ private fun TableLine(actions: BaseActions, row: BaseRecord?, columns: List<Int>
 
 @Composable
 private fun NumberedRow(actions: BaseActions, row: BaseRecord, columns: List<Int>, index: Int) {
-    Row(Modifier.padding(Tokens.fib13)) {
+    Row(Modifier.fillMaxWidth().clickable { actions.open(row.path) }.padding(Tokens.fib13)) {
         Text(if (actions.data.info.markers == "bullets") "•" else "${index + 1}.", color = colors.textMuted)
         Column {
-            Cell(actions, row, actions.data.first)
+            Text(row.cells[actions.data.first].text, Modifier.padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
+                style = styles.uiStrong)
             columns.forEach { index ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(actions.data.names[index], Modifier.width(110.dp).padding(start = Tokens.fib13),
                         style = styles.uiSecondary, color = colors.textMuted)
-                    Cell(actions, row, index)
+                    Text(row.cells[index].text.ifEmpty { "–" }, Modifier.padding(horizontal = Tokens.fib13),
+                        style = styles.uiSecondary, color = colors.textMuted)
                 }
             }
         }
