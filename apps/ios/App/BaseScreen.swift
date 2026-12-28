@@ -82,7 +82,8 @@ struct BaseScreen: View {
         if let data {
           BaseRows(data: data, place: place, options: place.settings, edit: cell, vault: folder.vault, select: { key in
             guard key != cell?.key else { return }
-            finishCell { setCell(BaseCellEdit(key, in: data)) }
+            let offset = place.vertical
+            finishCell { setCell(BaseCellEdit(key, in: data, scrollOffset: offset)) }
           }, endEditing: { finishCell {} }, open: open,
             create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
             writable: !folder.readOnly, width: size.width, wide: layout.split, moving: moving,
@@ -102,7 +103,7 @@ struct BaseScreen: View {
     .contentMargins(.top, table ? 0 : top, for: .scrollContent)
     .clipped()
     .padding(.top, pinned)
-    .modifier(BaseScroll(view: data?.view.name, horizontal: false, offset: place.vertical, remember: place.scrollY, focus: cellY))
+    .modifier(BaseScroll(view: data?.view.name, horizontal: false, offset: place.vertical, remember: place.scrollY, focus: cellY, editingOffset: cell?.scrollOffset))
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: { hidden in
       if data != nil { hideBars(hidden) }
     }, onDrag: { finishCell {} }) {

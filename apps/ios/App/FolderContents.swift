@@ -166,7 +166,7 @@ struct FolderContents: View {
       if !layout.tablet || !hasViewTools { toolbar(layout) }
     }
     .toolbarVisibility(barVisibility(layout), for: .navigationBar)
-    .toolbarVisibility(draft != nil ? .hidden : barVisibility(layout), for: .bottomBar)
+    .toolbarVisibility(draft != nil || cell != nil ? .hidden : barVisibility(layout), for: .bottomBar)
   }
 
   private func loadRequested(_ layout: PanelLayout) async {

@@ -12,20 +12,23 @@ struct BaseSelection: Equatable {
 @MainActor @Observable
 final class BaseCellEdit {
   let key: BaseSelection
+  let scrollOffset: CGFloat
   let label: String
   private let request: BaseRequest
   private var expected: String?
-  private var failure: String?
+  private(set) var failure: String?
   private(set) var text: String
   private(set) var saving = false
   private var original: String { key.row.cells[key.column].raw }
+  var numeric: Bool { key.row.cells[key.column].valueType == .number }
   var ready: Bool { expected != nil && !saving }
 
   var issue: String? {
     failure ?? request.cellError(row: key.row.index, column: UInt32(key.column), text: text)
   }
 
-  init(_ key: BaseSelection, in data: BaseSnapshot) {
+  init(_ key: BaseSelection, in data: BaseSnapshot, scrollOffset: CGFloat) {
+    self.scrollOffset = scrollOffset
     self.key = key
     request = data.request
     text = key.row.cells[key.column].raw
@@ -34,7 +37,8 @@ final class BaseCellEdit {
   }
 
   func update(_ value: String) {
-    text = value
+    guard !saving else { return }
+    text = numeric ? value.replacingOccurrences(of: ",", with: ".") : value
     failure = nil
   }
 
@@ -75,7 +79,8 @@ struct BaseCellField: View {
   var body: some View {
     TextField(edit.label, text: Binding(get: { edit.text }, set: edit.update), selection: $selection)
       .focused($focused)
-      .disabled(!edit.ready)
+      .keyboardType(edit.numeric ? .decimalPad : .default)
+      .disabled(!edit.ready && !edit.saving)
       .autocorrectionDisabled().textInputAutocapitalization(.never)
       .submitLabel(.done).onSubmit(submit)
       .padding(.horizontal, Tokens.fib5)
@@ -83,6 +88,7 @@ struct BaseCellField: View {
       .background(Colors.surfaceControl)
       .overlay { Rectangle().strokeBorder(Colors.accent, lineWidth: Tokens.focusWidth) }
       .task { await edit.load(vault) }
+      .onChange(of: edit.failure) { if edit.failure != nil { Feedback.reject() } }
       .onChange(of: edit.ready, initial: true) { _, ready in
         if ready { focused = true }
       }

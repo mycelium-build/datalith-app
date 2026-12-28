@@ -132,14 +132,18 @@ struct BaseScroll: ViewModifier {
   let offset: CGFloat
   let remember: (CGFloat) -> Void
   var focus: CGFloat?
+  var editingOffset: CGFloat?
   @State private var position = ScrollPosition()
+  @State private var visibleHeight: CGFloat = 0
 
   func body(content: Content) -> some View {
     content
       .scrollPosition($position)
+      .transaction { if focus != nil { $0.scrollContentOffsetAdjustmentBehavior = .disabled } }
       .onChange(of: focus) { reveal() }
       // The last rows can only move up once the keyboard has shortened the viewport.
-      .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.bottom } action: { _, _ in
+      .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
+        visibleHeight = height
         reveal()
       }
       .onChange(of: view, initial: true) {
@@ -151,11 +155,15 @@ struct BaseScroll: ViewModifier {
         horizontal ? scroll.contentOffset.x : scroll.contentOffset.y + scroll.contentInsets.top
       } action: { _, value in
         if view != nil { remember(max(0, value)) }
+        if focus != nil { reveal(current: value) }
       }
   }
 
-  private func reveal() {
-    // Leave the frozen column labels and half a row above the field, even on a short keyboard viewport.
-    if let focus { position.scrollTo(y: max(0, focus - 2 * Tokens.rowIos)) }
+  private func reveal(current: CGFloat? = nil) {
+    guard let focus, visibleHeight > 0 else { return }
+    let top = focus - 2 * Tokens.rowIos
+    let bottom = focus + Tokens.rowIos - visibleHeight
+    let y = min(top, max(editingOffset ?? offset, bottom))
+    if abs(max(0, y) - (current ?? offset)) > 0.5 { position.scrollTo(y: max(0, y)) }
   }
 }
