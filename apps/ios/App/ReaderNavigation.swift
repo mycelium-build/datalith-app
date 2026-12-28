@@ -58,9 +58,14 @@ final class ReaderNavigation {
     return note.text.utf16.count
   }
 
-  func apply(_ result: FileChange.Result, _ layout: PanelLayout) {
+  func closing(_ change: FileChange.Result) -> [NoteTabs.Closed] {
     tabs.save(place)
-    tabs.apply(result)
+    return tabs.closing(change)
+  }
+
+  func apply(_ result: FileChange.Result, _ layout: PanelLayout, restoring closed: [NoteTabs.Closed]) {
+    tabs.save(place)
+    tabs.apply(result, restoring: closed)
     recent = recent.compactMap(result.destination)
     let previous = drawer
     restore(layout)

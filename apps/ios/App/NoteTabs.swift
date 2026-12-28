@@ -85,7 +85,37 @@ struct NoteTabs {
     tabs[selected].replace(with: document, for: action)
   }
 
-  mutating func apply(_ change: FileChange.Result) {
+  struct Closed {
+    let index: Int
+    let selected: Bool
+    let tabCount: Int
+    let path: String
+    let tab: Tab
+  }
+
+  func closing(_ change: FileChange.Result) -> [Closed] {
+    tabs.enumerated().compactMap { index, tab in
+      guard let path = tab.document?.entry.path, change.destination(path) == nil else { return nil }
+      return Closed(index: index, selected: selected == index, tabCount: tabs.count, path: path, tab: tab)
+    }
+  }
+
+  private mutating func reopen(_ closed: [Closed], from change: FileChange.Result) {
+    var active = current.id
+    for item in closed {
+      guard let document = change.documents[item.path] else { continue }
+      if item.tabCount == closed.count && tabs.count == 1 && current.document == nil {
+        tabs.removeAll()
+      }
+      var tab = item.tab
+      tab.document = document
+      tabs.insert(tab, at: min(item.index, tabs.count))
+      if item.selected { active = tab.id }
+    }
+    selected = tabs.firstIndex { $0.id == active } ?? 0
+  }
+
+  mutating func apply(_ change: FileChange.Result, restoring closed: [Closed] = []) {
     func updated(_ bookmark: Bookmark) -> Bookmark? {
       guard let path = change.destination(bookmark.entry.path), let entry = change.folder.files[path]
       else { return nil }
@@ -102,6 +132,7 @@ struct NoteTabs {
       if let document = change.documents[path] { tabs[i].document = document }
       else if path != old { close(i) }
     }
+    if !closed.isEmpty { reopen(closed, from: change) }
     if let path = change.open, let next = change.documents[path] {
       open(next, for: .open(next.entry))
     }

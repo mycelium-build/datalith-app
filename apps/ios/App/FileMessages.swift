@@ -27,13 +27,13 @@ struct FileMessagePlacement: ViewModifier {
 struct FileMessages: View {
   let notices: [FileNotice]
   let dismiss: (UUID) -> Void
-  let undo: (FileChange, UUID) -> Void
+  let undo: (FileChange, FileNotice) -> Void
 
   var body: some View {
     VStack(spacing: Tokens.fib5) {
       ForEach(notices) { item in
         FileMessage(message: item.text, dismiss: { dismiss(item.id) },
-          undo: item.undo.map { option in { undo(option, item.id) } }, error: item.error, created: item.created)
+          undo: item.undo.map { option in { undo(option, item) } }, error: item.error, created: item.created)
       }
     }
   }
@@ -44,6 +44,7 @@ struct FileNotice: Identifiable {
   let created = ContinuousClock.now
   let text: String
   var undo: FileChange?
+  var closed: [NoteTabs.Closed] = []
   var error = false
 }
 

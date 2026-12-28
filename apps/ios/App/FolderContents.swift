@@ -57,12 +57,12 @@ struct FolderContents: View {
   }
 
   private func fileOperations(_ layout: PanelLayout) -> FileOperations {
-    FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
+    FileOperations(folder: folder, layout: layout, navigation: navigation,
       editing: draft != nil, inDrawer: !layout.split && navigation.panel(layout) == .files,
       afterEditing: { afterEditing(layout, then: $0) },
       shared: { directory.refresh(navigation, excluding: draft) },
       newTab: { navigate(.newTab($0), layout) },
-      complete: { changed($0, layout) })
+      complete: { changed($0, layout, restoring: $1) })
   }
 
   private func workspace(_ layout: PanelLayout) -> some View {
@@ -195,9 +195,9 @@ struct FolderContents: View {
     return layout.phone && navigation.barsHidden ? .hidden : .automatic
   }
 
-  private func changed(_ result: FileChange.Result, _ layout: PanelLayout) {
+  private func changed(_ result: FileChange.Result, _ layout: PanelLayout, restoring closed: [NoteTabs.Closed] = []) {
     directory.replace(result.folder)
-    navigation.apply(result, layout)
+    navigation.apply(result, layout, restoring: closed)
     expanded = Set(expanded.compactMap(result.destination))
     if let target = result.expand {
       var parent = target

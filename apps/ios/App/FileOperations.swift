@@ -3,13 +3,13 @@ import SwiftUI
 struct FileOperations: ViewModifier {
   let folder: OpenFolder
   let layout: PanelLayout
-  let opened: Set<String>
+  let navigation: ReaderNavigation
   let editing: Bool
   let inDrawer: Bool
   let afterEditing: (@escaping () -> Void) -> Void
   let shared: () -> Void
   let newTab: (Entry) -> Void
-  let complete: (FileChange.Result) -> Void
+  let complete: (FileChange.Result, [NoteTabs.Closed]) -> Void
 
   private enum Prompt: Identifiable {
     case name(String, TextKey, Entry?)
@@ -49,12 +49,12 @@ struct FileOperations: ViewModifier {
     guard !notices.isEmpty else { return nil }
     return FileMessages(notices: notices, dismiss: { id in
       notices.removeAll { $0.id == id }
-    }, undo: { operation, id in execute(operation, undoing: id) })
+    }, undo: { operation, item in execute(operation, undoing: item) })
   }
 
-  private func show(_ text: String, undo: FileChange? = nil, error: Bool = false) {
+  private func show(_ text: String, undo: FileChange? = nil, closed: [NoteTabs.Closed] = [], error: Bool = false) {
     if notices.count == 3 { notices.removeFirst() }
-    notices.append(FileNotice(text: text, undo: undo, error: error))
+    notices.append(FileNotice(text: text, undo: undo, closed: closed, error: error))
   }
 
   @ViewBuilder private func dialog(_ item: Prompt) -> some View {
@@ -135,21 +135,23 @@ struct FileOperations: ViewModifier {
     } catch { show("This file couldn’t be shared.", error: true) }
   }
 
-  private func execute(_ operation: FileChange, undoing id: UUID? = nil) {
-    afterEditing { commit(operation, undoing: id) }
+  private func execute(_ operation: FileChange, undoing notice: FileNotice? = nil) {
+    afterEditing { commit(operation, undoing: notice) }
   }
 
-  private func commit(_ operation: FileChange, undoing id: UUID?) {
+  private func commit(_ operation: FileChange, undoing notice: FileNotice?) {
     guard !busy else { return }
     busy = true
     Task {
       defer { busy = false }
       do {
+        let closed = notice?.closed ?? []
+        let opened = navigation.tabs.opened.union(closed.map(\.path))
         let result = try await Task.detached { [folder, opened] in
           try operation.execute(in: folder, opened: opened)
         }.value
-        complete(result)
-        report(operation, result, undoing: id)
+        report(operation, result, undoing: notice)
+        complete(result, closed)
       } catch {
         let issue = error as? VaultError ?? .Unavailable
         show(issue.message, error: true)
@@ -157,13 +159,15 @@ struct FileOperations: ViewModifier {
     }
   }
 
-  private func report(_ operation: FileChange, _ result: FileChange.Result, undoing id: UUID?) {
+  private func report(_ operation: FileChange, _ result: FileChange.Result, undoing notice: FileNotice?) {
     notices.removeAll { item in
       if case .move(let file, _) = item.undo { return result.destination(file.path) != file.path }
-      return item.id == id
+      return item.id == notice?.id
     }
-    if let path = result.removed { show("Deleted “\(path)”", undo: result.undo.map(FileChange.undo)) }
-    if case .move(let entry, let parent) = operation, let moved = result.moved, id == nil {
+    if let path = result.removed {
+      show("Deleted “\(path)”", undo: result.undo.map(FileChange.undo), closed: navigation.closing(result))
+    }
+    if case .move(let entry, let parent) = operation, let moved = result.moved, notice == nil {
       let name = parent.isEmpty ? folder.root.lastPathComponent : (parent as NSString).lastPathComponent
       let current = result.folder.children[parent]?.first { $0.path == moved.new }
       show("“\(entry.title)” is in \(name)", undo: current.map { .move($0, entry.parent) })
