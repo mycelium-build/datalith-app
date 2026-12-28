@@ -27,3 +27,13 @@ import UIKit
   editor.insertText("X")
   #expect(editor.text == "A Xpear and a pear. 🍐")
 }
+
+@MainActor @Test func movingLinesKeepsBothEmoji() throws {
+  let editor = UITextView()
+  editor.text = "- 🍎 Apples\n- 🍞 Bread"
+  let controls = EditorControls(path: "Food.md", catalog: try documentationCatalog())
+  controls.connect(editor)
+  editor.selectedRange = NSRange(location: 17, length: 0)
+  controls.format(.moveUp)
+  #expect(editor.text == "- 🍞 Bread\n- 🍎 Apples")
+}

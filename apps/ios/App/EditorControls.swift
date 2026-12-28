@@ -162,7 +162,8 @@ final class EditorControls {
     guard let editor, let edit else { return }
     let old = editor.text ?? ""
     let new = edit.source
-    let prefix = old.commonPrefix(with: new, options: .literal)
+    let count = zip(old, new).prefix { $0.0.utf8.elementsEqual($0.1.utf8) }.count
+    let prefix = old.prefix(count)
     let left = old.dropFirst(prefix.count)
     let right = new.dropFirst(prefix.count)
     let suffix = zip(left.reversed(), right.reversed()).prefix(while: {
