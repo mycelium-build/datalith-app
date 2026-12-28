@@ -69,19 +69,17 @@ struct TaskEditSheet: View {
   @Environment(\.scenePhase) private var phase
   private enum Field { case title, child }
   @State private var fields: TaskFields
-  @State private var initial: String
-  @State private var lastSave: String
+  let source: () -> String
   @State private var adding = false
   @State private var removing = false
   @State private var child = ""
   @FocusState private var focus: Field?
   let save: (String?) -> Void
-  let remove: () -> Void
+  let remove: (TaskDeletion) -> Void
 
-  init(row: TaskRow, source: String, save: @escaping (String?) -> Void, remove: @escaping () -> Void) {
-    _initial = State(initialValue: source)
-    _lastSave = State(initialValue: source)
-    _fields = State(initialValue: TaskFields(row: row, source: source))
+  init(row: TaskRow, source: @escaping () -> String, save: @escaping (String?) -> Void, remove: @escaping (TaskDeletion) -> Void) {
+    self.source = source
+    _fields = State(initialValue: TaskFields(row: row, source: source()))
     self.save = save
     self.remove = remove
   }
@@ -103,7 +101,11 @@ struct TaskEditSheet: View {
           } label: { Label { Text("Add a Subtask") } icon: { PixelIcon(.plus) } }
         }
         Section {
-          Button(role: .destructive) { removing = true; remove() } label: {
+          Button(role: .destructive) {
+            guard let change = fields.deletion(in: source()) else { save(nil); return }
+            removing = true
+            remove(change)
+          } label: {
             Label { Text("Delete").foregroundStyle(Colors.text) } icon: { PixelIcon(.trash).foregroundStyle(Colors.danger) }
           }
         } footer: {
@@ -129,14 +131,18 @@ struct TaskEditSheet: View {
 
   private func commit() {
     guard !removing else { return }
-    // Rebuild from the same snapshot so editing the subtask repeatedly never appends it twice.
-    var next = fields.apply(to: initial)
+    let current = source()
     let title = child.trimmingCharacters(in: .whitespaces)
-    if !title.isEmpty, let changed = next {
-      next = addSubtask(source: changed, line: fields.row.line, today: TaskDate.today, description: title)
+    guard fields.changed || !title.isEmpty else { return }
+    guard let line = fields.line(in: current), var next = fields.apply(to: current) else { save(nil); return }
+    if !title.isEmpty {
+      guard let added = addSubtask(source: next, line: line, today: TaskDate.today, description: title)
+      else { save(nil); return }
+      next = added
+      child = ""
+      adding = false
     }
-    guard next != lastSave else { return }
-    if let next { lastSave = next }
+    fields.accept(next, line: line)
     save(next)
   }
 }

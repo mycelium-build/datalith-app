@@ -15,26 +15,63 @@ enum TaskDate {
 }
 
 struct TaskFields {
-  let row: TaskRow
+  private(set) var row: TaskRow
+  private var original: String
   var text: String
   var priority: String
   var due: String
 
   init(row: TaskRow, source: String) {
     self.row = row
+    original = source
     text = taskDescription(source: source, line: row.line) ?? row.description
     priority = row.priority
     due = row.due
   }
 
+  var changed: Bool {
+    text != taskDescription(source: original, line: row.line) || priority != row.priority || due != row.due
+  }
+
+  mutating func accept(_ source: String, line: UInt64) {
+    original = source
+    row.line = line
+    row.priority = priority
+    row.due = due
+  }
+
+  func line(in source: String) -> UInt64? {
+    if original.utf8.elementsEqual(source.utf8) { return row.line }
+    let before = original.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    let target = before[Int(row.line)]
+    guard before.count(where: { $0.utf8.elementsEqual(target.utf8) }) == 1 else { return nil }
+    let after = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    let matches = after.indices.filter { after[$0].utf8.elementsEqual(target.utf8) }
+    return matches.count == 1 ? UInt64(matches[0]) : nil
+  }
+
+  func deletion(in source: String) -> TaskDeletion? {
+    guard let line = line(in: source), let change = deleteTask(source: source, line: line) else { return nil }
+    if !original.utf8.elementsEqual(source.utf8) {
+      guard let previous = deleteTask(source: original, line: row.line) else { return nil }
+      let before = original.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+      let after = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+      guard previous.removed.count == change.removed.count,
+        zip(previous.removed, change.removed).allSatisfy({ before[Int($0)].utf8.elementsEqual(after[Int($1)].utf8) })
+      else { return nil }
+    }
+    return change
+  }
+
   func apply(to source: String) -> String? {
-    guard var result = setTaskDescription(source: source, line: row.line, description: text) else { return nil }
+    guard let line = line(in: source),
+      var result = setTaskDescription(source: source, line: line, description: text) else { return nil }
     if priority != row.priority {
-      guard let changed = setTaskPriority(source: result, line: row.line, priority: priority) else { return nil }
+      guard let changed = setTaskPriority(source: result, line: line, priority: priority) else { return nil }
       result = changed
     }
     guard due != row.due else { return result }
-    return setTaskDue(source: result, line: row.line, due: due)
+    return setTaskDue(source: result, line: line, due: due)
   }
 }
 

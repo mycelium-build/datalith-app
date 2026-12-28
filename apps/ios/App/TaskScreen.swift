@@ -77,13 +77,14 @@ struct TaskScreen: View {
     }
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
-        TaskEditSheet(row: row, source: current, save: persist) {
-          if let change = deleteTask(source: current, line: row.line) {
-            if deleted.count == 3 { deleted.removeFirst() }
-            deleted.append(Removed(title: row.description, change: change))
-            editing = nil
-            persist(change.source)
-          }
+        TaskEditSheet(row: row, source: { current }, save: { next in
+          if let next { persist(next) }
+          else { failure = "The task changed or couldn’t be found. Check the list before trying again." }
+        }) { change in
+          if deleted.count == 3 { deleted.removeFirst() }
+          deleted.append(Removed(title: row.description, change: change))
+          editing = nil
+          persist(change.source)
         }
         .alert("Task Could Not Be Saved", isPresented: errorAlert) { retry } message: { Text(failure ?? "") }
       }
@@ -291,6 +292,7 @@ private final class TaskWrites {
   private(set) var pending: String?
   private(set) var failedSave = false
   private var running = false
+  private var expected: String?
 
   func submit(_ next: String, original: String, entry: Entry, vault: MobileVault,
     updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
@@ -301,17 +303,19 @@ private final class TaskWrites {
     failedSave = false
     Task {
       defer { running = false }
-      var saved = original
+      var saved = expected ?? original
       do {
         while let snapshot = pending {
           try await Task.detached { [saved] in
             try vault.save(path: entry.path, expected: saved, data: snapshot)
           }.value
           saved = snapshot
+          expected = nil
           updated(OpenDocument(entry: entry, content: .text(snapshot), headings: nil))
           if pending == snapshot { pending = nil }
         }
       } catch {
+        expected = saved
         failedSave = true
         failed(error)
       }
