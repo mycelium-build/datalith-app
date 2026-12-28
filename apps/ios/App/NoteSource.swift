@@ -107,6 +107,13 @@ struct ReadingRow {
   }
 }
 
+extension NoteSpan {
+  var showsLinkArrow: Bool {
+    guard case .external = link else { return false }
+    return link?.url(target: target) != nil
+  }
+}
+
 extension Destination {
   var path: String? {
     if case .local(let path) = self { return path }

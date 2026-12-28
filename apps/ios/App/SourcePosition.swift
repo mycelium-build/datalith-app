@@ -30,7 +30,7 @@ struct SourcePosition: ViewModifier {
     var result: [(CGRect, ReadingLink)] = []
     var start = 0
     for run in runs {
-      let end = start + run.value.utf16.count + (run.target?.hasPrefix("http") == true ? 1 : 0)
+      let end = start + run.value.utf16.count + (run.showsLinkArrow ? 1 : 0)
       defer { start = end }
       guard let link = run.link else { continue }
       let action = ReadingLink(destination: link, url: link.url(target: run.target), label: run.value)
@@ -58,7 +58,7 @@ struct SourcePosition: ViewModifier {
     var cursor = first.distance(to: index)
     for (i, run) in zip(runs.indices, runs) {
       let count = run.value.utf16.count
-      let extra = run.target?.hasPrefix("http") == true ? 1 : 0
+      let extra = run.showsLinkArrow ? 1 : 0
       if cursor < count + extra {
         guard run.link == nil else { return nil }
         let ns = run.value as NSString

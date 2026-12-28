@@ -114,7 +114,7 @@ extension Collection where Element == NoteSpan {
   var visibleText: String {
     map { span in
       if span.media != nil { return "\n" }
-      if case .external = span.link { return span.value + "↗" }
+      if span.showsLinkArrow { return span.value + "↗" }
       return span.value
     }.joined()
   }

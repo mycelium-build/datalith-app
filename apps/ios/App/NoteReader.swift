@@ -126,8 +126,7 @@ struct NoteText: View {
       if let link = run.link {
         let destination = link.url(target: run.target)
         let missing = destination == nil
-        let web = destination?.scheme == "https" || destination?.scheme == "http"
-        if web { part += AttributedString("↗") }
+        if run.showsLinkArrow { part += AttributedString("↗") }
         part.link = destination
         let mockBlue = Color(red: 22 / 255, green: 102 / 255, blue: 184 / 255)
         let standard = Preferences.shared.light?.variant.family == "Datalith"
