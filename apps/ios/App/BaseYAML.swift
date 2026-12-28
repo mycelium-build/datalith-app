@@ -27,16 +27,28 @@ struct BaseYAML: View {
               .multilineTextAlignment(.leading)
           }
         }
-        HStack(spacing: 0) {
-          key(.indent, "Indent") { draft.indent(increase: true) }
-          key(.outdent, "Outdent") { draft.indent(increase: false) }
-          ForEach([":", "-"], id: \.self) { token in
-            Button { draft.view?.insertText(token) } label: { Text(token).textStyle(.code).frame(maxWidth: .infinity) }
+        HStack(spacing: Tokens.fib8) {
+          HStack(spacing: 0) {
+            key(.indent, "Indent") { draft.indent(increase: true) }
+            key(.outdent, "Outdent") { draft.indent(increase: false) }
+            ForEach([":", "-"], id: \.self) { token in
+              Button { draft.view?.insertText(token) } label: { Text(token).textStyle(.code).frame(maxWidth: .infinity) }
+            }
+            key(.undo, "Undo") { draft.view?.undoManager?.undo() }.disabled(!draft.canUndo)
+            key(.redo, "Redo") { draft.view?.undoManager?.redo() }.disabled(!draft.canRedo)
           }
-          key(.undo, "Undo") { draft.view?.undoManager?.undo() }.disabled(!draft.canUndo)
-          key(.redo, "Redo") { draft.view?.undoManager?.redo() }.disabled(!draft.canRedo)
-        }
-        .padding(.horizontal, Tokens.fib8).glassEffect().padding(.bottom, Tokens.fib8)
+          .padding(.horizontal, Tokens.fib5).frame(maxWidth: 268).glassEffect()
+          Spacer(minLength: 0)
+          Button {
+            issue = validateBase(source: draft.text)
+            if let issue { draft.reveal(issue) } else { save(.definition(entry, original, draft.text)) }
+          } label: { PixelIcon(.check).frame(width: Tokens.iconMd, height: Tokens.iconMd) }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .tint(Colors.accent)
+            .accessibilityLabel("Save")
+        }.padding(.bottom, Tokens.fib5)
       }
       .padding(.horizontal, Tokens.fib13)
       .background(Colors.surface)
@@ -45,12 +57,6 @@ struct BaseYAML: View {
         ToolbarItem(placement: .cancellationAction) {
           Button(role: .cancel) {
             if draft.text.utf8.elementsEqual(original.utf8) { dismiss() } else { discard = true }
-          }
-        }
-        ToolbarItem(placement: .confirmationAction) {
-          Button(role: .confirm) {
-            issue = validateBase(source: draft.text)
-            if let issue { draft.reveal(issue) } else { save(.definition(entry, original, draft.text)) }
           }
         }
       }
@@ -86,10 +92,29 @@ struct BaseYAML: View {
 
   func textViewDidChange(_ view: UITextView) {
     text = view.text
+    if view.markedTextRange == nil { style(view) }
     DispatchQueue.main.async { [weak self] in
       self?.canUndo = view.undoManager?.canUndo == true
       self?.canRedo = view.undoManager?.canRedo == true
     }
+  }
+
+  func style(_ view: UITextView) {
+    let storage = view.textStorage
+    let range = NSRange(location: 0, length: storage.length)
+    storage.beginEditing()
+    storage.addAttribute(.foregroundColor, value: UIColor(Colors.text), range: range)
+    for match in text.matches(of: /(?m)^[ \t]*(?:-[ \t]+)?([^#:\n]+?):(?=\s|$)/) {
+      let key = NSRange(match.1.startIndex..<match.1.endIndex, in: text)
+      storage.addAttribute(.foregroundColor, value: UIColor(Colors.textLink), range: key)
+    }
+    for match in text.matches(of: /(?m)(?:^|[ \t])((?:true|false|null|ASC|DESC|-?\d+(?:\.\d+)?)\b|#[^\n]*)/) {
+      let token = NSRange(match.1.startIndex..<match.1.endIndex, in: text)
+      let color = match.1.hasPrefix("#") ? Colors.textMuted : Colors.prioBInk
+      storage.addAttribute(.foregroundColor, value: UIColor(color), range: token)
+    }
+    storage.endEditing()
+    view.typingAttributes[.foregroundColor] = UIColor(Colors.text)
   }
 
   func indent(increase: Bool) {
@@ -146,5 +171,6 @@ private struct YAMLSource: UIViewRepresentable {
   func updateUIView(_ view: CaretTextView, context: Context) {
     view.textColor = UIColor(Colors.text)
     view.font = TypeStyle.code.uiFont(at: size)
+    if view.markedTextRange == nil { draft.style(view) }
   }
 }
