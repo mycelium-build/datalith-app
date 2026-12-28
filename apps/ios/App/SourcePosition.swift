@@ -3,15 +3,48 @@ import SwiftUI
 /// Ask the displayed text for its glyphs so the tap follows actual line breaks and Dynamic Type.
 struct SourcePosition: ViewModifier {
   let runs: ArraySlice<NoteSpan>
-  let edit: (Int, Int) -> Void
+  let edit: ((Int, Int) -> Void)?
   @State private var layout: Text.Layout?
 
   func body(content: Content) -> some View {
     content
       .onPreferenceChange(Text.LayoutKey.self) { layout = $0.first?.layout }
       .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-        if let position = hit(tap.location) { edit(position.run, position.offset) }
+        if let edit, let position = hit(tap.location) { edit(position.run, position.offset) }
       })
+      .overlay(alignment: .topLeading) {
+        let links = self.links
+        ForEach(links.indices, id: \.self) { i in
+          let region = links[i]
+          Color.clear
+            .frame(width: region.rect.width, height: region.rect.height)
+            .modifier(region.action)
+            .offset(x: region.rect.minX, y: region.rect.minY)
+        }
+      }
+  }
+
+  private var links: [(rect: CGRect, action: ReadingLink)] {
+    guard runs.contains(where: { $0.link != nil }), let layout,
+      let first = layout.first?.first?.characterIndices.first else { return [] }
+    var result: [(CGRect, ReadingLink)] = []
+    var start = 0
+    for run in runs {
+      let end = start + run.value.utf16.count + (run.target?.hasPrefix("http") == true ? 1 : 0)
+      defer { start = end }
+      guard let link = run.link else { continue }
+      let action = ReadingLink(destination: link, url: link.url(target: run.target), label: run.value)
+      for line in layout {
+        var box = CGRect.null
+        for glyph in line.flatMap({ $0 }) {
+          if let index = glyph.characterIndices.first, (start..<end).contains(first.distance(to: index)) {
+            box = box.union(glyph.typographicBounds.rect)
+          }
+        }
+        if !box.isNull { result.append((box, action)) }
+      }
+    }
+    return result
   }
 
   private func hit(_ point: CGPoint) -> (run: Int, offset: Int)? {
@@ -35,5 +68,34 @@ struct SourcePosition: ViewModifier {
       cursor -= count + extra
     }
     return nil
+  }
+}
+
+struct ReadingLink: ViewModifier {
+  let destination: Destination
+  let url: URL?
+  let label: String
+  @Environment(\.openURL) private var openURL
+  @Environment(\.fileCommands) private var commands
+
+  func body(content: Content) -> some View {
+    Button {
+      if let url { openURL(url) }
+      else if case .missing(let target) = destination {
+        commands?.perform(.notice("“\(target)” doesn’t exist."))
+      } else { commands?.perform(.notice("This link is unavailable.")) }
+    } label: { content.contentShape(Rectangle()) }
+      .buttonStyle(.plain)
+      .accessibilityLabel(label)
+      .accessibilityAddTraits(.isLink)
+      .contextMenu {
+        if let url {
+          Button("Open") { openURL(url) }
+          if url.scheme == "datalith-reader" {
+            Button("Open in a New Tab") { commands?.perform(.openInTab(url)) }
+          }
+          Button("Copy Link") { commands?.perform(.copyDestination(url)) }
+        }
+      }
   }
 }

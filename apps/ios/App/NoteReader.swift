@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ReadingBlock: View {
   @Environment(\.readingMarks) private var marks
+  @Environment(\.fileCommands) private var commands
   let paragraph: ReadingRow
   var edit: ((Int, Int) -> Void)?
   let toggle: (UInt32) -> Void
@@ -56,7 +57,7 @@ struct ReadingBlock: View {
           .padding(Tokens.fib13)
           .textSelection(.enabled)
       }
-      Button { UIPasteboard.general.string = source } label: {
+      Button { commands?.perform(.copyCode(source)) } label: {
         PixelIcon(.copy).frame(width: Tokens.rowIos, height: Tokens.rowIos)
       }
       .buttonStyle(.plain)
@@ -138,11 +139,7 @@ struct NoteText: View {
     }
     let offset = runs[..<slice.startIndex].visibleText.utf16.count
     let body = Text(marks.marked(content, row: row, column: column, offset: offset)).textStyle(style)
-    if let edit {
-      body.modifier(SourcePosition(runs: slice, edit: edit))
-    } else {
-      body
-    }
+    body.modifier(SourcePosition(runs: slice, edit: edit))
   }
 
 }
@@ -212,9 +209,11 @@ struct PropertyCard: View {
     let label = Text(marks.text(item.displayText, row: row, column: column))
     if case .link(_, let destination) = item {
       if let url = destination.url(target: nil) {
-        Link(destination: url) { label.underline().foregroundStyle(Colors.textLink) }
+        label.underline().foregroundStyle(Colors.textLink)
+          .modifier(ReadingLink(destination: destination, url: url, label: item.displayText))
       } else {
         label.underline(pattern: .dot).foregroundStyle(Colors.textMuted)
+          .modifier(ReadingLink(destination: destination, url: nil, label: item.displayText))
       }
     } else {
       label

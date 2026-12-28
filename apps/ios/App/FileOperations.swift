@@ -79,6 +79,20 @@ struct FileOperations: ViewModifier {
 
   private func perform(_ command: FileCommand) {
     switch command {
+    case .notice(let message): show(message)
+    case .copyCode(let source):
+      UIPasteboard.general.string = source
+      show("Code copied")
+    case .copyDestination(let url):
+      if url.scheme == "datalith-reader" {
+        if let link = datalithLink(vault: folder.root.lastPathComponent, path: String(url.path(percentEncoded: false).dropFirst())) {
+          copy(link + (url.fragment.map { "#" + $0 } ?? ""))
+        }
+      } else { copy(url.absoluteString) }
+    case .openInTab(let url):
+      if let entry = folder.files[String(url.path(percentEncoded: false).dropFirst())] {
+        newTab(entry)
+      }
     case .copyPath(let entry): copy(entry.path)
     case .copyLink(let entry):
       if let link = datalithLink(vault: folder.root.lastPathComponent, path: entry.path) { copy(link) }
@@ -103,7 +117,7 @@ struct FileOperations: ViewModifier {
     case .delete(let entry): removing = entry
     case let .toggle(entry, source, offset): execute(.toggle(entry, source, offset))
     case .readOnly: show("Documentation is read-only.")
-    case .copyPath, .copyLink: break
+    case .copyPath, .copyLink, .notice, .copyCode, .copyDestination, .openInTab: break
     }
   }
 

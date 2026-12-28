@@ -12,6 +12,10 @@ enum FileCommand {
   case delete(Entry)
   case toggle(Entry, String, UInt32)
   case readOnly
+  case notice(String)
+  case copyCode(String)
+  case copyDestination(URL)
+  case openInTab(URL)
 }
 
 struct FileCommands {
