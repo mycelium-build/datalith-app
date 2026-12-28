@@ -35,7 +35,7 @@ struct NoteToolbar: ToolbarContent {
     ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) {
       history
     }
-    editTools
+    if !editing { editTools }
     if layout.split && !column { outlineToggle(.topBarPinnedTrailing) }
     if #available(iOS 27.1, *) {
       tabCount.axisBehavior(.verticalPreferred)

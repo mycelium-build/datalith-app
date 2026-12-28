@@ -177,12 +177,12 @@ struct FormattingKeyboard {
   }
 
   private func input(for editor: UITextView, controls: EditorControls) -> UIView {
-    let wide = editor.bounds.width >= 500
+    let width = editor.window?.bounds.width ?? editor.bounds.width
     let content = UIHostingConfiguration {
-      FormattingPad(controls: controls, wide: wide)
+      FormattingPad(controls: controls, wide: width >= 500)
     }.margins(.all, 0).makeContentView()
     let height = keyboardHeight
-    let frame = CGRect(x: 0, y: 0, width: editor.bounds.width, height: height > 100 ? height : 300)
+    let frame = CGRect(x: 0, y: 0, width: width, height: height > 100 ? height : 300)
     let input = UIInputView(frame: frame, inputViewStyle: .keyboard)
     content.translatesAutoresizingMaskIntoConstraints = false
     input.addSubview(content)

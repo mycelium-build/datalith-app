@@ -109,7 +109,7 @@ struct SourceEditor: UIViewRepresentable {
     view.keyboardDismissMode = .interactive
     view.smartQuotesType = .no
     view.smartDashesType = .no
-    view.text = draft.original
+    view.text = draft.source
     view.selectedRange = NSRange(location: draft.cursor, length: 0)
     view.initialCursor = draft.cursor
     controls.connect(view)

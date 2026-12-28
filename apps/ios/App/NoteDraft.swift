@@ -44,7 +44,6 @@ actor DraftWriter {
 final class NoteDraft {
   let entry: Entry
   @ObservationIgnored private(set) var cursor: Int
-  let original: String
   private let writer: DraftWriter
   @ObservationIgnored private weak var controls: EditorControls?
   @ObservationIgnored private var pending: Task<Void, Never>?
@@ -56,7 +55,6 @@ final class NoteDraft {
   init(entry: Entry, source: String, cursor: Int, vault: MobileVault) {
     self.entry = entry
     self.source = source
-    self.original = source
     self.cursor = min(cursor, source.utf16.count)
     writer = DraftWriter(vault: vault, path: entry.path, original: source)
   }

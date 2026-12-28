@@ -34,7 +34,7 @@ struct FolderContents: View {
       GeometryReader { proxy in
         let layout = PanelLayout(proxy: proxy)
         Group {
-          if let draft, !layout.tablet {
+          if let draft, !layout.tablet && !layout.split {
             editor(draft, layout)
           } else {
             workspace(layout)
@@ -115,7 +115,8 @@ struct FolderContents: View {
     .toolbar {
       if !layout.tablet || !hasViewTools { toolbar(layout) }
     }
-    .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
+    .toolbarVisibility(barVisibility(layout), for: .navigationBar)
+    .toolbarVisibility(draft != nil ? .hidden : barVisibility(layout), for: .bottomBar)
     .onChange(of: navigation.document?.entry.path) { preview = nil }
     .onChange(of: navigation.requested) { preview = nil }
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
