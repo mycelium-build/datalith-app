@@ -28,7 +28,9 @@ data class Recent(val uri: Uri, val name: String) {
     }
 }
 
-class RecentFolders(context: Context) {
+fun Context.vaultState(uri: Uri) = getSharedPreferences("vault-" + java.util.UUID.nameUUIDFromBytes(uri.toString().toByteArray()), Context.MODE_PRIVATE)
+
+class RecentFolders(private val context: Context) {
     private val prefs = context.getSharedPreferences("folder", 0)
     private val resolver = context.contentResolver
     var last: Uri?
@@ -72,6 +74,7 @@ class RecentFolders(context: Context) {
     }
 
     fun forget(uri: Uri) {
+        context.vaultState(uri).edit().clear().apply()
         store(read().filterNot { it.uri == uri })
         if (last == uri) last = null
         if (lastShare?.first == uri) lastShare = null

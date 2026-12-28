@@ -29,12 +29,28 @@ private enum class Option(val label: String, val prefix: String = "") {
 
 private fun String.slug() = trim().trimStart('+', '@').replace(Regex("\\s+"), "-")
 
-class NewTaskDraft {
+class NewTaskDraft(private val prefs: android.content.SharedPreferences, private val key: String) {
     private var field by mutableStateOf(TextFieldValue())
     private val values = mutableStateMapOf<Option, String>()
     private var saving by mutableStateOf(false)
     private var active by mutableStateOf<Option?>(null)
     private var query by mutableStateOf("")
+
+    init {
+        prefs.getString(key, null)?.let { raw ->
+            val saved = org.json.JSONObject(raw)
+            val text = saved.optString("text")
+            field = TextFieldValue(text, TextRange(text.length))
+            Option.entries.forEach { if (saved.has(it.name)) values[it] = saved.getString(it.name) }
+        }
+    }
+
+    private fun persist() {
+        val draft = org.json.JSONObject().put("text", field.text)
+        values.forEach { (option, value) -> draft.put(option.name, value) }
+        val saved = draft.toString().takeIf { field.text.isNotEmpty() || values.isNotEmpty() }
+        prefs.edit().putString(key, saved).apply()
+    }
 
     private fun input(): String {
         val text = field.text.trim()
@@ -65,15 +81,25 @@ class NewTaskDraft {
         commands.folder.ui.tasks.submit(page, source, next) { saved ->
             saving = false
             if (saved) {
+                persist()
                 added((next.count { it == '\n' } - 1).toULong())
                 if (field.text.isEmpty()) close()
             } else {
                 val restored = listOf(previous.text, field.text).filter(String::isNotEmpty).joinToString(" ")
                 field = TextFieldValue(restored, TextRange(restored.length))
                 values.putAll(options)
+                persist()
                 commands.notifyUser("Couldn’t add the task. Your draft is still here.")
             }
         }
+    }
+
+    private fun cancel(close: () -> Unit) {
+        if (active != null) return open(null)
+        field = TextFieldValue()
+        values.clear()
+        persist()
+        close()
     }
 
     private fun open(option: Option?) {
@@ -84,6 +110,7 @@ class NewTaskDraft {
     private fun choose(value: String) {
         val option = active ?: return
         if (value.isEmpty()) values.remove(option) else values[option] = value
+        persist()
         open(null)
     }
 
@@ -147,7 +174,7 @@ class NewTaskDraft {
                 }
                 Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
                     verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(::back) { PixelIcon("close", "Cancel") }
+                    IconButton({ cancel(close) }) { PixelIcon("close", "Cancel") }
                     val modifier = Modifier.weight(1f).focusRequester(focus).shadow(Tokens.fib3, CircleShape)
                     Input(option, modifier) { done(true) }
                     FilledIconButton({ done(false) }, Modifier.size(Tokens.barAndroid),
@@ -171,7 +198,7 @@ class NewTaskDraft {
             Option.Project, Option.Context -> TextField(query, { query = it }, modifier,
                 placeholder = { Text(option.label + " name") }, prefix = { Text(option.prefix) },
                 singleLine = true, shape = CircleShape, colors = findColors(), keyboardOptions = options, keyboardActions = actions)
-            else -> TextField(field, { field = it }, modifier, placeholder = { Text("New Task") },
+            else -> TextField(field, { field = it; persist() }, modifier, placeholder = { Text("New Task") },
                 singleLine = true, shape = CircleShape, colors = findColors(), keyboardOptions = options, keyboardActions = actions)
         }
     }
@@ -179,8 +206,12 @@ class NewTaskDraft {
 
 @Composable
 fun NewTask(page: Page, rows: List<TaskRow>, added: (ULong) -> Unit, close: () -> Unit) {
-    val ui = LocalFiles.current.folder.ui
-    ui.taskDrafts.getOrPut(page.entry.path) { NewTaskDraft() }.Composer(page, rows, added, close)
+    val folder = LocalFiles.current.folder
+    val tree = folder.provider?.tree ?: return
+    val context = LocalContext.current
+    folder.ui.taskDrafts.getOrPut(page.entry.path) {
+        NewTaskDraft(context.vaultState(tree), "task/" + page.entry.path)
+    }.Composer(page, rows, added, close)
 }
 
 private val stretch = CubicBezierEasing(.22f, 1.28f, .36f, 1f)

@@ -23,6 +23,25 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
+@Composable
+fun SaveOnLeave(save: () -> Unit) {
+    val latest by rememberUpdatedState(save)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(lifecycle, view) {
+        val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { if (!it) latest() }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) latest()
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+        lifecycle.addObserver(observer)
+        onDispose {
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
+            lifecycle.removeObserver(observer)
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val folders by viewModels<FolderPicker>()
 

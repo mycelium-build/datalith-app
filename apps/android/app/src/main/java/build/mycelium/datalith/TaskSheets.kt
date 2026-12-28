@@ -208,6 +208,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
         if (form.error != null && !sheet.isVisible) sheet.show()
     }
     ModalBottomSheet({ form.save(true) }, sheetState = sheet, containerColor = colors.surface) {
+        SaveOnLeave { form.save() }
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.fib13),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
