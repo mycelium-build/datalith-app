@@ -8,7 +8,6 @@ struct ThemeGallery: View {
   @State private var imported: [PersonalTheme] = []
   @State private var builtIn = builtInThemes()
   @State private var picking = false
-  @State private var removing: PersonalTheme?
   @State private var removed: DeletedTheme?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var added: String?
@@ -46,12 +45,6 @@ struct ThemeGallery: View {
     .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText, .data]) { selection in
       if case .success(let url) = selection { load(url) }
     }
-    .alert("Remove “\(removing?.family ?? "")”?", isPresented: Binding(
-      get: { removing != nil }, set: { if !$0 { removing = nil } }
-    ), presenting: removing) { family in
-      Button("Remove", role: .destructive) { remove(family) }
-      Button("Cancel", role: .cancel) {}
-    }
     .safeAreaInset(edge: .bottom) {
       if let failure {
         FileMessage(message: failure, dismiss: { self.failure = nil }, error: true)
@@ -70,7 +63,7 @@ struct ThemeGallery: View {
         ForEach(family.variants.filter { $0.dark == night }, id: \.name) { variant in
           HStack {
             tile(variant)
-            Button { removing = family } label: {
+            Button { remove(family) } label: {
               PixelIcon(.trash).foregroundStyle(Colors.danger)
                 .frame(width: Tokens.rowIos, height: Tokens.rowIos)
             }.accessibilityLabel("Remove \(family.family)")

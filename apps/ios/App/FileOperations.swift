@@ -115,7 +115,9 @@ struct FileOperations: ViewModifier {
     case .duplicate(let entry): execute(.duplicate(entry))
     case .newTab(let entry): newTab(entry)
     case .share(let entry): share(entry)
-    case .delete(let entry): removing = entry
+    case .delete(let entry):
+      if entry.folder && folder.children[entry.path]?.isEmpty == false { removing = entry }
+      else { execute(.delete(entry)) }
     case let .toggle(entry, source, offset): toggle(entry, source, offset)
     case .readOnly: show("Documentation is read-only.")
     case .copyPath, .copyLink, .notice, .copyCode, .copyDestination, .openInTab: break
