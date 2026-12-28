@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import build.mycelium.datalith.core.Entry
@@ -41,16 +42,7 @@ fun Library(folder: Folder, picker: FolderPicker) {
 private fun RestoreTab(folder: Folder, tabs: NoteTabs) {
     LaunchedEffect(tabs.current) {
         for (tab in tabs.all.sortedBy { it !== tabs.current }) {
-            val restored = tab.page?.takeIf { it.pending } ?: continue
-            try {
-                val next = folder.read(restored.entry)
-                if (tab.page === restored) tab.reload(next)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                if (tab.page === restored) tab.reload(null)
-                folder.ui.notices.add(Notice("Couldn’t reopen " + restored.entry.title, true))
-            }
+            folder.loadRestoredPage(tab)
         }
     }
 }
@@ -58,7 +50,8 @@ private fun RestoreTab(folder: Folder, tabs: NoteTabs) {
 @Composable
 private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
     var searching by rememberSaveable { mutableStateOf(false) }
-    var cards by rememberSaveable { mutableStateOf(false) }
+    var cards by remember { mutableStateOf<Offset?>(null) }
+    var opening by remember { mutableStateOf<Rect?>(null) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
     val tabs = folder.ui.tabs
     RestoreTab(folder, tabs)
@@ -103,8 +96,10 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         },
     ) {
         CompositionLocalProvider(LocalOpenPhoto provides { photo = it }) {
-            PageContent(folder, tab, requested != null, navigate, { writer.finishCell { searching = true } },
-                { writer.finishCell { cards = true } })
+            Box(Modifier.fillMaxSize().openFromCard(opening)) {
+                PageContent(folder, tab, requested != null, navigate, { writer.finishCell { searching = true } },
+                    { point -> writer.finishCell { opening = null; cards = point } })
+            }
         }
         photo?.let { PhotoViewer(it, panel == Panel.Closed) { photo = null } }
     }
@@ -113,7 +108,15 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         tab.passage = passage
         navigate(entry, Visit.Open)
     }
-    if (cards) OpenNotes(tabs) { cards = false }
+    cards?.let { button ->
+        OpenNotes(tabs, button, { bounds ->
+            opening = bounds
+            scope.launch {
+                withFrameNanos { }
+                cards = null
+            }
+        }) { cards = null }
+    }
 }
 
 @Composable
@@ -162,7 +165,7 @@ private fun LibraryBack(panel: Panel, tab: Tab, navigate: (Entry, Visit) -> Unit
 
 @Composable
 private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (Entry, Visit) -> Unit,
-    search: () -> Unit, openTabs: () -> Unit) {
+    search: () -> Unit, openTabs: (Offset) -> Unit) {
     val page = tab.page
     val commands = LocalFiles.current
     var addingTask by remember(tab, page) { mutableStateOf(false) }
@@ -173,11 +176,17 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
         page?.entry?.let(folder.ui::record)
         if (page?.indexing == true) folder.finishLinks(page)
     }
+    var showLoading by remember(page, loading) { mutableStateOf(false) }
+    LaunchedEffect(page, loading) {
+        if (loading || page?.pending == true) {
+            delay(180)
+            showLoading = true
+        }
+    }
     HighlightPassage(tab, find)
     CompositionLocalProvider(LocalFind provides find) {
         Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
-            if (page?.pending == true) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else if (page != null) key(tab.scroll) {
+            if (page != null && !page.pending) key(tab.scroll) {
                 when (page.entry.icon) {
                     "base" -> BasePage(page, tab.scroll, bars::show) { path ->
                         folder.files[path]?.let { navigate(it, Visit.Open) }
@@ -187,9 +196,22 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
                     else -> NoteScreen(folder, page, tab.scroll, navigate)
                 }
             }
-            else EmptyTab()
+            else if (page == null) EmptyTab()
             if (!find.visible && !addingTask) NavigationBars(folder, bars, navigate, search, openTabs) { addingTask = true }
-            if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (showLoading) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
+    }
+}
+
+suspend fun Folder.loadRestoredPage(tab: Tab) {
+    val restored = tab.page?.takeIf { it.pending } ?: return
+    try {
+        val next = read(restored.entry)
+        if (tab.page === restored) tab.reload(next)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        if (tab.page === restored) tab.reload(null)
+        ui.notices.add(Notice("Couldn’t reopen " + restored.entry.title, true))
     }
 }

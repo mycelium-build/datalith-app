@@ -136,11 +136,11 @@ private suspend fun AwaitPointerEventScope.trackPull(find: ViewFind, down: Point
 @Composable
 fun FindField(find: ViewFind) {
     val reveal by animateFloatAsState(find.pull ?: if (find.visible) 1f else 0f,
-        animationSpec = if (find.pull == null) tween(200) else snap())
+        animationSpec = if (find.pull == null) MaterialTheme.motionScheme.fastSpatialSpec() else snap())
     if (reveal == 0f && !find.visible) return
     Box(Modifier.clipToBounds().layout { measurable, constraints ->
         val field = measurable.measure(constraints)
-        val height = (field.height * reveal).roundToInt()
+        val height = (field.height * reveal.coerceIn(0f, 1f)).roundToInt()
         layout(field.width, height) { field.placeRelative(0, height - field.height) }
     }) {
         FindInput(find)

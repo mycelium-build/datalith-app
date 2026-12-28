@@ -7,10 +7,9 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import kotlin.math.abs
-import kotlin.math.sign
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,8 +22,16 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
+fun OpenNotes(tabs: NoteTabs, button: Offset, expand: (Rect) -> Unit, dismiss: () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { reveal.animateTo(1f, motion.defaultSpatialSpec()) }
     ModalBottomSheet(
+        modifier = Modifier.graphicsLayer {
+            transformOrigin = TransformOrigin(button.x / size.width, 1f)
+            scaleX = .65f + .35f * reveal.value
+            scaleY = scaleX
+        },
         onDismissRequest = dismiss, sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = colors.surfaceBar, contentColor = colors.text, scrimColor = colors.scrim,
@@ -38,8 +45,10 @@ fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
             ) {
                 items(tabs.all, key = { it.id }) { tab ->
                     val close = { tabs.close(tab) }
-                    Box(Modifier.animateItem().swipeToClose(close)) {
-                        NoteCard(tab.page, tabs.current === tab, { tabs.select(tab); dismiss() }, close)
+                    var bounds by remember { mutableStateOf(Rect.Zero) }
+                    Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())
+                        .onGloballyPositioned { bounds = it.boundsInWindow() }.swipeAway(close = close)) {
+                        NoteCard(tab.page, tabs.current === tab, { tabs.select(tab); expand(bounds) }, close)
                     }
                 }
             }
@@ -50,37 +59,6 @@ fun OpenNotes(tabs: NoteTabs, dismiss: () -> Unit) {
             ) { PixelIcon("plus", "New tab") }
         }
     }
-}
-
-@Composable
-private fun Modifier.swipeToClose(close: () -> Unit): Modifier {
-    var offset by remember { mutableFloatStateOf(0f) }
-    var width by remember { mutableIntStateOf(1) }
-    var settling by remember { mutableStateOf(false) }
-    val flick = with(LocalDensity.current) { 800.dp.toPx() }
-    return onSizeChanged { width = it.width }
-        .graphicsLayer {
-            translationX = offset
-            alpha = (1f - abs(offset) / width).coerceIn(0f, 1f)
-        }
-        .draggable(rememberDraggableState { offset += it }, Orientation.Horizontal,
-            enabled = !settling,
-            onDragStopped = { speed ->
-                val direction = when {
-                    abs(speed) >= flick -> speed.sign
-                    abs(offset) >= width / 3f -> offset.sign
-                    else -> 0f
-                }
-                settling = true
-                try {
-                    val motion = if (direction == 0f) spring<Float>(stiffness = Spring.StiffnessMedium)
-                        else tween(170, easing = FastOutLinearInEasing)
-                    animate(offset, width * direction, animationSpec = motion) { value, _ -> offset = value }
-                    if (direction != 0f) close()
-                } finally {
-                    settling = false
-                }
-            })
 }
 
 @Composable
@@ -135,5 +113,21 @@ private fun Page.preview(): String {
     return note?.paragraphs.orEmpty().asSequence().filterNot { it.rule }.take(8).joinToString("\n") { p ->
         if (p.table.isEmpty()) p.runs.joinToString("") { it.value }
         else p.table.take(4).joinToString("\n") { row -> row.joinToString(" · ") { cell -> cell.joinToString("") { it.value } } }
+    }
+}
+
+@Composable
+fun Modifier.openFromCard(bounds: Rect?): Modifier {
+    if (bounds == null || bounds.isEmpty) return this
+    val motion = MaterialTheme.motionScheme
+    val progress = remember(bounds) { Animatable(0f) }
+    LaunchedEffect(bounds) { progress.animateTo(1f, motion.fastSpatialSpec()) }
+    return graphicsLayer {
+        val remaining = 1f - progress.value
+        scaleX = 1f - (1f - bounds.width / size.width) * remaining
+        scaleY = scaleX
+        translationX = (bounds.center.x - size.width / 2) * remaining
+        translationY = (bounds.center.y - size.height / 2) * remaining
+        alpha = .6f + .4f * progress.value
     }
 }

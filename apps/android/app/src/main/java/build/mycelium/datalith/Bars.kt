@@ -12,6 +12,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -42,7 +44,7 @@ class Bars(private val scroll: LazyListState, private val density: Float) : Nest
 
 @Composable
 fun BoxScope.NavigationBars(
-    folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, search: () -> Unit, openTabs: () -> Unit,
+    folder: Folder, bars: Bars, navigate: (Entry, Visit) -> Unit, search: () -> Unit, openTabs: (androidx.compose.ui.geometry.Offset) -> Unit,
     addTask: () -> Unit,
 ) {
     val tabs = folder.ui.tabs
@@ -100,7 +102,8 @@ fun BoxScope.NavigationBars(
             Spacer(Modifier.weight(1f))
             Island {
                 IconButton(search) { PixelIcon("search", "Search vault") }
-                IconButton(onClick = openTabs, Modifier.semantics { contentDescription = "Open notes" }) {
+                var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                IconButton(onClick = { openTabs(origin) }, Modifier.onGloballyPositioned { origin = it.boundsInWindow().center }.semantics { contentDescription = "Open notes" }) {
                     Box(Modifier.size(Tokens.iconMd).border(Tokens.focusWidth, colors.text), Alignment.Center) {
                         Text(tabs.all.size.toString(), style = styles.caption)
                     }

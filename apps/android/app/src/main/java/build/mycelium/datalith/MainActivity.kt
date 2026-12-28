@@ -2,6 +2,8 @@ package build.mycelium.datalith
 
 import androidx.core.content.edit
 import android.app.Application
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.pointer.*
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -172,6 +174,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                     pending = next
                     next.loadTree()
                     restoreTabs(next)
+                    next.loadRestoredPage(next.ui.tabs.current)
                     next.ui.incomingPath = path
                     if (next.documentation && path == null) {
                         val page = next.read(next.files.getValue("Welcome.md"))
@@ -242,13 +245,14 @@ private fun FolderScreen(picker: FolderPicker) {
     val choose = { picker.switcher = false; launcher.launch(null) }
     val folder = picker.folder
     when {
-        picker.loading || picker.failure != null -> OpeningFolder(picker, choose)
+        picker.failure != null || (picker.loading && folder == null) -> OpeningFolder(picker, choose)
         folder == null -> {
             Home(picker, choose)
             IncomingLinkDialog(picker, null)
         }
         else -> key(folder) { Library(folder, picker) }
     }
+    if (picker.loading && folder != null) SwitchingFolder(picker)
     if (picker.switcher) VaultSwitcher(picker, choose)
 }
 
@@ -288,4 +292,18 @@ fun IncomingLinkDialog(picker: FolderPicker, files: FileCommands?) {
             else files.beforeOpeningLink { picker.open(target, path = link.path) }
         }) { Text("Open") } },
         dismissButton = { TextButton(dismiss) { Text("Cancel") } })
+}
+
+@Composable
+private fun SwitchingFolder(picker: FolderPicker) {
+    var progress by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(180); progress = true }
+    BackHandler { picker.cancelOpening() }
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }) {
+        if (progress) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())
+    }
 }
