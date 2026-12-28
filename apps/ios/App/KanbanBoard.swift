@@ -2,6 +2,7 @@ import SwiftUI
 
 struct KanbanBoard<Card: View>: View {
   let sections: [BaseSection]
+  let place: BasePlace
   let request: BaseRequest
   let width: CGFloat
   let wide: Bool
@@ -28,6 +29,7 @@ struct KanbanBoard<Card: View>: View {
 
   var body: some View {
     let target = destination
+    let initialX = place.horizontal
     ScrollView(.horizontal) {
       HStack(alignment: .top, spacing: Tokens.fib13) {
         ForEach(sections) { section in
@@ -39,7 +41,11 @@ struct KanbanBoard<Card: View>: View {
     }
     .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
     .scrollPosition($position)
-    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in offset = x }
+    .onChange(of: ObjectIdentifier(place), initial: true) { position.scrollTo(x: initialX) }
+    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in
+      offset = x
+      place.scrollX(max(0, x))
+    }
     .overlay(alignment: .topLeading) {
       if let lift {
         card(lift.row)
@@ -71,6 +77,9 @@ struct KanbanBoard<Card: View>: View {
           }
         }
       }
+      .modifier(BaseScroll(view: section.id, horizontal: false, offset: place.columns[section.id] ?? 0) {
+        place.scroll(section.id, to: $0)
+      })
       if writable, let column = section.board, let target = request.boardColumn(column: column) {
         if let reason = target.createReason {
           Text(reason).textStyle(.caption).foregroundStyle(Colors.textMuted)

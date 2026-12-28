@@ -283,7 +283,7 @@ struct FolderContents: View {
           top: top, hideBars: navigation.hideBars, updated: navigation.update)
       } else {
         BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
-          top: top, opened: navigation.tabs.opened, hideBars: navigation.hideBars,
+          top: top, opened: navigation.tabs.opened, place: navigation.tabs.current.base, hideBars: navigation.hideBars,
           cell: cell, setCell: { cell = $0 }, finishCell: finishCell,
           open: { path in
             if let entry = folder.files[path] { navigate(.open(entry), layout) }

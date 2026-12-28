@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BaseRows: View {
   let data: BaseSnapshot
+  let place: BasePlace
   @Binding var options: BaseOptions
   let edit: BaseCellEdit?
   let vault: MobileVault
@@ -43,7 +44,7 @@ struct BaseRows: View {
         }
       }
     case .kanban:
-      KanbanBoard(sections: sections, request: data.request, width: width, wide: wide,
+      KanbanBoard(sections: sections, place: place, request: data.request, width: width, wide: wide,
         destinations: destinations(sections),
         writable: writable, moving: moving, card: cardBody, open: open, create: create, move: move)
     case .graph: EmptyView()
@@ -85,6 +86,7 @@ struct BaseRows: View {
       .id(data.view.name)
       .frame(minWidth: width, alignment: .leading)
     }
+    .modifier(BaseScroll(view: data.view.name, horizontal: true, offset: place.horizontal, remember: place.scrollX))
     .onScrollPhaseChange { _, phase in
       if phase == .interacting { endEditing() }
     }

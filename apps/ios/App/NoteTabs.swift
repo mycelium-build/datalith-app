@@ -22,12 +22,14 @@ struct NoteTabs {
   struct Bookmark {
     let entry: Entry
     let place: ReadingPlace
+    let base: BasePlace
   }
 
   struct Tab: Identifiable {
     let id = UUID()
     var document: OpenDocument?
     var place = ReadingPlace.offset(0)
+    var base = BasePlace()
     var past: [Bookmark] = []
     var future: [Bookmark] = []
 
@@ -40,20 +42,26 @@ struct NoteTabs {
       }
     }
 
+    private mutating func restore(_ bookmark: Bookmark) {
+      place = bookmark.place
+      base = bookmark.base
+    }
+
     mutating func replace(with next: OpenDocument, for action: Action) {
       if let document {
-        let current = Bookmark(entry: document.entry, place: place)
+        let current = Bookmark(entry: document.entry, place: place, base: base)
         switch action {
         case .back:
           future.append(current)
-          place = past.removeLast().place
+          restore(past.removeLast())
         case .forward:
           past.append(current)
-          place = future.removeLast().place
+          restore(future.removeLast())
         case .open, .newTab, .heading, .result:
           past.append(current)
           future.removeAll()
           place = .offset(0)
+          base = BasePlace()
         }
       }
       if case .heading(_, let name) = action,
@@ -81,7 +89,7 @@ struct NoteTabs {
     func updated(_ bookmark: Bookmark) -> Bookmark? {
       guard let path = change.destination(bookmark.entry.path), let entry = change.folder.files[path]
       else { return nil }
-      return Bookmark(entry: entry, place: bookmark.place)
+      return Bookmark(entry: entry, place: bookmark.place, base: bookmark.base)
     }
     for i in tabs.indices.reversed() {
       tabs[i].past = tabs[i].past.compactMap(updated)

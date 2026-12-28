@@ -92,3 +92,59 @@ extension BaseKind {
     }
   }
 }
+
+// Each history entry owns its view. Record motion without redrawing the tab bar on every frame.
+@Observable final class BasePlace {
+  private(set) var name: String?
+  private(set) var options = BaseOptions()
+  @ObservationIgnored private(set) var horizontal: CGFloat = 0
+  @ObservationIgnored private(set) var vertical: CGFloat = 0
+  @ObservationIgnored private(set) var columns: [String: CGFloat] = [:]
+  @ObservationIgnored private var source: String?
+  @ObservationIgnored private(set) var barsHidden = false
+
+  var settings: Binding<BaseOptions> {
+    Binding(get: { self.options }, set: { self.options = $0 })
+  }
+
+  func load(_ source: String) {
+    if let previous = self.source, source != previous { select(nil) }
+    self.source = source
+  }
+
+  func hideBars(_ hide: Bool) { barsHidden = hide }
+  func scrollX(_ x: CGFloat) { horizontal = x }
+  func scrollY(_ y: CGFloat) { vertical = y }
+  func scroll(_ column: String, to y: CGFloat) { columns[column] = y }
+
+  func select(_ name: String?) {
+    self.name = name
+    options = BaseOptions()
+    horizontal = 0
+    vertical = 0
+    columns = [:]
+  }
+}
+
+struct BaseScroll: ViewModifier {
+  let view: String?
+  let horizontal: Bool
+  let offset: CGFloat
+  let remember: (CGFloat) -> Void
+  @State private var position = ScrollPosition()
+
+  func body(content: Content) -> some View {
+    content
+      .scrollPosition($position)
+      .onChange(of: view, initial: true) {
+        guard view != nil else { return }
+        if horizontal { position.scrollTo(x: offset) }
+        else { position.scrollTo(y: offset) }
+      }
+      .onScrollGeometryChange(for: CGFloat.self) { scroll in
+        horizontal ? scroll.contentOffset.x : scroll.contentOffset.y + scroll.contentInsets.top
+      } action: { _, value in
+        if view != nil { remember(max(0, value)) }
+      }
+  }
+}

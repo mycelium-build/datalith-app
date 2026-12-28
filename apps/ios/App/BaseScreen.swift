@@ -8,6 +8,7 @@ struct BaseScreen: View {
   let tabletToolbar: NoteToolbar?
   let top: CGFloat
   let opened: Set<String>
+  let place: BasePlace
   let hideBars: (Bool) -> Void
   let cell: BaseCellEdit?
   let setCell: (BaseCellEdit?) -> Void
@@ -15,8 +16,6 @@ struct BaseScreen: View {
   let open: (String) -> Void
   let changed: (FileChange.Result) -> Void
   @State private var data: BaseSnapshot?
-  @State private var viewName: String?
-  @State private var options = BaseOptions()
   @State private var issue: String?
   @State private var failure: String?
   @State private var yaml = false
@@ -45,8 +44,8 @@ struct BaseScreen: View {
       tools
       if let tabletToolbar { tabletToolbar }
     }
-    .task(id: Request(source: source, name: viewName, revision: folder.revision)) { await load() }
-    .onChange(of: options.group) { options.collapsed.removeAll() }
+    .task(id: Request(source: source, name: place.name, revision: folder.revision)) { await load() }
+    .onChange(of: place.options.group) { place.settings.wrappedValue.collapsed.removeAll() }
     .fullScreenCover(isPresented: $yaml) {
       BaseYAML(entry: entry, original: source, save: write)
         .disabled(saving)
@@ -59,11 +58,11 @@ struct BaseScreen: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Tokens.fib13) {
         if finding {
-          FindInView(query: $options.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
+          FindInView(query: place.settings.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
         }
         header(data)
         if let data {
-          BaseRows(data: data, options: $options, edit: cell, vault: folder.vault, select: { key in
+          BaseRows(data: data, place: place, options: place.settings, edit: cell, vault: folder.vault, select: { key in
             guard key != cell?.key else { return }
             finishCell { setCell(BaseCellEdit(key, in: data)) }
           }, endEditing: { finishCell {} }, open: open,
@@ -81,7 +80,10 @@ struct BaseScreen: View {
       .frame(height: data?.view.kind == .kanban ? max(Tokens.rowIos * 5, size.height - top) : nil, alignment: .top)
     }
     .contentMargins(.top, top, for: .scrollContent)
-    .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars, onDrag: { finishCell {} }) {
+    .modifier(BaseScroll(view: data?.view.name, horizontal: false, offset: place.vertical, remember: place.scrollY))
+    .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: { hidden in
+      if data != nil { hideBars(hidden) }
+    }, onDrag: { finishCell {} }) {
       finding = true
     })
     .safeAreaInset(edge: .bottom) {
@@ -99,12 +101,12 @@ struct BaseScreen: View {
       if let snapshot {
         HStack {
           BaseViewMenu(views: snapshot.views, current: snapshot.view, select: selectView)
-          if !options.filters.isEmpty {
+          if !place.options.filters.isEmpty {
             ScrollView(.horizontal) {
               HStack {
-                ForEach(options.filters.keys.sorted(), id: \.self) { key in
-                  if let value = options.filters[key] {
-                    Button { finishCell { options.filters[key] = nil } } label: {
+                ForEach(place.options.filters.keys.sorted(), id: \.self) { key in
+                  if let value = place.options.filters[key] {
+                    Button { finishCell { place.settings.wrappedValue.filters[key] = nil } } label: {
                       HStack {
                         Text(value.isEmpty ? "Empty" : value)
                         PixelIcon(.close, size: Tokens.iconSm)
@@ -122,11 +124,10 @@ struct BaseScreen: View {
 
   private func selectView(_ name: String) {
     finishCell {
-      options = BaseOptions()
       findingNode = false
       finding = false
       hideBars(false)
-      viewName = name
+      place.select(name)
     }
   }
 
@@ -136,7 +137,7 @@ struct BaseScreen: View {
         if data.graph != nil {
           Button { fit += 1 } label: { PixelIcon(.fit) }.accessibilityLabel("Fit")
         }
-        BaseMenu(data: data, options: $options, find: { findingNode = true },
+        BaseMenu(data: data, options: place.settings, find: { findingNode = true },
           yaml: { finishCell { yaml = true } }, writable: !folder.readOnly)
           .disabled(cell != nil)
       }
@@ -151,7 +152,9 @@ struct BaseScreen: View {
 
   private func load() async {
     issue = nil
-    let request = folder.catalog.graphView(source: source, selectedName: viewName)
+    place.load(source)
+    if !place.options.query.isEmpty { finding = true }
+    let request = folder.catalog.graphView(source: source, selectedName: place.name)
     while request.state() == .loading && !Task.isCancelled {
       try? await Task.sleep(for: .milliseconds(35))
     }
@@ -179,7 +182,7 @@ struct BaseScreen: View {
         let result = try await Task.detached { [folder, opened] in
           try change.apply(folder, opened: opened)
         }.value
-        if case .definition = change { viewName = nil; options = BaseOptions(); yaml = false }
+        if case .definition = change { place.select(nil); yaml = false }
         changed(result)
         failure = result.warning
       } catch {

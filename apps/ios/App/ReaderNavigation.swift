@@ -22,6 +22,7 @@ final class ReaderNavigation {
   func closeDrawer() { drawer = nil }
 
   func hideBars(_ hidden: Bool) {
+    if document?.entry.icon == "base" { tabs.current.base.hideBars(hidden) }
     if barsHidden != hidden { withAnimation(.easeInOut(duration: 0.22)) { barsHidden = hidden } }
   }
 
@@ -162,7 +163,7 @@ final class ReaderNavigation {
       recent = Array(recent.prefix(20))
     }
     requested = nil
-    barsHidden = false
+    barsHidden = layout.phone && tabs.current.base.barsHidden
     drawer = nil
     place = tabs.current.place
     position = ScrollPosition(idType: Int.self)
