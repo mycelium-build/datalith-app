@@ -46,19 +46,22 @@ impl CatalogDatabase {
                    LIMIT ?3";
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let excluded = excluded.map(str::to_string);
-        let connection = self.connection().await?;
-        let mut rows = connection
-            .query(sql, turso::params![query, excluded, limit])
-            .await?;
-        let mut matches = Vec::new();
-        while let Some(row) = rows.next().await? {
-            matches.push(WikiLinkMatch {
-                path: row.get::<String>(0)?,
-                label: row.get::<String>(1)?,
-                detail: row.get::<Option<String>>(2)?,
-            });
-        }
-        Ok(matches)
+        self.db
+            .read(async |connection| {
+                let mut rows = connection
+                    .query(sql, turso::params![query, excluded, limit])
+                    .await?;
+                let mut matches = Vec::new();
+                while let Some(row) = rows.next().await? {
+                    matches.push(WikiLinkMatch {
+                        path: row.get::<String>(0)?,
+                        label: row.get::<String>(1)?,
+                        detail: row.get::<Option<String>>(2)?,
+                    });
+                }
+                Ok(matches)
+            })
+            .await
     }
 
     /// Resolves the target to insert for an accepted suggestion.
@@ -81,10 +84,12 @@ impl CatalogDatabase {
                    WHERE path <> ?1 \
                      AND label_key = ?2 \
                    LIMIT 1";
-        let connection = self.connection().await?;
-        let mut rows = connection
-            .query(sql, turso::params![path, label.to_lowercase()])
-            .await?;
-        Ok(rows.next().await?.is_some())
+        let lowered = label.to_lowercase();
+        self.db
+            .read(async |connection| {
+                let mut rows = connection.query(sql, turso::params![path, lowered]).await?;
+                Ok(rows.next().await?.is_some())
+            })
+            .await
     }
 }

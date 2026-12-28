@@ -5,8 +5,9 @@ use std::sync::{Arc, mpsc};
 use anyhow::{Context, Result, anyhow};
 use notify::{RecursiveMode, Watcher};
 
-use super::{CATALOG_WORKER_STACK_SIZE, CatalogEvent, CatalogInner, CatalogState};
+use super::{CatalogEvent, CatalogInner, CatalogState};
 use crate::DATALITH_DIR_NAME;
+use crate::db::WORKER_STACK_SIZE;
 use crate::source::VaultSource;
 use datalith_core::file_types::RegisteredFileTypes;
 
@@ -93,7 +94,7 @@ fn spawn_reconciler(
     let weak = Arc::downgrade(inner);
     std::thread::Builder::new()
         .name("vault-catalog-reconciler".into())
-        .stack_size(CATALOG_WORKER_STACK_SIZE)
+        .stack_size(WORKER_STACK_SIZE)
         .spawn(move || {
             while let Ok(event) = receiver.recv() {
                 let Some(inner) = weak.upgrade() else { break };
