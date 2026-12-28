@@ -496,3 +496,20 @@ fn undo_the_older_task_first() {
     assert_eq!(first, "Task one\nTask two\n");
     assert_eq!(undo_task_deletion(&first, three).unwrap(), original);
 }
+
+#[test]
+fn deadlines_and_priority_keep_the_original_task_lines_and_parents() {
+    let source = "(A) Later due:2027-01-21\n(B) Parent\n  (A) Child due:2027-01-02\n(B) Other due:2027-01-04\n(A) First due:2027-01-09\nx (A) Already done";
+    let list = tasks(
+        source,
+        TextKey::Incomplete,
+        "A",
+        TextKey::DueDate,
+        false,
+        "",
+    );
+    assert_eq!(
+        list.rows.iter().map(|r| r.line).collect::<Vec<_>>(),
+        [4, 0, 1, 2]
+    );
+}
