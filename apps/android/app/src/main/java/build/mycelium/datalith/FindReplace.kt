@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.text.Spanned
+import androidx.core.view.doOnPreDraw
 import androidx.compose.ui.layout.onSizeChanged
 import android.text.style.BackgroundColorSpan
 import androidx.compose.foundation.layout.*
@@ -22,28 +23,36 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
     val results = remember(query) { TextMatches(query) }
     val matches = remember(source, results) { results.find(source) }
     val current = results.current(matches)
+    var keepPlace by remember(results) { mutableStateOf(false) }
     val palette = colors
     val files = LocalFiles.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     DisposableEffect(files) { onDispose { files.findHeight = androidx.compose.ui.unit.Dp(0f) } }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    DisposableEffect(matches, current) {
+    DisposableEffect(matches, current, keepPlace) {
         matches.forEach { range ->
             val ink = if (range == current) palette.highlight else palette.textSelection
             field.text.setSpan(Hit(ink.toArgb()), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        current?.let { field.reveal(it) }
+        if (!keepPlace) current?.let { field.reveal(it) }
         onDispose {
             field.text.getSpans(0, field.length(), Hit::class.java).forEach(field.text::removeSpan)
         }
     }
+    fun step(delta: Int) {
+        keepPlace = false
+        results.step(matches, delta)
+    }
     fun replace(all: Boolean) {
         current ?: return
+        keepPlace = all
         val updated = if (all) source.replace(query, replacement, ignoreCase = true)
             else source.replaceRange(current, replacement)
-        val cursor = if (all) 0u else (current.first + replacement.length).toUInt()
-        field.applyChange(EditorChange(updated, cursor, cursor))
-        results.selectAfter(updated, cursor.toInt())
+        val cursor = if (all) field.replaceKeepingPlace(updated, matches, replacement.length)
+        else (current.first + replacement.length).also {
+            field.applyChange(EditorChange(updated, it.toUInt(), it.toUInt()))
+        }
+        results.selectAfter(updated, cursor)
         if (all) {
             val label = if (matches.size == 1) "match" else "matches"
             files.notifyUser("Replaced " + matches.size + " " + label, false)
@@ -53,11 +62,11 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
                 keyboardOptions = searchKeyboard,
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { results.step(matches, 1) }),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { step(1) }),
                 singleLine = true, placeholder = { Text("Find") }, shape = CircleShape, colors = findColors())
             Text(if (current == null) "0/0" else "${results.position(matches) + 1}/${matches.size}", style = styles.caption)
-            IconButton({ results.step(matches, -1) }, enabled = current != null) { PixelIcon("chevron-up", "Previous") }
-            IconButton({ results.step(matches, 1) }, enabled = current != null) { PixelIcon("chevron-down", "Next") }
+            IconButton({ step(-1) }, enabled = current != null) { PixelIcon("chevron-up", "Previous") }
+            IconButton({ step(1) }, enabled = current != null) { PixelIcon("chevron-down", "Next") }
             IconButton(close) { PixelIcon("close", "Close find") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -67,6 +76,28 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
             IconButton({ replace(true) }, enabled = current != null) { PixelIcon("replace-all", "Replace all") }
         }
     }
+}
+
+private fun SourceField.replaceKeepingPlace(updated: String, matches: List<IntRange>, size: Int): Int {
+    val lines = layout
+    val first = lines.getLineForVertical(scrollY)
+    val offset = scrollY - lines.getLineTop(first)
+    fun mapped(position: Int): Int {
+        var result = position
+        for (match in matches) {
+            if (match.first >= position) break
+            result += size - (minOf(position, match.last + 1) - match.first)
+        }
+        return result
+    }
+    val start = mapped(lines.getLineStart(first))
+    val cursor = mapped(lines.getLineStart(lines.getLineForVertical(scrollY + height / 2)))
+    applyChange(EditorChange(updated, cursor.toUInt(), cursor.toUInt()))
+    doOnPreDraw {
+        val top = layout.getLineTop(layout.getLineForOffset(start)) + offset
+        scrollTo(0, top.coerceAtMost((layout.height - height).coerceAtLeast(0)))
+    }
+    return cursor
 }
 
 private fun SourceField.reveal(range: IntRange) {
