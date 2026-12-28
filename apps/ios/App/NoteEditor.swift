@@ -114,6 +114,7 @@ struct SourceEditor: UIViewRepresentable {
     view.smartDashesType = .no
     view.text = draft.original
     view.selectedRange = NSRange(location: draft.cursor, length: 0)
+    view.initialCursor = draft.cursor
     controls.connect(view)
     draft.connect(controls)
     view.delegate = context.coordinator
@@ -143,6 +144,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
+      draft.rememberCursor(textView.selectedRange.location)
       DispatchQueue.main.async { [weak self] in self?.controls.refresh() }
     }
 
@@ -194,13 +196,40 @@ struct SourceEditor: UIViewRepresentable {
 
 final class CaretTextView: UITextView {
   private var lastViewport = CGSize.zero
+  var initialCursor: Int?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    let center = NotificationCenter.default
+    center.removeObserver(self, name: UIResponder.keyboardDidShowNotification, object: nil)
+    if window != nil, initialCursor != nil {
+      center.addObserver(self, selector: #selector(keyboardReady), name: UIResponder.keyboardDidShowNotification, object: nil)
+    }
+  }
+
+  @objc private func keyboardReady() {
+    guard isFirstResponder, initialCursor != nil else { return }
+    revealCursor()
+    initialCursor = nil
+  }
+
+  private func revealCursor() {
+    guard initialCursor == selectedRange.location, let start = selectedTextRange?.start else {
+      scrollRangeToVisible(selectedRange)
+      return
+    }
+    let y = caretRect(for: start).midY - bounds.height * 0.45
+    let limit = contentSize.height - bounds.height + adjustedContentInset.bottom
+    setContentOffset(CGPoint(x: 0, y: max(-adjustedContentInset.top, min(limit, y))), animated: false)
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()
     guard window != nil else { return }
+    if isDragging { initialCursor = nil }
     if lastViewport != bounds.size {
       lastViewport = bounds.size
-      if isFirstResponder { scrollRangeToVisible(selectedRange) }
+      if initialCursor != nil || isFirstResponder { revealCursor() }
     }
   }
 }

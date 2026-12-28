@@ -43,7 +43,7 @@ actor DraftWriter {
 @MainActor @Observable
 final class NoteDraft {
   let entry: Entry
-  let cursor: Int
+  @ObservationIgnored private(set) var cursor: Int
   let original: String
   private let writer: DraftWriter
   @ObservationIgnored private weak var controls: EditorControls?
@@ -61,6 +61,7 @@ final class NoteDraft {
     writer = DraftWriter(vault: vault, path: entry.path, original: source)
   }
 
+  func rememberCursor(_ location: Int) { if location != NSNotFound { cursor = location } }
   func connect(_ controls: EditorControls) { self.controls = controls }
   func jump(_ offset: Int) { controls?.jump(offset) }
 

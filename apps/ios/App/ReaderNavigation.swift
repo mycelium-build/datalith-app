@@ -74,10 +74,14 @@ final class ReaderNavigation {
     barsHidden = false
   }
 
-  func reloaded(_ documents: [OpenDocument], select path: String, layout: PanelLayout) {
+  func reloaded(_ documents: [OpenDocument], select path: String, cursor: Int, layout: PanelLayout) {
     for item in documents { tabs.reload(item) }
     if path != document?.entry.path, let item = documents.first(where: { $0.entry.path == path }) {
       tabs.open(item, for: .open(item.entry))
+    }
+    if let note = document?.source {
+      let row = note.paragraphs.lastIndex { Int($0.block.sourceStart) <= cursor }
+      tabs.save(row.map { .paragraph($0, anchor: 0.15) } ?? .offset(0))
     }
     restore(layout)
   }

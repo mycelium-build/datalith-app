@@ -244,7 +244,7 @@ struct FolderContents: View {
       }.value
       guard documents.contains(where: { $0.entry.path == path }) else { throw VaultError.Unavailable }
       directory.replace(updated)
-      navigation.reloaded(documents, select: path, layout: layout)
+      navigation.reloaded(documents, select: path, cursor: draft.cursor, layout: layout)
       self.draft = nil
       return true
     } catch {
