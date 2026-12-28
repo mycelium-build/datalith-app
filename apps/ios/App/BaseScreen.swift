@@ -20,6 +20,8 @@ struct BaseScreen: View {
   @State private var issue: String?
   @State private var failure: String?
   @State private var yaml = false
+  @State private var conflict = false
+  private var storedDraft: FileDraft<YAMLDraft> { FileDraft(folder, entry) }
   @State private var finding = false
   @State private var saving = false
   @State private var moving = false
@@ -47,8 +49,19 @@ struct BaseScreen: View {
     }
     .task(id: Request(source: source, name: place.name, revision: folder.revision)) { await load() }
     .onChange(of: place.options.group) { place.settings.wrappedValue.collapsed.removeAll() }
+    .onAppear {
+      if !folder.readOnly, let saved = storedDraft.read() {
+        if saved.text.utf8.elementsEqual(source.utf8) { storedDraft.clear() }
+        else { yaml = true }
+      }
+    }
     .fullScreenCover(isPresented: $yaml) {
-      BaseYAML(entry: entry, original: source, data: data, save: write)
+      BaseYAML(entry: entry, original: source, data: data, stored: storedDraft, conflict: $conflict, save: write)
+        .onChange(of: source, initial: true) { _, current in
+          if !saving, let saved = storedDraft.read(), !saved.original.utf8.elementsEqual(current.utf8) {
+            conflict = true
+          }
+        }
         .disabled(saving)
         .alert("Could Not Save", isPresented: errorAlert) {} message: { Text(failure ?? "") }
     }
@@ -183,14 +196,21 @@ struct BaseScreen: View {
         let result = try await Task.detached { [folder, opened] in
           try change.apply(folder, opened: opened)
         }.value
-        if case .definition(_, _, let text) = change {
+        if yaml {
+          storedDraft.clear()
           yaml = false
+        }
+        if case .definition(_, _, let text) = change {
           if validateBase(source: text) != nil { commands?.perform(.notice("Saved with an error.")) }
         }
         changed(result)
         failure = result.warning
       } catch {
         moving = false
+        if case .definition = change, error as? VaultError == .Conflict {
+          conflict = true
+          return
+        }
         failure = (error as? VaultError)?.message ?? error.localizedDescription
       }
     }

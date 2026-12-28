@@ -1,18 +1,30 @@
 import SwiftUI
 
+struct YAMLDraft: Codable {
+  let original: String
+  let text: String
+}
+
 struct BaseYAML: View {
   let entry: Entry
-  let original: String
+  @State private var original: String
+  @Environment(\.scenePhase) private var phase
+  @Binding private var conflict: Bool
+  let stored: FileDraft<YAMLDraft>
   let save: (BaseChange) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var draft: YAMLText
   @State private var discard = false
 
-  init(entry: Entry, original: String, data: BaseSnapshot?, save: @escaping (BaseChange) -> Void) {
+  init(entry: Entry, original: String, data: BaseSnapshot?, stored: FileDraft<YAMLDraft>,
+    conflict: Binding<Bool>, save: @escaping (BaseChange) -> Void) {
     self.entry = entry
-    self.original = original
+    self.stored = stored
+    let previous = stored.read()
+    _original = State(initialValue: previous?.original ?? original)
+    _conflict = conflict
     self.save = save
-    _draft = State(initialValue: YAMLText(original, index: Int(data?.info.selected ?? 0), properties: data?.info.columns.map(\.source) ?? []))
+    _draft = State(initialValue: YAMLText(previous?.text ?? original, index: Int(data?.info.selected ?? 0), properties: data?.info.columns.map(\.source) ?? []))
   }
 
   var body: some View {
@@ -63,13 +75,26 @@ struct BaseYAML: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button(role: .cancel) {
-            if draft.text.utf8.elementsEqual(original.utf8) { dismiss() } else { discard = true }
+            if draft.text.utf8.elementsEqual(original.utf8) { cancel() } else { discard = true }
           }
         }
       }
       .alert("Discard changes?", isPresented: $discard) {
-        Button("Discard", role: .destructive) { dismiss() }
+        Button("Discard", role: .destructive) { cancel() }
         Button("Keep Editing", role: .cancel) {}
+      }
+      .onChange(of: phase) { _, value in
+        if value != .active {
+          if draft.text.utf8.elementsEqual(original.utf8) { stored.clear() }
+          else { stored.save(YAMLDraft(original: original, text: draft.text)) }
+        }
+      }
+      .alert("“\(entry.title)” changed elsewhere", isPresented: $conflict) {
+        Button("Keep Both") { save(.copy(entry, draft.text)) }
+        Button("Use the Other Version", role: .destructive) { save(.reload) }
+        Button("Keep Writing", role: .cancel) {}
+      } message: {
+        Text("The file changed while you were writing. Which version do you want to keep?")
       }
       .task(id: draft.text) {
         try? await Task.sleep(for: .milliseconds(150))
@@ -79,6 +104,11 @@ struct BaseYAML: View {
       }
     }
     .tint(Colors.text)
+  }
+
+  private func cancel() {
+    stored.clear()
+    dismiss()
   }
 
   private func key(_ icon: Icon, _ label: LocalizedStringKey, perform: @escaping () -> Void) -> some View {
