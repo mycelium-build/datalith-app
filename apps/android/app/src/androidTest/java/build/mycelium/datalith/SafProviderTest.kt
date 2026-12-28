@@ -52,4 +52,9 @@ class SafProviderTest {
         assertNull(FileJournal(directory, tree).pending())
         reopened.delete(path, old)
     }
+
+    @Test fun sharingAndEditingSerializeOnTheSameTree() {
+        val share = SafProvider(context, Uri.parse(tree.toString()))
+        assertSame(files.lock, share.lock)
+    }
 }

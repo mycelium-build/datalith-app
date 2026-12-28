@@ -12,7 +12,11 @@ import org.json.JSONObject
 
 /** The mutation lock covers the gap between backing up the old name and publishing its replacement. */
 class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
-    private val lock = Any()
+    private companion object {
+        val locks = java.util.concurrent.ConcurrentHashMap<Uri, Any>()
+    }
+
+    internal val lock = locks.computeIfAbsent(tree) { Any() }
 
     private inline fun <T> mutating(action: () -> T) = synchronized(lock) {
         if (!writable) throw VaultException.ReadOnly()
@@ -134,7 +138,7 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
     private fun digest(uri: Uri) = resolver.openInputStream(uri)?.use { digest(it) }
         ?: throw VaultException.Unavailable()
 
-    fun hasChildren(path: String) = siblings(uri(path)).isNotEmpty()
+    fun hasChildren(path: String) = synchronized(lock) { siblings(uri(path)).isNotEmpty() }
 
     fun uri(path: String) = synchronized(lock) { children.getValue(path) }
     override fun read(path: String) = synchronized(lock) { bytes(uri(path)) }
