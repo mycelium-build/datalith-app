@@ -13,6 +13,7 @@ struct FolderContents: View {
   let follow: (NoteLink) -> Void
   let openFolder: () -> Void
   @State private var preview: ImagePreview?
+  @State private var closingImage = false
   @State private var imageSizes = ImageSizes()
   @State private var settings = false
   @State private var searching = false
@@ -144,9 +145,10 @@ struct FolderContents: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .overlay(alignment: .top) {
         if let preview {
-          ImageViewport(preview: preview) { self.preview = nil }
+          ImageViewport(preview: preview, closing: closingImage) { self.preview = nil }
+            .onDisappear { closingImage = false }
             .overlay(alignment: .topLeading) {
-              Button { self.preview = nil } label: {
+              Button { closingImage = true } label: {
                 Image(systemName: "xmark").frame(width: 32, height: 32)
               }
                 .accessibilityLabel("Close")
@@ -154,7 +156,7 @@ struct FolderContents: View {
                 .padding(.leading, Tokens.marginIos)
                 .padding(.top, layout.insets.top + Tokens.fib8)
             }
-            .accessibilityAction(.escape) { self.preview = nil }
+            .accessibilityAction(.escape) { closingImage = true }
         } else if layout.stackedTabs(navigation.panel(layout)) {
           TabletTabs(tabs: navigation.tabs, actions: actions)
             .padding(.horizontal, Tokens.fib13)

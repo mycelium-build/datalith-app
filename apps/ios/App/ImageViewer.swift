@@ -72,27 +72,37 @@ struct ZoomableImage: View {
   @Environment(\.imagePreview) private var preview
 
   var body: some View {
-    Button { preview.wrappedValue = ImagePreview(bitmap: bitmap, filename: label) } label: {
-      Image(uiImage: bitmap).resizable().scaledToFit().frame(maxWidth: bitmap.size.width)
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(label)
+    Image(uiImage: bitmap).resizable().scaledToFit().frame(maxWidth: bitmap.size.width)
+      .accessibilityHidden(true)
+      .overlay {
+        GeometryReader { proxy in
+          Button {
+            preview.wrappedValue = ImagePreview(bitmap: bitmap, filename: label, source: proxy.frame(in: .global))
+          } label: { Color.clear.contentShape(Rectangle()) }
+          .buttonStyle(TouchStyle(card: true))
+          .accessibilityLabel(label)
+        }
+      }
   }
 }
 
 struct ImagePreview {
   let bitmap: UIImage
   let filename: String
+  let source: CGRect
 }
 
 struct ImageViewport: UIViewRepresentable {
   let preview: ImagePreview
+  let closing: Bool
   let close: () -> Void
 
   func makeUIView(context: Context) -> ImageScrollView {
-    ImageScrollView(bitmap: preview.bitmap, filename: preview.filename, close: close)
+    ImageScrollView(preview: preview, close: close)
   }
-  func updateUIView(_ view: ImageScrollView, context: Context) {}
+  func updateUIView(_ view: ImageScrollView, context: Context) {
+    if closing { view.dismiss() }
+  }
 }
 
 final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
@@ -102,9 +112,14 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
   private let close: () -> Void
   private lazy var pull = UIPanGestureRecognizer(target: self, action: #selector(pullDown))
 
-  init(bitmap: UIImage, filename: String, close: @escaping () -> Void) {
+  private let source: CGRect
+  private var closing = false
+  private var crossed = false
+
+  init(preview: ImagePreview, close: @escaping () -> Void) {
+    source = preview.source
     self.close = close
-    picture = UIImageView(image: bitmap)
+    picture = UIImageView(image: preview.bitmap)
     super.init(frame: .zero)
     delegate = self
     backgroundColor = .black
@@ -112,7 +127,7 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
     addGestureRecognizer(pull)
     contentInsetAdjustmentBehavior = .never
     maximumZoomScale = 8
-    bouncesZoom = false
+    bouncesZoom = true
     bounces = false
     showsHorizontalScrollIndicator = false
     showsVerticalScrollIndicator = false
@@ -121,7 +136,7 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
     tap.numberOfTapsRequired = 2
     addGestureRecognizer(tap)
     isAccessibilityElement = true
-    accessibilityLabel = filename
+    accessibilityLabel = preview.filename
     accessibilityTraits = [.image, .adjustable]
     accessibilityIdentifier = "imageViewer"
   }
@@ -134,17 +149,53 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
   }
 
   @objc private func pullDown() {
+    guard !closing else { return }
+    if pull.state == .began, let live = layer.presentation()?.sublayerTransform {
+      let delta = pull.translation(in: self)
+      pull.setTranslation(CGPoint(x: delta.x + live.m41, y: delta.y + live.m42), in: self)
+      layer.removeAnimation(forKey: "sublayerTransform")
+      layer.removeAnimation(forKey: "backgroundColor")
+    }
     let y = max(0, pull.translation(in: self).y)
-    if pull.state == .ended && y > 90 { close(); return }
     if pull.state == .changed || pull.state == .began {
-      layer.sublayerTransform = CATransform3DMakeTranslation(0, y, 0)
-      backgroundColor = UIColor.black.withAlphaComponent(max(0.35, 1 - y / 400))
+      if crossed != (y > 90) { crossed.toggle(); Feedback.tick() }
+      layer.sublayerTransform = CATransform3DMakeTranslation(pull.translation(in: self).x, y, 0)
+      backgroundColor = UIColor.black.withAlphaComponent(max(0.2, 1 - y / 400))
+      return
+    }
+    let velocity = pull.velocity(in: self).y
+    if pull.state == .ended && (crossed || y + velocity * 0.12 > 90) {
+      if !crossed { Feedback.tick() }
+      dismiss(speed: velocity)
     } else {
-      UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.22,
-                     delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-        self.layer.sublayerTransform = CATransform3DIdentity
-        self.backgroundColor = .black
-      }
+      crossed = false
+      animate(to: CATransform3DIdentity, speed: -velocity / max(1, y))
+    }
+  }
+
+  private var thumbnail: CATransform3D {
+    let local = convert(source, from: nil)
+    let scale = min(1, local.width / max(picture.frame.width, 1), local.height / max(picture.frame.height, 1))
+    let origin = CATransform3DMakeTranslation(local.midX - bounds.midX, local.midY - bounds.midY, 0)
+    return CATransform3DScale(origin, scale, scale, 1)
+  }
+
+  func dismiss(speed: CGFloat = 0) {
+    guard !closing else { return }
+    closing = true
+    let distance = thumbnail.m42 - layer.sublayerTransform.m42
+    animate(to: thumbnail, speed: abs(distance) > 1 ? speed / distance : 0)
+  }
+
+  private func animate(to target: CATransform3D, speed: CGFloat) {
+    let reduced = UIAccessibility.isReduceMotionEnabled
+    UIView.animate(withDuration: reduced ? 0.12 : 0.24, delay: 0, usingSpringWithDamping: 1,
+      initialSpringVelocity: speed, options: [.allowUserInteraction, .beginFromCurrentState]) {
+      self.layer.sublayerTransform = reduced ? CATransform3DIdentity : target
+      self.backgroundColor = self.closing ? .clear : .black
+      self.alpha = self.closing ? 0 : 1
+    } completion: { [weak self] finished in
+      if finished, let self, self.closing { self.close() }
     }
   }
 
@@ -155,12 +206,19 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
     guard zoomScale == minimumZoomScale, viewport != bounds.size,
       bounds.width > 0, bounds.height > 0,
       let size = picture.image?.size, size.width > 0, size.height > 0 else { return }
+    let opening = viewport == .zero
     viewport = bounds.size
     let fit = min(bounds.width / size.width, bounds.height / size.height)
     picture.frame = CGRect(origin: .zero, size: CGSize(width: size.width * fit, height: size.height * fit))
     contentSize = picture.frame.size
     centerPicture()
     contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+    if opening {
+      if !UIAccessibility.isReduceMotionEnabled { layer.sublayerTransform = thumbnail }
+      backgroundColor = .clear
+      alpha = 0
+      animate(to: CATransform3DIdentity, speed: 0)
+    }
   }
 
   func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
