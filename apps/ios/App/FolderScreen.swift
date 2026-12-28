@@ -117,10 +117,8 @@ struct FolderScreen: View {
     guard let start, folder == nil else { return }
     if start.folder.isEmpty { openDocumentationVault(start.path); return }
     do {
-      var stale = false
-      let root = try URL(resolvingBookmarkData: start.folder, bookmarkDataIsStale: &stale)
-      open(root, path: start.path)
-    } catch { failure = "This folder could not be opened." }
+      open(try SavedFolder.resolve(start.folder), path: start.path)
+    } catch { failure = "Folder not found." }
   }
 
   private func follow(_ url: URL) {

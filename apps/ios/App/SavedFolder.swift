@@ -14,8 +14,17 @@ struct SavedFolder: Codable, Identifiable, Hashable {
   }
 
   func resolve() throws -> URL {
+    try Self.resolve(bookmark)
+  }
+
+  static func resolve(_ bookmark: Data) throws -> URL {
     var stale = false
-    return try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
+    let url = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
+    // Files preserves the bookmark when moving a vault to Recently Deleted.
+    guard !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    return url
   }
 
   private static var defaults: UserDefaults {

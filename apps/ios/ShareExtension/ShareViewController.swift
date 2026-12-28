@@ -100,7 +100,7 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
       vault = next
       folders = paths
     } catch {
-      if destination == choice { failure = "Open this folder again in Datalith Duo." }
+      if destination == choice { failure = "Folder not found. Open it again in Datalith Duo." }
     }
   }
 

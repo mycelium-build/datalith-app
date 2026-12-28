@@ -17,3 +17,19 @@ import Testing
   }
   #expect(try provider.read(path: "Note.md") == other)
 }
+
+@Test func aSavedFolderCanMoveButMustNotOpenInTheTrash() throws {
+  let manager = FileManager.default
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  let folder = root.appending(path: "Plants")
+  let moved = root.appending(path: "Garden")
+  let trash = root.appending(path: ".Trash")
+  try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? manager.removeItem(at: root) }
+  let saved = try SavedFolder(folder, cloud: false)
+  try manager.moveItem(at: folder, to: moved)
+  #expect(try saved.resolve().lastPathComponent == "Garden")
+  try manager.createDirectory(at: trash, withIntermediateDirectories: false)
+  try manager.moveItem(at: moved, to: trash.appending(path: "Garden"))
+  #expect(throws: CocoaError.self) { try saved.resolve() }
+}
