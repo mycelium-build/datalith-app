@@ -26,6 +26,7 @@ struct BaseScreen: View {
   @State private var saving = false
   @State private var moving = false
   @State private var fit = 0
+  @State private var cellY: CGFloat?
   @State private var findingNode = false
 
   var body: some View {
@@ -69,7 +70,9 @@ struct BaseScreen: View {
   }
 
   private func rows(_ size: CGSize) -> some View {
-    ScrollView {
+    let table = data?.view.kind == .table
+    let pinned = table ? top : 0
+    return ScrollView {
       VStack(alignment: .leading, spacing: Tokens.fib13) {
         if finding {
           FindInView(query: place.settings.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
@@ -81,7 +84,8 @@ struct BaseScreen: View {
             finishCell { setCell(BaseCellEdit(key, in: data)) }
           }, endEditing: { finishCell {} }, open: open,
             create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
-            writable: !folder.readOnly, width: size.width, wide: layout.split, moving: moving)
+            writable: !folder.readOnly, width: size.width, wide: layout.split, moving: moving,
+            cellY: { cellY = $0 })
           if data.info.omitted > 0 {
             Text("\(data.info.omitted) rows omitted").textStyle(.caption).padding(.horizontal, Tokens.marginIos)
           }
@@ -90,21 +94,25 @@ struct BaseScreen: View {
           if !folder.readOnly { Button("Edit the YAML File") { yaml = true }.padding(.horizontal, Tokens.marginIos) }
         } else { ProgressView().frame(maxWidth: .infinity) }
       }
-      .padding(.bottom, layout.insets.bottom + Tokens.fib13)
+      .coordinateSpace(name: "baseRows")
+      .padding(.bottom, (cell == nil ? layout.insets.bottom : 0) + Tokens.fib13)
       .frame(height: data?.view.kind == .kanban ? max(Tokens.rowIos * 5, size.height - top) : nil, alignment: .top)
     }
-    .contentMargins(.top, top, for: .scrollContent)
-    .modifier(BaseScroll(view: data?.view.name, horizontal: false, offset: place.vertical, remember: place.scrollY))
+    .contentMargins(.top, table ? 0 : top, for: .scrollContent)
+    .clipped()
+    .padding(.top, pinned)
+    .modifier(BaseScroll(view: data?.view.name, horizontal: false, offset: place.vertical, remember: place.scrollY, focus: cellY))
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: { hidden in
       if data != nil { hideBars(hidden) }
     }, onDrag: { finishCell {} }) {
       finding = true
     })
+    .onChange(of: cell?.key) { _, value in if value == nil { cellY = nil } }
     .safeAreaInset(edge: .bottom) {
       if let cell {
         BaseCellActions(edit: cell, cancel: { setCell(nil) }, submit: { finishCell {} })
           .id(ObjectIdentifier(cell))
-          .padding(.bottom, layout.insets.bottom)
+          .padding(.bottom, layout.inputBottom)
       }
     }
   }

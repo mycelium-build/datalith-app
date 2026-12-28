@@ -131,11 +131,16 @@ struct BaseScroll: ViewModifier {
   let horizontal: Bool
   let offset: CGFloat
   let remember: (CGFloat) -> Void
+  var focus: CGFloat?
   @State private var position = ScrollPosition()
 
   func body(content: Content) -> some View {
     content
       .scrollPosition($position)
+      .onChange(of: focus) { _, y in
+        // Leave the frozen column labels and half a row above the field, even on a short keyboard viewport.
+        if let y { position.scrollTo(y: max(0, y - 2 * Tokens.rowIos)) }
+      }
       .onChange(of: view, initial: true) {
         guard view != nil else { return }
         if horizontal { position.scrollTo(x: offset) }

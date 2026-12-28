@@ -15,6 +15,7 @@ struct BaseRows: View {
   let width: CGFloat
   let wide: Bool
   let moving: Bool
+  let cellY: (CGFloat) -> Void
 
   private var columns: [Int] {
     let order = data.info.columns.indices
@@ -134,6 +135,7 @@ struct BaseRows: View {
     let key = BaseSelection(row: row, column: column)
     if let edit, edit.key == key {
       BaseCellField(edit: edit, vault: vault, submit: endEditing).id(ObjectIdentifier(edit))
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("baseRows")).midY } action: { cellY($0) }
     } else {
       Button {
         if column == data.first { open(row.path) }
