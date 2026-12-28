@@ -27,11 +27,6 @@ struct FormattingPad: View {
     .frame(maxWidth: .infinity)
     .padding(.vertical, space)
     .buttonStyle(.plain)
-    .background {
-      UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
-        .fill(Color(uiColor: .systemGray4))
-        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-    }
   }
 
   private var headings: some View {

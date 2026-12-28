@@ -99,7 +99,8 @@ struct SourceEditor: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(draft: draft, controls: controls) }
 
   func makeUIView(context: Context) -> CaretTextView {
-    let view = CaretTextView(usingTextLayoutManager: true)
+    let view = CaretTextView(usingTextLayoutManager: false)
+    view.contentInsetAdjustmentBehavior = .never
     view.backgroundColor = .clear
     view.tintColor = UIColor(Colors.accent)
     view.textContainer.lineFragmentPadding = 0
@@ -215,6 +216,7 @@ final class CaretTextView: UITextView {
       scrollRangeToVisible(selectedRange)
       return
     }
+    if textLayoutManager == nil { layoutManager.ensureLayout(for: textContainer) }
     let y = caretRect(for: start).midY - bounds.height * 0.45
     let limit = contentSize.height - bounds.height + adjustedContentInset.bottom
     setContentOffset(CGPoint(x: 0, y: max(-adjustedContentInset.top, min(limit, y))), animated: false)
