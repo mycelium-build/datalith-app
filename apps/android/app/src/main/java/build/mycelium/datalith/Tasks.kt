@@ -149,10 +149,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
                     PixelIcon("todo-plus", "Add a task")
                 }
             }
-            Text(parsed.progress.replace("complete", "done"), Modifier.padding(Tokens.fib8), colors.textMuted, style = styles.caption)
-            FilterChips(options.filters)
-            if (parsed.parseErrors.isNotEmpty()) Text("Unreadable lines: " +
-                parsed.parseErrors.joinToString { (it + 1u).toString() }, color = colors.danger)
+            TaskStatus(parsed, options)
         }
         items(parsed.rows, key = { it.line.toLong() }) { row ->
             val accent = colors.accent
@@ -238,4 +235,14 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
             }
         }
     }
+}
+
+
+@Composable
+private fun TaskStatus(parsed: TaskList, options: TaskOptions) {
+    Text(parsed.progress.replace("complete", "done"), Modifier.padding(Tokens.fib8), colors.textMuted, style = styles.caption)
+    FilterChips(options.filters)
+    if (parsed.rows.isEmpty()) Text("No tasks found.", Modifier.padding(Tokens.fib13), color = colors.textMuted)
+    if (parsed.parseErrors.isNotEmpty()) Text("Unreadable lines: " +
+        parsed.parseErrors.joinToString { (it + 1u).toString() }, color = colors.danger)
 }

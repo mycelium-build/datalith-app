@@ -170,6 +170,9 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         })
         if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
     }
+    if (data.view.kind != BaseKind.GRAPH && sections.none { it.rows.isNotEmpty() }) {
+        Text("No notes found.", Modifier.padding(Tokens.marginAndroid), color = colors.textMuted)
+    }
     when (data.view.kind) {
         BaseKind.KANBAN -> Board(actions, sections, options, scroll)
         BaseKind.CARDS -> CardGrid(actions, sections, options, scroll)
