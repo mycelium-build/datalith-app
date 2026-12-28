@@ -98,7 +98,7 @@ struct TaskScreen: View {
       if finding {
         FindInView(query: $query) { finding = false }.padding(.bottom, Tokens.fib13)
       }
-      FileTitle(entry: entry).padding(.bottom, Tokens.fib13)
+      FileTitle(entry: entry, spacing: 0)
       header(list)
       if list.rows.isEmpty {
         Text("No tasks found.").foregroundStyle(Colors.textMuted).padding(.vertical, Tokens.fib13)

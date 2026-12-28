@@ -307,7 +307,7 @@ struct FolderContents: View {
 
   @ViewBuilder private func content(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
     if case .text(let source) = document.content {
-      let top = layout.insets.top + Tokens.fib13 + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
+      let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
       let trailing = layout.tablet ? toolbar(layout) : nil
       if document.entry.icon == "todo" {
         TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,

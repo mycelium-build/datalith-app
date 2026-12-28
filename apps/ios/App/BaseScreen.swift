@@ -118,8 +118,8 @@ struct BaseScreen: View {
   }
 
   private func header(_ snapshot: BaseSnapshot?) -> some View {
-    VStack(alignment: .leading, spacing: Tokens.fib13) {
-      FileTitle(entry: entry)
+    VStack(alignment: .leading, spacing: 0) {
+      FileTitle(entry: entry, spacing: 0)
       if let snapshot {
         HStack {
           BaseViewMenu(views: snapshot.views, current: snapshot.view, select: selectView)

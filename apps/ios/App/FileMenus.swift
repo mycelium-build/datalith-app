@@ -41,6 +41,7 @@ struct FileTitle: View {
   @Environment(\.phoneWidth) private var width
   @Environment(\.dynamicTypeSize) private var size
   let entry: Entry
+  var spacing: CGFloat = Tokens.fib13
 
   @Environment(\.readingMarks) private var marks
 
@@ -61,7 +62,7 @@ struct FileTitle: View {
             .sharedBackgroundVisibility(.hidden)
         }
     } else {
-      menu
+      menu.padding(.bottom, spacing)
     }
   }
 
@@ -121,6 +122,7 @@ struct FileMenu: View {
 
 struct CreateMenu: View {
   let includeFolder: Bool
+  var compactMenu = false
   @Environment(\.fileCommands) private var commands
 
   var body: some View {
@@ -128,13 +130,16 @@ struct CreateMenu: View {
       Menu {
         CreationItems(parent: "", includeFolder: includeFolder)
       } label: {
-        Label { Text("Create") } icon: { Icon.plus.image() }
-          .labelStyle(.iconOnly)
+        if compactMenu {
+          Label { Text("Create") } icon: { Icon.plus.image() }
+        } else {
+          Circle().fill(Colors.accent)
+            .frame(width: Tokens.barIos, height: Tokens.barIos)
+            .overlay { PixelIcon(.plus).foregroundStyle(Colors.textOnAccent) }
+            .contentShape(Circle())
+        }
       }
-      .buttonStyle(.glassProminent)
-      .tint(Colors.accent)
-      .buttonBorderShape(.circle)
-      .controlSize(.large)
+      .buttonStyle(.plain)
       .accessibilityLabel("Create")
       .disabled(commands.readOnly)
       .opacity(commands.readOnly ? 0.4 : 1)

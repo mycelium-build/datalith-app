@@ -68,8 +68,8 @@ struct NoteToolbar: ToolbarContent {
   @ToolbarContentBuilder private func create(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
     ToolbarSpacer(.fixed, placement: placement)
     ToolbarItem(placement: placement) {
-      CreateMenu(includeFolder: false)
-    }
+      CreateMenu(includeFolder: false, compactMenu: layout.tablet && layout.size.width < 440)
+    }.sharedBackgroundVisibility(.hidden)
   }
 
   private var hasNote: Bool {

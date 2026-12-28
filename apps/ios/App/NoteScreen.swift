@@ -60,13 +60,13 @@ struct NoteScreen: View {
   @State private var highlighted: Int?
 
   var body: some View {
-    let top = layout.insets.top + Tokens.fib13 + (tabRow ? Tokens.rowIos : 0)
+    let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + (tabRow ? Tokens.rowIos : 0)
     let margin = finding ? top + Tokens.rowIos + Tokens.fib13 : top
     // Leave room to bring even the last heading to the top.
     let bottom = document.headings?.isEmpty == false
       ? layout.size.height - Tokens.rowIos : layout.insets.bottom
     ScrollView {
-      VStack(alignment: .leading, spacing: Tokens.fib13) {
+      VStack(alignment: .leading, spacing: 0) {
         FileTitle(entry: document.entry)
           .environment(\.readingMarks, matches.marks(ReadingMatches.title))
           .passageHighlight(highlighted == ReadingMatches.title)

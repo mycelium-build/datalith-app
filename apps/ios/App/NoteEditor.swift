@@ -18,8 +18,8 @@ struct NoteEditor: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Tokens.fib8) {
-      FileTitle(entry: draft.entry)
+    VStack(alignment: .leading, spacing: 0) {
+      FileTitle(entry: draft.entry, spacing: Tokens.fib8)
         .frame(maxWidth: Tokens.measure, alignment: .leading)
         .padding(.horizontal, Tokens.marginIos)
         .frame(maxWidth: .infinity)
