@@ -20,7 +20,7 @@ struct TouchStyle: ButtonStyle {
     let scale = card && !reduced
     configuration.label
       .scaleEffect(scale && pressed ? 0.97 : 1)
-      .background(pressed && !scale ? Colors.text.opacity(0.10) : .clear)
+      .overlay { if pressed && !scale { Colors.text.opacity(0.10).allowsHitTesting(false) } }
       .animation(reduced || (pressed && !scale) ? nil : Feedback.quick, value: pressed)
   }
 }
@@ -50,4 +50,12 @@ struct FilterLabel: View {
     }
     .accessibilityLabel(title)
   }
+}
+
+// A second drag starts at the displayed position, even during a spring.
+struct Motion<Value: VectorArithmetic, Content: View>: View, Animatable {
+  var animatableData: Value
+  @ViewBuilder let content: (Value) -> Content
+
+  var body: some View { content(animatableData) }
 }

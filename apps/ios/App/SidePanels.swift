@@ -241,16 +241,6 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   }
 }
 
-// The recognizer sees the two live edges, even when it interrupts a spring.
-private struct Motion<Content: View>: View, Animatable {
-  var animatableData: Reveal
-  @ViewBuilder let content: (Reveal) -> Content
-
-  var body: some View {
-    content(animatableData)
-  }
-}
-
 private struct Swipe {
   let origin: Reveal
   let side: Panel

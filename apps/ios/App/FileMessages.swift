@@ -57,40 +57,69 @@ struct FileMessage: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var visible = false
   @State private var offset = CGSize.zero
+  @State private var origin: CGSize?
 
   var body: some View {
-    HStack(spacing: Tokens.fib13) {
-      if error { PixelIcon(.triangleAlert).foregroundStyle(Colors.danger) }
-      Text(message).textStyle(.uiSecondary).lineLimit(4)
-      if let undo { Button("Undo", action: undo).tint(Colors.accent) }
-      Button(action: dismiss) { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
+    Motion(animatableData: offset.animatableData) { value in
+      let position = CGSize(width: value.first, height: value.second)
+      label
+        .offset(x: position.width, y: position.height + (visible ? 0 : 14))
+        .opacity(visible ? 1 - min(0.8, distance(position) / 160) : 0)
+        .highPriorityGesture(swipe(from: position))
     }
-    .padding(Tokens.fib13)
-    .glassEffect(in: .capsule)
-    .padding(.horizontal, Tokens.fib13)
-    .offset(x: offset.width, y: offset.height + (visible ? 0 : 14))
-    .opacity(visible ? 1 - min(0.8, max(abs(offset.width), offset.height) / 160) : 0)
-    .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
-      .onChanged { offset = translation($0.translation) }
-      .onEnded { value in
-        let travel = translation(value.translation)
-        if max(abs(travel.width), travel.height) > 50 { dismiss() }
-        else { withAnimation(animation) { offset = .zero } }
-      })
+    .transition(.opacity)
     .task(id: message) {
       withAnimation(animation) { visible = true }
       if error { Feedback.reject() }
       UIAccessibility.post(notification: .announcement, argument: message)
       let deadline = (created ?? .now) + .seconds(undo == nil && !error ? 5 : 8)
       try? await Task.sleep(until: deadline, clock: .continuous)
-      if !Task.isCancelled { dismiss() }
+      if !Task.isCancelled { withAnimation(animation) { dismiss() } }
     }
   }
 
-  private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.2) }
+  private var animation: Animation? { reduceMotion ? nil : Feedback.shift }
+
+  private var label: some View {
+    HStack(spacing: Tokens.fib13) {
+      if error { PixelIcon(.triangleAlert).foregroundStyle(Colors.danger) }
+      Text(message).textStyle(.uiSecondary).lineLimit(4)
+      if let undo { Button("Undo") { withAnimation(animation) { undo() } }.tint(Colors.accent) }
+      Button(action: { withAnimation(animation) { dismiss() } }) { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
+    }
+    .padding(Tokens.fib13)
+    .glassEffect(in: .capsule)
+    .padding(.horizontal, Tokens.fib13)
+  }
+
+  private func distance(_ size: CGSize) -> CGFloat { max(abs(size.width), size.height) }
+
+  private func swipe(from position: CGSize) -> some Gesture {
+    DragGesture(minimumDistance: 4, coordinateSpace: .global)
+      .onChanged { value in
+        if origin == nil { origin = position }
+        let next = translation(value.translation)
+        if (distance(offset) > 50) != (distance(next) > 50) { Feedback.tick() }
+        offset = next
+      }
+      .onEnded { value in
+        origin = nil
+        let travel = distance(offset)
+        if travel > 50 {
+          withAnimation(animation) { dismiss() }
+        } else {
+          let speed = offset.width == 0 ? value.velocity.height : value.velocity.width * (offset.width > 0 ? 1 : -1)
+          let spring = Spring(duration: 0.22, bounce: 0.12)
+          withAnimation(reduceMotion ? nil : .interpolatingSpring(spring, initialVelocity: -speed / max(1, travel))) {
+            offset = .zero
+          }
+        }
+      }
+  }
 
   private func translation(_ delta: CGSize) -> CGSize {
-    let y = max(0, delta.height)
-    return abs(delta.width) > y ? CGSize(width: delta.width, height: 0) : CGSize(width: 0, height: y)
+    let x = delta.width + (origin?.width ?? 0)
+    let y = max(0, delta.height + (origin?.height ?? 0))
+    return abs(x) > y ? CGSize(width: x, height: 0) : CGSize(width: 0, height: y)
   }
 }
