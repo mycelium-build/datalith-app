@@ -44,6 +44,14 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
     val note = page.note
     val tab = folder.ui.tabs.current
     val toolbar = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.barAndroid.roundToPx() }
+    val returnInset = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.roundToPx() }
+    LaunchedEffect(page, tab.readingOffset) {
+        val offset = tab.readingOffset ?: return@LaunchedEffect
+        val index = note?.paragraphs?.indexOfLast { it.start <= offset } ?: -1
+        if (index <= 0) scroll.scrollToItem(0)
+        else scroll.scrollToItem(index + 1, -returnInset)
+        tab.readingOffset = null
+    }
     LaunchedEffect(page, tab.anchor) {
         val (path, title) = tab.anchor ?: return@LaunchedEffect
         if (path == page.entry.path) {

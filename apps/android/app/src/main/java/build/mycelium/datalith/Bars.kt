@@ -35,6 +35,7 @@ fun BoxScope.NavigationBars(
     val scroll = tab.scroll
     val scrolled by remember(scroll) { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
     val page = tab.page
+    val top = with(androidx.compose.ui.platform.LocalDensity.current) { (Tokens.barAndroid + 8.dp).roundToPx() }
     androidx.compose.animation.AnimatedVisibility(
         visible = bars.visible && scrolled && page != null && page.entry.icon != "base", modifier = Modifier.align(Alignment.TopCenter),
         enter = slideInVertically(), exit = slideOutVertically(),
@@ -50,7 +51,12 @@ fun BoxScope.NavigationBars(
             visible = bars.visible, modifier = Modifier.align(Alignment.TopEnd),
             enter = slideInVertically(), exit = slideOutVertically(),
         ) {
-            IconButton(onClick = { folder.ui.editing.begin(page, bodyStart(page.source)) },
+            IconButton(onClick = {
+                val item = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > if (scrolled) top else 0 }
+                val line = page.note.paragraphs.getOrNull((item?.index ?: 0) - 1)
+                val end = line?.end?.coerceAtMost(page.source.length) ?: bodyStart(page.source)
+                folder.ui.editing.begin(page, page.source.subSequence(0, end).trimEnd().length)
+            },
                 Modifier.statusBarsPadding().padding(top = Tokens.fib5, end = Tokens.fib8)) {
                 PixelIcon("pen", "Edit note")
             }

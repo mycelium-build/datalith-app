@@ -94,6 +94,7 @@ class Editing(private val folder: Folder) {
             val updated = folder.read(entry)
             folder.ui.tabs.all.filter { it.page?.entry == entry }.forEach { it.reload(updated) }
             if (copyPage != null) folder.ui.tabs.show(copyPage, Visit.Open)
+            if (!useOther) folder.ui.tabs.current.readingOffset = current.end
             draft = null
         } catch (e: CancellationException) {
             throw e

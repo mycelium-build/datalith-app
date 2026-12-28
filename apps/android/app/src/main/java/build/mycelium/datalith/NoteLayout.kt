@@ -26,6 +26,7 @@ data class Field(val name: String, val items: List<Inline>)
 data class Line(
     val runs: List<Inline> = emptyList(), val heading: UInt = 0u,
     val table: List<List<List<Inline>>> = emptyList(), val rule: Boolean = false, val code: Boolean = false,
+    val start: Int = 0, val end: Int = 0,
     val prefix: String = "", val task: Boolean? = null, val listDepth: UInt = 0u, val quoteDepth: UInt = 0u,
 )
 
@@ -62,6 +63,7 @@ private fun lines(blocks: List<NoteBlock>): List<Line> = buildList {
             }
             else -> {
                 add(item.line(block.sourceStart).copy(prefix = prefix, task = task,
+                    start = block.sourceStart.toInt(), end = block.sourceEnd.toInt(),
                     listDepth = lists.size.toUInt(), quoteDepth = quotes.size.toUInt()))
                 prefix = ""
                 task = null

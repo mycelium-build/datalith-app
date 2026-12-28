@@ -9,6 +9,7 @@ enum class Visit { Open, NewTab, Back, Forward }
 class Tab {
     val id = java.util.UUID.randomUUID().toString()
     var passage by mutableStateOf<Passage?>(null)
+    var readingOffset by mutableStateOf<Int?>(null)
     var anchor by mutableStateOf<Pair<String, String>?>(null)
     private data class Place(val entry: Entry, val index: Int, val offset: Int, val view: String?)
     val baseView = mutableStateOf<String?>(null)
@@ -43,6 +44,7 @@ class Tab {
             if (action == Visit.Open) future.clear()
         }
         scroll = LazyListState(restore?.index ?: 0, restore?.offset ?: 0)
+        readingOffset = null
         baseView.value = restore?.view
         page = next
     }

@@ -14,6 +14,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun Editor(folder: Folder, draft: Draft) {
@@ -35,13 +36,20 @@ fun Editor(folder: Folder, draft: Draft) {
             if (draft.error == null && !draft.finishing) draft.flush(folder)
         }
     }
+    val ime = WindowInsets.ime
+    val target = WindowInsets.imeAnimationTarget
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(field) {
+        snapshotFlow { ime.getBottom(density) }.first { it > 0 && it == target.getBottom(density) }
+        field.positionCaret()
+    }
     val ink = colors
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Box(Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
             FileTitle(draft.page.entry)
         }
         AndroidView(
-            factory = { field.apply { post { keyboard(true) } } },
+            factory = { field.apply { post { keyboard(true); positionCaret() } } },
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.marginAndroid),
             update = { it.style(ink); it.isEnabled = !draft.finishing },
         )
