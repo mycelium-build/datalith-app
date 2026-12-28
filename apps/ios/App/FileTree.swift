@@ -4,6 +4,7 @@ struct FileTree: View {
   @Environment(\.drawerNotice) private var notice
   let rows: [Row]
   @Binding var expanded: Set<String>
+  let reveal: String?
   let selected: String?
   let pick: (Entry) -> Void
   let folderName: String
@@ -30,13 +31,18 @@ struct FileTree: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          ForEach(rows) { row in
-            button(row)
+      ScrollViewReader { reader in
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            ForEach(rows) { row in
+              button(row)
+            }
           }
+          .padding(.horizontal, Tokens.fib8)
         }
-        .padding(.horizontal, Tokens.fib8)
+        .onChange(of: reveal) {
+          if let reveal { reader.scrollTo(reveal, anchor: .center) }
+        }
       }
       .overlay(alignment: .bottom) { notice }
       VStack(alignment: .trailing, spacing: Tokens.fib8) {

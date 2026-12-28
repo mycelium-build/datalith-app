@@ -49,10 +49,10 @@ struct FileOperations: ViewModifier {
     guard !notices.isEmpty else { return nil }
     return FileMessages(notices: notices, dismiss: { id in
       notices.removeAll { $0.id == id }
-    }, undo: { option in execute(.undo(option)) })
+    }, undo: { operation, id in execute(operation, undoing: id) })
   }
 
-  private func show(_ text: String, undo: UndoOption? = nil, error: Bool = false) {
+  private func show(_ text: String, undo: FileChange? = nil, error: Bool = false) {
     if notices.count == 3 { notices.removeFirst() }
     notices.append(FileNotice(text: text, undo: undo, error: error))
   }
@@ -135,11 +135,11 @@ struct FileOperations: ViewModifier {
     } catch { show("This file couldn’t be shared.", error: true) }
   }
 
-  private func execute(_ operation: FileChange) {
-    afterEditing { commit(operation) }
+  private func execute(_ operation: FileChange, undoing id: UUID? = nil) {
+    afterEditing { commit(operation, undoing: id) }
   }
 
-  private func commit(_ operation: FileChange) {
+  private func commit(_ operation: FileChange, undoing id: UUID?) {
     guard !busy else { return }
     busy = true
     Task {
@@ -149,22 +149,32 @@ struct FileOperations: ViewModifier {
           try operation.execute(in: folder, opened: opened)
         }.value
         complete(result)
-        if case .undo(let restored) = operation {
-          notices.removeAll { $0.undo?.id == restored.id }
-        }
-        if let path = result.removed { show("Deleted “\(path)”", undo: result.undo) }
-        if case .rename(let entry, _) = operation, let moved = result.moved {
-          let name = (moved.new as NSString).lastPathComponent
-          let count = result.linksUpdated
-          let detail = count == 1 ? "Links updated in 1 file" : "Links updated in \(count) files"
-          show("Renamed “\(entry.title)” to “\(name)” · \(detail)")
-        }
-        if let warning = result.warning { show(warning, error: true) }
+        report(operation, result, undoing: id)
       } catch {
         let issue = error as? VaultError ?? .Unavailable
         show(issue.message, error: true)
       }
     }
+  }
+
+  private func report(_ operation: FileChange, _ result: FileChange.Result, undoing id: UUID?) {
+    notices.removeAll { item in
+      if case .move(let file, _) = item.undo { return result.destination(file.path) != file.path }
+      return item.id == id
+    }
+    if let path = result.removed { show("Deleted “\(path)”", undo: result.undo.map(FileChange.undo)) }
+    if case .move(let entry, let parent) = operation, let moved = result.moved, id == nil {
+      let name = parent.isEmpty ? folder.root.lastPathComponent : (parent as NSString).lastPathComponent
+      let current = result.folder.children[parent]?.first { $0.path == moved.new }
+      show("“\(entry.title)” is in \(name)", undo: current.map { .move($0, entry.parent) })
+    }
+    if case .rename(let entry, _) = operation, let moved = result.moved {
+      let name = (moved.new as NSString).lastPathComponent
+      let count = result.linksUpdated
+      let detail = count == 1 ? "Links updated in 1 file" : "Links updated in \(count) files"
+      show("Renamed “\(entry.title)” to “\(name)” · \(detail)")
+    }
+    if let warning = result.warning { show(warning, error: true) }
   }
 }
 
@@ -227,31 +237,109 @@ private struct DestinationPicker: View {
   let submit: (String) -> Void
   @Environment(\.dismiss) private var dismiss
 
-  private var paths: [String] {
-    [""] + folder.children.values.joined().filter {
-      $0.folder && $0.path != entry.path && !$0.path.hasPrefix(entry.path + "/")
-    }.map(\.path).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  @State private var selected: String?
+  @State private var expanded: Set<String> = []
+  @State private var query = ""
+
+  private var rows: [FileTree.Row] {
+    let folders = folder.children.mapValues { $0.filter(\.folder) }
+    let open = query.isEmpty ? expanded : Set(folders.keys)
+    return FileTree.rows(in: folders, expanded: open).filter {
+      query.isEmpty || $0.entry.title.localizedStandardContains(query)
+    }
   }
 
   var body: some View {
     NavigationStack {
-      List(paths, id: \.self) { path in
-        Button {
-          dismiss()
-          submit(path)
-        } label: {
-          HStack {
-            PixelIcon(.folder)
-            Text(path.isEmpty ? folder.root.lastPathComponent : path)
-            Spacer()
-            if entry.parent == path { PixelIcon(.check).foregroundStyle(Colors.accent) }
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          let root = folder.root.lastPathComponent
+          if query.isEmpty || root.localizedStandardContains(query) {
+            row("", title: root, depth: 0)
           }
-        }.disabled(entry.parent == path)
+          ForEach(rows) { item in
+            row(item.id, title: item.entry.title, depth: query.isEmpty ? item.depth + 1 : 0)
+          }
+        }.padding(.horizontal, Tokens.fib13)
+      }
+      .safeAreaInset(edge: .bottom) {
+        HStack {
+          PixelIcon(.search)
+          TextField("Find a Folder", text: $query)
+            .autocorrectionDisabled().textInputAutocapitalization(.never)
+          if !query.isEmpty {
+            Button { query = "" } label: { PixelIcon(.close, size: Tokens.iconSm) }
+              .accessibilityLabel("Clear")
+          }
+        }
+        .padding(.horizontal, Tokens.fib13)
+        .frame(minHeight: Tokens.rowIos)
+        .glassEffect()
+        .padding(Tokens.fib13)
       }
       .navigationTitle("Move “\(entry.title)”")
       .navigationBarTitleDisplayMode(.inline)
       .sheetClose()
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button {
+            guard let selected else { return }
+            dismiss()
+            submit(selected)
+          } label: { PixelIcon(.check) }
+          .accessibilityLabel("Move")
+          .disabled(selected == nil)
+          .buttonStyle(.glassProminent).tint(Colors.accent)
+        }
+      }
+      .onAppear { expand(entry.parent) }
     }
+  }
+
+  private func expand(_ path: String) {
+    var ancestor = path
+    while !ancestor.isEmpty {
+      expanded.insert(ancestor)
+      ancestor = (ancestor as NSString).deletingLastPathComponent
+    }
+  }
+
+  private func row(_ path: String, title: String, depth: Int) -> some View {
+    let parent = (path as NSString).deletingLastPathComponent
+    let open = expanded.contains(path)
+    let here = path == entry.parent
+    let nested = path == entry.path || path.hasPrefix(entry.path + "/")
+    return HStack(spacing: 0) {
+      Button {
+        selected = path
+        expand(path)
+      } label: {
+        HStack {
+          PixelIcon(open ? .folderOpen : .folder)
+          VStack(alignment: .leading) {
+            Text(title)
+            if !query.isEmpty && !parent.isEmpty { Text(parent).textStyle(.uiSecondary) }
+          }
+          Spacer()
+          if here { Text("Here").textStyle(.uiSecondary) }
+          if selected == path { PixelIcon(.check).foregroundStyle(Colors.accent) }
+        }
+        .padding(.leading, CGFloat(min(depth, 6)) * Tokens.fib21)
+        .frame(minHeight: Tokens.rowDrawer)
+        .contentShape(Rectangle())
+      }
+      .disabled(here || nested)
+      if !path.isEmpty && query.isEmpty && folder.children[path]?.contains(where: \.folder) == true {
+        Button {
+          if open { expanded.remove(path) } else { expanded.insert(path) }
+        } label: {
+          PixelIcon(open ? .chevronDown : .chevronRight, size: Tokens.iconSm)
+            .frame(width: Tokens.rowIos, height: Tokens.rowIos)
+        }.accessibilityLabel(open ? "Collapse \(title)" : "Expand \(title)")
+      }
+    }
+    .buttonStyle(.plain)
+    .background(selected == path ? Colors.selection : .clear)
   }
 }
 

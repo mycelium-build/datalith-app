@@ -17,6 +17,7 @@ struct FolderContents: View {
   @State private var lastQuery = ""
   @State private var draft: NoteDraft?
   @State private var cell: BaseCellEdit?
+  @State private var reveal: String?
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
 
@@ -69,7 +70,7 @@ struct FolderContents: View {
     let actions = actions(layout)
     return SidePanels(layout: layout, panel: navigation.panelSelection(layout), hasOutline: navigation.document?.headings != nil) {
       FileTree(
-        rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
+        rows: rows, expanded: $expanded, reveal: reveal, selected: navigation.document?.entry.path,
         pick: { navigate(.open($0), layout) },
         folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
         settings: { afterEditing(layout) { settings = true } })
@@ -205,6 +206,7 @@ struct FolderContents: View {
         parent = (parent as NSString).deletingLastPathComponent
       }
     }
+    reveal = result.moved?.new
     if result.edit && result.open == navigation.document?.entry.path { beginEditing(0) }
   }
 
