@@ -7,6 +7,7 @@ final class EditorControls {
   @ObservationIgnored private var anchor: Int?
   @ObservationIgnored private var restoredSelection: NSRange?
   @ObservationIgnored private var applying = false
+  @ObservationIgnored private var shortcuts: ([UIBarButtonItemGroup], [UIBarButtonItemGroup])?
   private(set) var actions: [NoteAction] = []
   private(set) var suggestions: [LinkSuggestion] = []
   private(set) var pad = false
@@ -37,8 +38,19 @@ final class EditorControls {
     pad.toggle()
     selecting = false
     anchor = nil
+    let assistant = editor.inputAssistantItem
+    if pad {
+      shortcuts = (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups)
+      assistant.leadingBarButtonGroups = []
+      assistant.trailingBarButtonGroups = []
+    } else if let shortcuts {
+      (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups) = shortcuts
+      self.shortcuts = nil
+    }
+    editor.resignFirstResponder()
+    editor.autocorrectionType = pad ? .no : .default
+    editor.inlinePredictionType = pad ? .no : .default
     editor.inputView = pad ? UIView(frame: .zero) : nil
-    editor.reloadInputViews()
     focus()
   }
 
