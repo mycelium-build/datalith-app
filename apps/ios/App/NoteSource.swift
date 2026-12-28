@@ -22,6 +22,16 @@ struct NoteSource {
     headings = zip(indices, model.headings).map { Heading(id: $0, level: $1.level, title: $1.text) }
   }
 
+  var propertyOffset: Int {
+    guard let propertyError else { return 0 }
+    let line = propertyError.firstMatch(of: #/\bline (\d+)/#).flatMap { Int($0.1) } ?? 1
+    let body = text.dropFirst(3).drop(while: { $0.isWhitespace })
+    let lines = body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).prefix { $0 != "---" }
+    guard !lines.isEmpty else { return 0 }
+    let target = lines[lines.startIndex + min(max(0, line - 1), lines.count - 1)]
+    return target.startIndex.utf16Offset(in: text)
+  }
+
   func position(_ index: Int, run: Int = 0, offset: Int = 0) -> Int {
     guard paragraphs.indices.contains(index) else { return 0 }
     let row = paragraphs[index]

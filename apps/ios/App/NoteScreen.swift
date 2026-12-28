@@ -161,7 +161,10 @@ struct NoteScreen: View {
     switch document.content {
     case .note(let reading):
       if let error = reading.propertyError {
-        Text(error).foregroundStyle(Colors.danger)
+        Button {
+          if reading.editable { edit(reading.propertyOffset) }
+          else { commands?.perform(.readOnly) }
+        } label: { Text(error).multilineTextAlignment(.leading).foregroundStyle(Colors.danger) }
       }
       if !reading.properties.isEmpty {
         PropertyCard(properties: reading.properties)
