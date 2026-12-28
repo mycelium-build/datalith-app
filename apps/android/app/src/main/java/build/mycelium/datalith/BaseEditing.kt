@@ -49,14 +49,7 @@ fun CellSession(writer: BaseWriter, edit: CellDraft) {
             edit.failure = "This file is unavailable."
         }
     }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, writer) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) writer.finishCell()
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
+    SaveOnLeave { writer.finishCell() }
     BackHandler { writer.finishCell() }
     edit.issue?.let { problem ->
         Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
@@ -91,18 +84,33 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
 @Composable
 fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
     val commands = LocalFiles.current
-    val original = remember { page.text.orEmpty() }
+    val prefs = LocalContext.current.vaultState(requireNotNull(commands.folder.provider).tree)
+    val key = "yaml/" + page.entry.path
+    val pending = remember { prefs.getString(key, null)?.let { org.json.JSONObject(it) } }
+    val original = remember { pending?.getString("original") ?: page.text.orEmpty() }
     val draft = remember {
-        val error = yamlIssue(original)
-        val cursor = if (error == null) yamlViewEnd(original, view) else yamlLineEnd(original, error.line.toInt() - 1)
-        Draft(Page(page.entry, source = original), cursor)
+        val source = pending?.getString("draft") ?: original
+        val error = yamlIssue(source)
+        val cursor = if (error == null) yamlViewEnd(source, view) else yamlLineEnd(source, error.line.toInt() - 1)
+        Draft(Page(page.entry, source = source), cursor)
     }
     val context = LocalContext.current
     val mono = styles.codeResource
     val field = remember { SourceField(context, draft, yaml = true).apply { typeface = resources.getFont(mono) } }
     var failure by remember { mutableStateOf<String?>(null) }
     var discard by remember { mutableStateOf(false) }
-    val cancel: () -> Unit = { if (draft.source == original) close() else discard = true }
+    fun clear() { prefs.edit().remove(key).apply() }
+    fun exit() { clear(); close() }
+    val cancel: () -> Unit = { if (draft.source == original) exit() else discard = true }
+    LaunchedEffect(draft) {
+        snapshotFlow { draft.source }.collect { text ->
+            if (text == original) clear()
+            else {
+                val json = org.json.JSONObject().put("original", original).put("draft", text)
+                prefs.edit().putString(key, json.toString()).apply()
+            }
+        }
+    }
     val issue by produceState<BaseIssue?>(null, draft.source) {
         delay(85)
         value = withContext(Dispatchers.Default) { yamlIssue(draft.source) }
@@ -145,7 +153,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
                         color = colors.surfaceControl, contentColor = colors.text) { YamlBar(field) }
                     FilledIconButton({
                         val next = draft.source
-                        commands.bases.saveYaml(page, original, next, saved) { failure = it }
+                        commands.bases.saveYaml(page, original, next, { clear(); saved() }) { failure = it }
                     }, Modifier.size(Tokens.barAndroid), enabled = !commands.bases.busy) {
                         PixelIcon("check", "Save YAML")
                     }
@@ -158,7 +166,7 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
             confirmButton = { TextButton({ failure = null }) { Text("OK") } })
     }
     if (discard) AlertDialog({ discard = false }, title = { Text("Discard changes?") },
-        confirmButton = { TextButton(close) { Text("Discard") } },
+        confirmButton = { TextButton(::exit) { Text("Discard") } },
         dismissButton = { TextButton({ discard = false }) { Text("Keep Editing") } })
 }
 

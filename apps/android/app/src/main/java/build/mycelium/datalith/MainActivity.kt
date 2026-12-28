@@ -55,6 +55,11 @@ class MainActivity : ComponentActivity() {
         folders.refresh()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) folders.savePending()
+    }
+
     override fun onStop() {
         folders.savePending()
         super.onStop()

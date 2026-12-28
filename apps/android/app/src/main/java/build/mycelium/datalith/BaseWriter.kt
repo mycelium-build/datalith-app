@@ -40,7 +40,7 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
             return
         }
         busy = true
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 action()
             } catch (e: CancellationException) {
