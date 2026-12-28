@@ -124,7 +124,7 @@ struct NewTaskForm: View {
         HStack(spacing: Tokens.fib13) {
           switch item {
           case .priority:
-            ForEach(["", "A", "B", "C", "D", "E"], id: \.self) { value in
+            ForEach(priorities, id: \.self) { value in
               Button(value.isEmpty ? "–" : value) { draft.priority = value; choose(nil) }
                 .frame(minWidth: Tokens.fib34)
             }

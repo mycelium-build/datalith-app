@@ -150,7 +150,7 @@ final class ReaderNavigation {
     })
   }
 
-  func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
+  func navigate(_ action: NoteTabs.Action) {
     requested = action
     drawer = nil
   }

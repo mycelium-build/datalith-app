@@ -128,7 +128,7 @@ struct FileOperations: ViewModifier {
   private func toggle(_ entry: Entry, _ source: String, _ offset: UInt32) {
     let path = entry.path
     let pending = checks[path]
-    guard !folder.readOnly, let next = toggleCheckbox(source: pending ?? source, offset: offset) else {
+    guard let next = toggleCheckbox(source: pending ?? source, offset: offset) else {
       show(VaultError.Unavailable.message, error: true)
       return
     }

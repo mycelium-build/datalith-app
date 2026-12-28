@@ -8,7 +8,6 @@ enum Feedback {
 
   static let quick = Animation.smooth(duration: 0.15)
   static let shift = Animation.smooth(duration: 0.24)
-  static let land = Animation.snappy(duration: 0.25, extraBounce: 0.15)
 }
 
 struct TouchStyle: ButtonStyle {

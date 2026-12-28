@@ -59,7 +59,7 @@ struct FolderContents: View {
         afterEditing(layout) {
           follow(destination)
           if destination.targets(folder) {
-            if let entry = folder.files[destination.path] { navigation.navigate(.newTab(entry), layout) }
+            if let entry = folder.files[destination.path] { navigation.navigate(.newTab(entry)) }
             else { navigation.fileMissing() }
           }
         }
@@ -216,7 +216,7 @@ struct FolderContents: View {
   }
 
   private func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
-    afterEditing(layout) { navigation.navigate(action, layout) }
+    afterEditing(layout) { navigation.navigate(action) }
   }
 
   private func actions(_ layout: PanelLayout) -> TabActions {

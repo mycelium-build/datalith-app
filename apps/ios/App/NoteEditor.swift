@@ -87,7 +87,6 @@ struct NoteEditor: View {
   }
 
   private func finish(copy: Bool = false) {
-    controls.resign()
     draft.finish(copy: copy, done: finished)
   }
 }

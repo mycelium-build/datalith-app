@@ -1,6 +1,6 @@
 import SwiftUI
 
-private let priorities = ["", "A", "B", "C", "D", "E"]
+let priorities = ["", "A", "B", "C", "D", "E"]
 
 private struct PriorityPicker: View {
   @Binding var priority: String

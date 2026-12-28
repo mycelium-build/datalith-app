@@ -138,7 +138,6 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
     isAccessibilityElement = true
     accessibilityLabel = preview.filename
     accessibilityTraits = [.image, .adjustable]
-    accessibilityIdentifier = "imageViewer"
   }
   required init?(coder: NSCoder) { nil }
 
