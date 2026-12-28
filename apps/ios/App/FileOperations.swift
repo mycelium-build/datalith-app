@@ -53,6 +53,7 @@ struct FileOperations: ViewModifier {
   }
 
   private func show(_ text: String, undo: UndoOption? = nil, error: Bool = false) {
+    if notices.count == 3 { notices.removeFirst() }
     notices.append(FileNotice(text: text, undo: undo, error: error))
   }
 

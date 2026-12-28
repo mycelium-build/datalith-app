@@ -33,12 +33,7 @@ struct FileMessages: View {
     VStack(spacing: Tokens.fib5) {
       ForEach(notices) { item in
         FileMessage(message: item.text, dismiss: { dismiss(item.id) },
-          undo: item.undo.map { option in { undo(option) } }, error: item.error)
-          .task {
-            guard item.undo == nil else { return }
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { dismiss(item.id) }
-          }
+          undo: item.undo.map { option in { undo(option) } }, error: item.error, created: item.created)
       }
     }
   }
@@ -46,6 +41,7 @@ struct FileMessages: View {
 
 struct FileNotice: Identifiable {
   let id = UUID()
+  let created = ContinuousClock.now
   let text: String
   var undo: UndoOption?
   var error = false
@@ -56,6 +52,10 @@ struct FileMessage: View {
   let dismiss: () -> Void
   var undo: (() -> Void)?
   var error = false
+  var created: ContinuousClock.Instant?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var visible = false
+  @State private var offset = CGSize.zero
 
   var body: some View {
     HStack(spacing: Tokens.fib13) {
@@ -67,6 +67,28 @@ struct FileMessage: View {
     .padding(Tokens.fib13)
     .glassEffect(in: .capsule)
     .padding(.horizontal, Tokens.fib13)
-    .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
+    .offset(x: offset.width, y: offset.height + (visible ? 0 : 14))
+    .opacity(visible ? 1 - min(0.8, max(abs(offset.width), offset.height) / 160) : 0)
+    .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+      .onChanged { offset = translation($0.translation) }
+      .onEnded { value in
+        let travel = translation(value.translation)
+        if max(abs(travel.width), travel.height) > 50 { dismiss() }
+        else { withAnimation(animation) { offset = .zero } }
+      })
+    .task(id: message) {
+      withAnimation(animation) { visible = true }
+      UIAccessibility.post(notification: .announcement, argument: message)
+      let deadline = (created ?? .now) + .seconds(undo == nil && !error ? 5 : 8)
+      try? await Task.sleep(until: deadline, clock: .continuous)
+      if !Task.isCancelled { dismiss() }
+    }
+  }
+
+  private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.2) }
+
+  private func translation(_ delta: CGSize) -> CGSize {
+    let y = max(0, delta.height)
+    return abs(delta.width) > y ? CGSize(width: delta.width, height: 0) : CGSize(width: 0, height: y)
   }
 }

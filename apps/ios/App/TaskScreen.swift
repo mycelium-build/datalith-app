@@ -26,6 +26,7 @@ struct TaskScreen: View {
   private var current: String { writes.pending ?? source }
   private struct Removed: Identifiable {
     let id = UUID()
+    let created = ContinuousClock.now
     let title: String
     let change: TaskDeletion
   }
@@ -68,6 +69,7 @@ struct TaskScreen: View {
       if let row = editing {
         TaskEditSheet(row: row, source: current, save: persist) {
           if let change = deleteTask(source: current, line: row.line) {
+            if deleted.count == 3 { deleted.removeFirst() }
             deleted.append(Removed(title: row.description, change: change))
             editing = nil
             persist(change.source)
@@ -162,7 +164,8 @@ struct TaskScreen: View {
     } else if !deleted.isEmpty {
       VStack(spacing: Tokens.fib5) {
         ForEach(deleted) { item in
-          FileMessage(message: "Deleted “\(item.title)”", dismiss: { dismiss(item) }, undo: { restore(item) })
+          FileMessage(message: "Deleted “\(item.title)”", dismiss: { dismiss(item) }, undo: { restore(item) },
+            created: item.created)
         }
       }
       .padding(.bottom, layout.insets.bottom + Tokens.fib8)
