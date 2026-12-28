@@ -18,6 +18,7 @@
 )]
 
 pub mod catalog;
+pub(crate) mod db;
 pub mod environment;
 pub mod file_ops;
 pub mod path;
