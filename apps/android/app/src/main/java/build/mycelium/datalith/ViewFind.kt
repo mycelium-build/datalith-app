@@ -220,12 +220,12 @@ fun highlighted(text: AnnotatedString): AnnotatedString {
     return remember(text, find.terms, current, item, group, palette) {
         buildAnnotatedString {
             append(text)
-            Regex(Regex.escape(find.terms), RegexOption.IGNORE_CASE).findAll(text).forEach { match ->
-                val selected = current == Match(item, match.range, group)
+            TextMatches(find.terms).find(text).forEach { range ->
+                val selected = current == Match(item, range, group)
                 val style = if (selected) SpanStyle(color = Color(0xff131313),
                     background = if (palette.dark) Color(0xffffd60a) else Color(0xffffc600))
                 else SpanStyle(background = palette.highlight)
-                addStyle(style, match.range.first, match.range.last + 1)
+                addStyle(style, range.first, range.last + 1)
             }
         }
     }

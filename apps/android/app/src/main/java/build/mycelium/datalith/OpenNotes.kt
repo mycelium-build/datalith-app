@@ -32,8 +32,7 @@ fun OpenNotes(tabs: NoteTabs, button: Offset, expand: (Rect) -> Unit, dismiss: (
             scaleX = .65f + .35f * reveal.value
             scaleY = scaleX
         },
-        onDismissRequest = dismiss, sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        onDismissRequest = dismiss, sheetState = expandedSheet(),
         containerColor = colors.surfaceBar, contentColor = colors.text, scrimColor = colors.scrim,
     ) {
         Box(Modifier.fillMaxSize()) {

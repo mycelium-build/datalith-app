@@ -11,9 +11,8 @@ class EditCommandsTest {
     }
 
     @Test fun onlyAnExplicitNewlineContinuesAList() {
-        assertTrue(listEnter("\n", 5, 5, false))
-        assertFalse(listEnter(null, 5, 5, false))
-        assertFalse(listEnter("- seed\n", 5, 5, false))
-        assertFalse(listEnter("\n", 5, 5, true))
+        assertTrue(listEnter("\n", 5, 5))
+        assertFalse(listEnter(null, 5, 5))
+        assertFalse(listEnter("- seed\n", 5, 5))
     }
 }

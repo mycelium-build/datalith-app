@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.TextStyle
 
 private enum class SettingsPage(val title: String) {
     Main("Settings"), Themes("Themes"), Fonts("Fonts"), About("About")

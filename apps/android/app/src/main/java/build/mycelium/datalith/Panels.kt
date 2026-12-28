@@ -56,9 +56,7 @@ fun Panels(
                 },
             ) { event, distance ->
                 speed.addPosition(event.uptimeMillis, event.position)
-                if (owner == Panel.Closed && distance != 0f) {
-                    owner = if (distance > 0) Panel.Files else Panel.Outline
-                }
+                if (owner == Panel.Closed) owner = dragSide(distance)
                 val min = if (outlineAvailable && owner != Panel.Files) -1f else 0f
                 val max = if (owner == Panel.Outline) 0f else 1f
                 drag = (position() + distance / pixels).coerceIn(min, max)
@@ -107,6 +105,12 @@ fun Panels(
             }
         }
     }
+}
+
+private fun dragSide(distance: Float) = when {
+    distance > 0 -> Panel.Files
+    distance < 0 -> Panel.Outline
+    else -> Panel.Closed
 }
 
 private fun destination(start: Panel, position: Float, speed: Float, outline: Boolean, owner: Panel = start): Panel {

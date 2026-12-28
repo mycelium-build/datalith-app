@@ -96,8 +96,8 @@ private val frontMatter = Regex("""\A\uFEFF?---[ \t]*\r?\n(?s:.*?)(?m:^(?:---|\.
 
 fun bodyStart(source: String): Int = frontMatter.find(source)?.range?.last?.plus(1) ?: 0
 
-fun listEnter(text: CharSequence?, start: Int, end: Int, yaml: Boolean): Boolean =
-    !yaml && start >= 0 && start == end && text?.toString() == "\n"
+fun listEnter(text: CharSequence?, start: Int, end: Int): Boolean =
+    start >= 0 && start == end && text?.toString() == "\n"
 
 class Editing(private val folder: Folder) {
     var draft by mutableStateOf<Draft?>(null)

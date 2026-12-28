@@ -41,7 +41,6 @@ class SourceField(context: Context) : EditText(context) {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         if (yaml) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        typeface = resources.getFont(R.font.jetbrainsmono_regular)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, Styles.body.fontSize.value)
         setLineSpacing(0f, 1.3f)
         setText(draft.source)
@@ -69,7 +68,7 @@ class SourceField(context: Context) : EditText(context) {
             applyChange(yamlEnter(text.toString(), minOf(selectionStart, selectionEnd), maxOf(selectionStart, selectionEnd)))
             return true
         }
-        if (!listEnter(input, selectionStart, selectionEnd, yaml)) return false
+        if (!listEnter(input, selectionStart, selectionEnd)) return false
         val change = continueList(text.toString(), selectionStart.toUInt()) ?: return false
         applyChange(change)
         return true
