@@ -13,10 +13,14 @@ struct DatalithDuoApp: App {
 
   var body: some Scene {
     WindowGroup(for: WindowNote.self) { $note in
-      FolderScreen(start: note)
-        .textStyle(.ui)
-        .tint(Colors.accent)
-        .preferredColorScheme(Preferences.shared.scheme)
+      GeometryReader { proxy in
+        let layout = PanelLayout(proxy: proxy)
+        FolderScreen(start: note)
+          .environment(\.closeAtEnd, !layout.phone && !layout.tablet)
+      }
+      .textStyle(.ui)
+      .tint(Colors.accent)
+      .preferredColorScheme(Preferences.shared.scheme)
     }
   }
 }

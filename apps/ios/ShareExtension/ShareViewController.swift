@@ -13,7 +13,11 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
     let root = ShareForm(draft: draft, close: { [weak self] in self?.close() }, save: {
       context.completeRequest(returningItems: nil)
     })
-    let host = UIHostingController(rootView: root)
+    let bounds = view.window?.bounds ?? view.bounds
+    let insets = view.window?.safeAreaInsets ?? view.safeAreaInsets
+    let duo = traitCollection.userInterfaceIdiom == .phone
+      && (insets.left != insets.right || min(bounds.width, bounds.height) >= 560)
+    let host = UIHostingController(rootView: root.environment(\.closeAtEnd, duo))
     host.modalPresentationStyle = .pageSheet
     host.sheetPresentationController?.prefersGrabberVisible = true
     host.presentationController?.delegate = self
@@ -145,11 +149,7 @@ private struct ShareForm: View {
       .safeAreaInset(edge: .bottom) { confirm }
       .navigationTitle("New Note")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button(action: close) { PixelIcon(.close) }.accessibilityLabel("Close")
-        }
-      }
+      .sheetClose(close)
       .disabled(draft.saving)
       .foregroundStyle(Colors.text)
       .tint(Colors.text)
@@ -213,17 +213,7 @@ private struct ShareForm: View {
   }
 
   private var confirm: some View {
-    Button { Task { await draft.save(save) } } label: {
-      HStack {
-        if draft.saving { ProgressView() } else { PixelIcon(.check) }
-        Text("Save").textStyle(.uiStrong)
-      }
-      .foregroundStyle(Colors.textOnAccent)
-      .frame(maxWidth: .infinity, minHeight: Tokens.actionLg)
-    }
-    .buttonStyle(.glassProminent)
-    .tint(Colors.accent)
-    .disabled(!draft.ready)
-    .padding(Tokens.marginIos)
+    SheetSave(saving: draft.saving) { Task { await draft.save(save) } }
+      .disabled(!draft.ready)
   }
 }

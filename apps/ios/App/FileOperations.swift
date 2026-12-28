@@ -73,7 +73,7 @@ struct FileOperations: ViewModifier {
       }
       .presentationDetents([.height(195), .medium])
     case .move(let entry):
-      DestinationPicker(folder: folder, entry: entry, closeAtEnd: layout.column || (layout.split && !layout.tablet)) {
+      DestinationPicker(folder: folder, entry: entry) {
         execute(.move(entry, $0))
       }
     case .share(let url):
@@ -216,7 +216,6 @@ private struct NamePrompt: View {
 private struct DestinationPicker: View {
   let folder: OpenFolder
   let entry: Entry
-  let closeAtEnd: Bool
   let submit: (String) -> Void
   @Environment(\.dismiss) private var dismiss
 
@@ -243,11 +242,7 @@ private struct DestinationPicker: View {
       }
       .navigationTitle("Move “\(entry.title)”")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: closeAtEnd ? .topBarTrailing : .topBarLeading) {
-          Button { dismiss() } label: { PixelIcon(.close) }.accessibilityLabel("Close")
-        }
-      }
+      .sheetClose()
     }
   }
 }

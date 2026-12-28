@@ -10,7 +10,6 @@ struct VaultHome: View {
   let current: String?
   let pick: (VaultChoice) -> Void
   let forget: (SavedFolder) -> Void
-  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     if current == nil {
@@ -20,10 +19,8 @@ struct VaultHome: View {
         content
           .navigationTitle("Vaults")
           .navigationBarTitleDisplayMode(.inline)
+          .sheetClose()
           .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-              Button { dismiss() } label: { PixelIcon(.close) }.accessibilityLabel("Close")
-            }
             ToolbarItem(placement: .topBarTrailing) {
               Button("Home") { pick(.home) }
             }

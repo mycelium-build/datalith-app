@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SettingsView: View {
   private let settings = Preferences.shared
-  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     NavigationStack {
@@ -39,11 +38,7 @@ struct SettingsView: View {
           SettingLabel(icon: .note, title: "About", arrow: .chevronRight)
         }
       }
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button { dismiss() } label: { PixelIcon(.close) }.accessibilityLabel("Close")
-        }
-      }
+      .sheetClose()
     }
     .tint(Colors.text)
     .presentationBackground(Colors.surface)
