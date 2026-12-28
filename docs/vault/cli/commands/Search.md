@@ -22,7 +22,7 @@ datalith search "turso vectors" --mode hybrid --weight 0.6 --json
 | `--root <dir>` | Vault directory to search inside (default: `.`). |
 | `--json` | Emit machine-readable JSON output. |
 
-In `hybrid` and `semantic` modes, if the active model's vector database already exists, `datalith search` incrementally syncs new or modified notes before querying. If no vector database exists yet, run [[cli/commands/Vectors|`datalith vectors regen`]] first.
+In `hybrid` and `semantic` modes, if `auto_update` is `debounced` and the active model's vector database already exists, `datalith search` incrementally syncs new or modified notes before querying (falling back to the existing database with a warning if syncing fails). If no vector database exists yet, run [[cli/commands/Vectors|`datalith vectors regen`]] first.
 
 # Configure defaults
 
