@@ -35,10 +35,11 @@ fun TaskCalendar(date: String, select: (String) -> Unit) {
     DatePicker(picker, title = null, headline = null, showModeToggle = false)
 }
 
-private data class TaskFields(val title: String, val priority: String, val due: String, val child: String = "")
+internal data class TaskFields(val title: String, val priority: String, val due: String, val child: String = "")
 
-private class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites, val close: () -> Unit) {
+internal class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites, val close: () -> Unit) {
     private var source = page.text.orEmpty()
+    private var line = row.line
     private var saved = TaskFields(taskDescription(source, row.line) ?: row.description, row.priority, row.due)
     var fields by mutableStateOf(saved)
     var error by mutableStateOf<String?>(null)
@@ -48,7 +49,6 @@ private class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites,
     private var closed = false
 
     private fun revised(next: TaskFields): String? {
-        val line = row.line
         var result = source
         if (next.title != saved.title) result = setTaskDescription(result, line, next.title) ?: return null
         if (next.priority != saved.priority) result = setTaskPriority(result, line, next.priority) ?: return null
@@ -60,7 +60,26 @@ private class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites,
         }
     }
 
-    fun save(finish: Boolean = false) {
+    private fun rebase(deleting: Boolean): Boolean {
+        val current = page.text ?: return false
+        if (current == source) return true
+        val before = source.lines()
+        val after = current.lines()
+        val raw = before.getOrNull(line.toInt()) ?: return false
+        if (before.count { it == raw } != 1) return false
+        val index = after.indices.singleOrNull { after[it] == raw } ?: return false
+        if (saved.child.isNotEmpty() && before.getOrNull(line.toInt() + 1) != after.getOrNull(index + 1)) return false
+        if (deleting) {
+            val old = deleteTask(source, line) ?: return false
+            val new = deleteTask(current, index.toULong()) ?: return false
+            if (old.removed.map { before[it.toInt()] } != new.removed.map { after[it.toInt()] }) return false
+        }
+        line = index.toULong()
+        source = current
+        return true
+    }
+
+    fun save(finish: Boolean = false, retry: Boolean = true) {
         if (closed) return
         closing = closing || finish
         if (busy) {
@@ -69,11 +88,20 @@ private class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites,
         }
         val input = fields
         val next = input.copy(title = input.title.trim(), child = input.child.trim())
+        if (next == saved) {
+            if (closing) discard()
+            return
+        }
+        if (!rebase(false)) return changed()
         if (next.title.isEmpty() || (saved.child.isNotEmpty() && next.child.isEmpty())) {
             fail("Enter a task description.")
             return
         }
         val result = revised(next) ?: return fail()
+        submit(input, next, result, retry)
+    }
+
+    private fun submit(input: TaskFields, next: TaskFields, result: String, retry: Boolean) {
         busy = true
         error = null
         writes.submit(page, source, result) { success ->
@@ -88,7 +116,8 @@ private class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites,
                     closed = true
                     close()
                 }
-            } else fail()
+            } else if (retry && page.text != source) save(retry = false)
+            else fail()
         }
     }
 
@@ -98,10 +127,23 @@ private class TaskForm(val page: Page, val row: TaskRow, val writes: TaskWrites,
         error = reason
     }
 
-    fun delete() {
+    private fun changed() = fail("This task changed elsewhere. Keep editing or discard your changes.")
+
+    fun discard() {
         closed = true
-        writes.delete(page, source, row)
         close()
+    }
+
+    fun delete(retry: Boolean = true) {
+        if (busy || closed) return
+        if (!rebase(true)) return changed()
+        busy = true
+        writes.delete(page, source, row.copy(line = line)) { saved ->
+            busy = false
+            if (saved) discard()
+            else if (retry && page.text != source) delete(false)
+            else fail()
+        }
     }
 }
 
@@ -140,7 +182,10 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
                 Text("Task", Modifier.weight(1f), style = styles.uiSection)
             }
             RejectFeedback(form.error)
-            form.error?.let { Text(it, color = colors.danger) }
+            form.error?.let {
+                Text(it, color = colors.danger)
+                TextButton(form::discard, enabled = !form.busy) { Text("Discard Changes") }
+            }
             TaskInput(fields.title, "Description", form) { form.fields = form.fields.copy(title = it) }
             TaskDetails(fields.priority, {
                 form.fields = form.fields.copy(priority = it)
@@ -151,7 +196,7 @@ fun EditTask(page: Page, row: TaskRow, close: () -> Unit) {
             }
             if (!child) TextButton({ child = true }) { Text("+  Add a Subtask") }
             else TaskInput(fields.child, "Subtask", form, autofocus = true) { form.fields = form.fields.copy(child = it) }
-            TextButton(form::delete, enabled = !form.busy) {
+            TextButton({ form.delete() }, enabled = !form.busy) {
                 Text("Delete", color = colors.danger)
             }
             if (row.date.isNotEmpty()) Text("Created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)

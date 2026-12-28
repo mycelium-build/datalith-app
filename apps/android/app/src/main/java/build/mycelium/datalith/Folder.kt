@@ -25,7 +25,8 @@ class LibraryState(folder: Folder) {
     val taskDrafts = mutableMapOf<String, NewTaskDraft>()
     val tasks = TaskWrites(CoroutineScope(Dispatchers.Main.immediate),
         { path, before, after -> withContext(Dispatchers.IO) { folder.vault.save(path, before, after) } },
-        { tabs.all.mapNotNull { it.page } }, { notices.add(it) })
+        { tabs.all.mapNotNull { it.page } }, { notices.add(it) },
+        { path -> withContext(Dispatchers.IO) { folder.vault.readText(path) } })
     val editing = Editing(folder)
     val aspectRatios = mutableStateMapOf<String, Float>()
 }
