@@ -122,7 +122,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
         try {
             while (request.state() == BaseState.LOADING) delay(40)
             data = withContext(Dispatchers.Default) { request.info()?.let { BaseData(request, it) } }
-            if (data == null) issue = request.issue()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
+            if (data == null) issue = request.issue()?.atSource()?.let { "Line ${it.line}: ${it.message}" } ?: "View unavailable."
         } finally {
             if (data?.request !== request) request.cancel()
         }
@@ -137,7 +137,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
             else {
                 Text(issue.orEmpty(), Modifier.padding(Tokens.marginAndroid), color = colors.danger)
                 if (commands.folder.writable) TextButton({ yaml = true }) { Text("Edit the YAML File") }
-                if (name != null) TextButton({ name = null }) { Text("First view") }
+                if (name != null && validateBase(source) == null) TextButton({ name = null }) { Text("First view") }
             }
         } else {
             val actions = remember(loaded) { BaseActions(loaded, commands, open) }

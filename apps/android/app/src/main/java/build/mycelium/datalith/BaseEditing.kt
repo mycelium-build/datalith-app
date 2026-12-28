@@ -145,8 +145,8 @@ fun YamlEditor(page: Page, view: Int, close: () -> Unit, saved: () -> Unit) {
                         color = colors.surfaceControl, contentColor = colors.text) { YamlBar(field) }
                     FilledIconButton({
                         val next = draft.source
-                        if (validateBase(next) == null) commands.bases.saveYaml(page, original, next, saved) { failure = it }
-                    }, Modifier.size(Tokens.barAndroid), enabled = issue == null && !commands.bases.busy) {
+                        commands.bases.saveYaml(page, original, next, saved) { failure = it }
+                    }, Modifier.size(Tokens.barAndroid), enabled = !commands.bases.busy) {
                         PixelIcon("check", "Save YAML")
                     }
                 }
@@ -216,10 +216,13 @@ private fun SourceField.toggleDash() {
 }
 
 private fun yamlIssue(source: String): BaseIssue? {
-    val issue = validateBase(source) ?: return null
-    val key = Regex("while scanning a simple key at line ([0-9]+)").find(issue.message)
+    return validateBase(source)?.atSource()
+}
+
+fun BaseIssue.atSource(): BaseIssue {
+    val key = Regex("while scanning a simple key at line ([0-9]+)").find(message)
     if (key != null) return BaseIssue(key.groupValues[1].toUInt(), 1u, "Expected a colon after this key.")
-    return issue
+    return this
 }
 
 private class ErrorBackground(color: Int) : android.text.style.BackgroundColorSpan(color)

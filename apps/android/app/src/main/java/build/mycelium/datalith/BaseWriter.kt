@@ -60,9 +60,13 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
     }
 
     fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit, failure: (String) -> Unit) = perform(failure) {
-        withContext(Dispatchers.IO) {
-            folder.vault.editBase(page.entry.path, expected, next).use { it.save() }
+        val issue = withContext(Dispatchers.IO) {
+            val error = validateBase(next)
+            if (error == null) folder.vault.editBase(page.entry.path, expected, next).use { it.save() }
+            else folder.vault.save(page.entry.path, expected, next)
+            error
         }
+        if (issue != null) folder.ui.notices.add(Notice("Saved with a YAML error.", false))
         folder.ui.tabs.all.mapNotNull { it.page }.filter { it.entry == page.entry }.forEach { it.text = next }
         done()
     }
