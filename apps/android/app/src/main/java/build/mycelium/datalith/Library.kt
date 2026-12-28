@@ -24,7 +24,12 @@ fun Library(folder: Folder, choose: () -> Unit) {
     val files = remember { FileCommands(folder, scope) { panel = Panel.Closed } }
     CompositionLocalProvider(LocalFiles provides files) {
         Box(Modifier.fillMaxSize()) {
-            LibraryBody(folder, choose, panel) { panel = it }
+            val moving = files.dialog is FileCommand.Move
+            LaunchedEffect(moving) { if (moving) panel = Panel.Files }
+            LibraryBody(folder, choose, panel) {
+                if (moving) files.dialog = null
+                panel = it
+            }
             FileDialog(files)
             Messages(files)
         }

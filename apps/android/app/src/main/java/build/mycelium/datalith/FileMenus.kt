@@ -112,7 +112,7 @@ fun FileDialog(files: FileCommands) {
         is FileCommand.Rename -> NameDialog("Rename", dialog.entry.title, close) {
             files.relocate(dialog.entry, name = it)
         }
-        is FileCommand.Move -> MoveDialog(files, dialog.entry, close)
+        is FileCommand.Move -> Unit
         is FileCommand.Delete -> AlertDialog(onDismissRequest = close,
             title = { Text("Delete “${dialog.entry.title}”?") },
             confirmButton = { TextButton({ files.delete(dialog.entry) }) { Text("Delete", color = colors.danger) } },
@@ -143,20 +143,4 @@ private fun NameDialog(title: String, before: String, close: () -> Unit, submit:
             PixelIcon("check", "Confirm")
         }
     }, dismissButton = { TextButton(close) { Text("Cancel") } })
-}
-
-@Composable
-private fun MoveDialog(files: FileCommands, entry: Entry, close: () -> Unit) {
-    val folders = files.folder.entries.filter { it.folder && it != entry && !it.path.startsWith(entry.path + "/") }
-    val choices = listOf("") + folders.map { it.path }.sorted()
-    AlertDialog(onDismissRequest = close, title = { Text("Move “${entry.title}”") }, text = {
-        LazyColumn(Modifier.heightIn(max = 400.dp)) {
-            items(choices) { path ->
-                TextButton(onClick = { files.relocate(entry, parent = path) }, enabled = path != entry.parent, modifier = Modifier.fillMaxWidth()) {
-                    Text(path.ifEmpty { files.folder.name })
-                    if (path == entry.parent) PixelIcon("check", "Current folder")
-                }
-            }
-        }
-    }, confirmButton = { TextButton(close) { Text("Cancel") } })
 }

@@ -25,6 +25,7 @@ class FileCommands(
     private val closePanel: () -> Unit,
 ) {
     var dialog by mutableStateOf<FileCommand?>(null)
+    var reveal by mutableStateOf<String?>(null)
     val bases = BaseWriter(folder, scope)
     val messages = folder.ui.notices
     var busy by mutableStateOf(false)
@@ -104,7 +105,7 @@ class FileCommands(
         }
     }
 
-    fun relocate(entry: Entry, name: String? = null, parent: String = "") = perform {
+    fun relocate(entry: Entry, name: String? = null, parent: String = "", undo: (() -> Unit)? = null) = perform {
         val result = withContext(Dispatchers.IO) {
             if (name == null) folder.catalog.moveItem(entry.path, parent)
             else folder.catalog.renameItem(entry.path, name)
@@ -112,12 +113,24 @@ class FileCommands(
         dialog = null
         folder.reconcile(entry.path, result.path)
         expand(result.path.substringBeforeLast('/', ""))
-        if (name != null) {
+        if (name == null) {
+            reveal = result.path
+            if (undo != null) undo() else moved(entry, result.path, parent)
+        } else {
             val count = result.updated.size
             val detail = if (count == 1) "Links updated in 1 file" else "Links updated in $count files"
             notifyUser("Renamed “${entry.title}” to “${result.path.substringAfterLast('/')}” · $detail", false)
         }
         if (result.failed.isNotEmpty()) notifyUser("Some links couldn’t be updated in " + result.failed.joinToString())
+    }
+
+    private fun moved(entry: Entry, destination: String, parent: String) {
+        val title = parent.substringAfterLast('/').ifEmpty { folder.name }
+        val moved = folder.entries.firstOrNull { it.path == destination } ?: return
+        messages.add(Notice("“" + entry.title + "” is in " + title, false) { done ->
+            if (moved in folder.entries) relocate(moved, parent = entry.parent, undo = done)
+            else notifyUser("The item moved again.")
+        })
     }
 
     fun delete(entry: Entry) = perform {
