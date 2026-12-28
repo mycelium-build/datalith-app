@@ -134,20 +134,28 @@ class FileCommands(
     }
 
     fun delete(entry: Entry) = perform {
+        val closed = folder.ui.tabs.all.mapIndexedNotNull { index, tab ->
+            val path = tab.page?.entry?.path ?: return@mapIndexedNotNull null
+            if (path == entry.path || path.startsWith(entry.path + "/")) index to path.removePrefix(entry.path) else null
+        }
         val id = withContext(Dispatchers.IO) {
             folder.catalog.deleteItem(entry.path)
             folder.catalog.undoOptions().firstOrNull { it.path == entry.path }?.id
         }
         dialog = null
         folder.reconcile(entry.path, null)
-        messages.add(Notice("Deleted “${entry.path}”", false, id?.let { key -> { done -> restore(key, done) } }))
+        messages.add(Notice("Deleted “${entry.path}”", false, id?.let { key -> { done -> restore(key, closed, done) } }))
     }
 
-    private fun restore(id: String, done: () -> Unit) = perform {
+    private fun restore(id: String, closed: List<Pair<Int, String>>, done: () -> Unit) = perform {
         val path = withContext(Dispatchers.IO) { folder.catalog.undoDeleteById(id) }
         done()
         folder.refresh()
         expand(path.substringBeforeLast('/', ""))
+        for ((index, suffix) in closed) {
+            val file = folder.files[path + suffix] ?: continue
+            folder.ui.tabs.restore(index, folder.read(file))
+        }
     }
 
     fun copy(context: Context, value: String) {
