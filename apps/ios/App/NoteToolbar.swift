@@ -8,6 +8,7 @@ struct NoteToolbar: ToolbarContent {
   let tabs: NoteTabs
   let actions: TabActions
   let navigate: (NoteTabs.Action) -> Void
+  let tabZoom: Namespace.ID
   let showTabs: () -> Void
   let search: () -> Void
   let edit: () -> Void
@@ -136,6 +137,7 @@ struct NoteToolbar: ToolbarContent {
       Button(action: showTabs) {
         Label { Text("Open Notes") } icon: { countIcon }
       }
+      .matchedTransitionSource(id: "tabs", in: tabZoom)
       .accessibilityLabel("Open Notes")
       .accessibilityValue(Text(tabs.tabs.count.formatted()))
     }

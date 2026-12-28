@@ -16,6 +16,9 @@ struct FolderContents: View {
   @State private var closingImage = false
   @State private var imageSizes = ImageSizes()
   @State private var settings = false
+  @Namespace private var tabZoom
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var tabOrigin: CGRect?
   @State private var searching = false
   @State private var lastQuery = ""
   @State private var draft: NoteDraft?
@@ -126,8 +129,18 @@ struct FolderContents: View {
         navigate($0, layout)
       }
     }
-    .sheet(isPresented: navigation.tabSheet) {
-      OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
+    .sheet(isPresented: navigation.tabSheet, onDismiss: {
+      withAnimation(Feedback.shift) { tabOrigin = nil }
+    }) {
+      OpenNotes(tabs: navigation.tabs, select: { index, rect in
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+          if !reduced && draft == nil { tabOrigin = rect }
+          actions.select(index)
+        }
+      }, close: actions.close, add: actions.add)
+      .navigationTransition(.zoom(sourceID: "tabs", in: tabZoom))
     }
     .onAppear {
       if let initialFile, let file = folder.files[initialFile], navigation.document == nil {
@@ -140,6 +153,12 @@ struct FolderContents: View {
   private func page(_ layout: PanelLayout) -> some View {
     let actions = actions(layout)
     return reader(layout)
+      .visualEffect { [tabOrigin] view, proxy in
+        let frame = proxy.frame(in: .global)
+        let origin = tabOrigin ?? frame
+        return view.scaleEffect(x: origin.width / max(frame.width, 1), y: origin.height / max(frame.height, 1))
+          .offset(x: origin.midX - frame.midX, y: origin.midY - frame.midY)
+      }
       .environment(\.imagePreview, $preview)
       .accessibilityHidden(preview != nil)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -191,7 +210,7 @@ struct FolderContents: View {
 
   private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
     NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
-        navigate: { navigate($0, layout) }, showTabs: { finishCell(navigation.showTabs) },
+        navigate: { navigate($0, layout) }, tabZoom: tabZoom, showTabs: { finishCell(navigation.showTabs) },
         search: { finishCell { searching = true } },
         edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
   }
@@ -204,7 +223,8 @@ struct FolderContents: View {
     let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
     guard draft != nil || cell != nil else { return actions }
     return TabActions(select: { index in
-      if index != navigation.tabs.selected { afterEditing(layout) { actions.select(index) } }
+      if index == navigation.tabs.selected { actions.select(index) }
+      else { afterEditing(layout) { actions.select(index) } }
     }, close: { index in
       afterEditing(layout) { actions.close(index) }
     }, add: {

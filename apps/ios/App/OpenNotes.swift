@@ -3,7 +3,7 @@ import SwiftUI
 struct OpenNotes: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let tabs: NoteTabs
-  let select: (Int) -> Void
+  let select: (Int, CGRect) -> Void
   let close: (Int) -> Void
   let add: () -> Void
 
@@ -41,28 +41,30 @@ struct OpenNotes: View {
 
   private func card(_ document: OpenDocument?, index: Int) -> some View {
     let active = index == tabs.selected
-    let title = document?.entry.title ?? "Empty Tab"
+    let title = document?.entry.displayTitle ?? "Empty Tab"
     return Rectangle()
       .fill(Colors.surfaceSidebar)
       .aspectRatio(1, contentMode: .fit)
       .overlay {
-        Button { select(index) } label: {
-          VStack(alignment: .leading, spacing: Tokens.fib8) {
-            HStack(spacing: Tokens.fib8) {
-              PixelIcon(document.map { Icon(rawValue: $0.entry.icon) ?? .file } ?? .plus)
-              Text(title).textStyle(.uiStrong).lineLimit(1)
+        GeometryReader { proxy in
+          Button { select(index, proxy.frame(in: .global)) } label: {
+            VStack(alignment: .leading, spacing: Tokens.fib8) {
+              HStack(spacing: Tokens.fib8) {
+                PixelIcon(document.map { Icon(rawValue: $0.entry.icon) ?? .file } ?? .plus)
+                Text(title).textStyle(.uiStrong).lineLimit(1)
+              }
+              .foregroundStyle(Colors.text)
+              .padding(.trailing, Tokens.iconLg)
+              if let document { preview(document) }
             }
-            .foregroundStyle(Colors.text)
-            .padding(.trailing, Tokens.iconLg)
-            if let document { preview(document) }
+            .padding(Tokens.fib13)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
           }
-          .padding(Tokens.fib13)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-          .contentShape(Rectangle())
+          .buttonStyle(TouchStyle(card: true))
+          .accessibilityLabel(title)
+          .accessibilityAddTraits(active ? .isSelected : [])
         }
-        .buttonStyle(TouchStyle(card: true))
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(active ? .isSelected : [])
       }
       .overlay(alignment: .topTrailing) {
         Button { remove(index) } label: {
@@ -112,29 +114,41 @@ struct OpenNotes: View {
 
 private struct SwipeTab: ViewModifier {
   let close: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var width: CGFloat = 1
   @State private var translation: CGFloat = 0
+  @State private var start: CGFloat = 0
 
   func body(content: Content) -> some View {
-    content
+    Motion(animatableData: translation) { x in
+      content
+        .disabled(x != 0)
+        .opacity(max(0, 1 - abs(x) / width))
+        .offset(x: x)
+        .gesture(HorizontalPan { swipe($0, from: x) })
+    }
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
-      .opacity(max(0, 1 - abs(translation) / width))
-      .offset(x: translation)
       .zIndex(translation == 0 ? 0 : 1)
-      .gesture(HorizontalPan(handle: swipe))
       .transition(.asymmetric(insertion: .identity, removal: .opacity.combined(
-        with: .offset(x: translation == 0 ? 0 : (translation < 0 ? -width : width)))))
+        with: .offset(x: reduced || translation == 0 ? 0 : (translation < 0 ? -width : width)))))
   }
 
-  private func swipe(_ pan: UIPanGestureRecognizer) {
-    let x = pan.translation(in: nil).x
+  private func swipe(_ pan: UIPanGestureRecognizer, from displayed: CGFloat) {
+    if pan.state == .began { start = displayed }
+    let x = start + pan.translation(in: nil).x
+    let velocity = pan.velocity(in: nil).x
+    let crossed = abs(translation) > width / 3
     switch pan.state {
     case .began, .changed:
+      if crossed != (abs(x) > width / 3) { Feedback.tick() }
       translation = x
-    case .ended where abs(x) > width / 3 || abs(pan.velocity(in: nil).x) > 800:
+    case .ended where abs(x) > width / 3 || (abs(velocity) > 800 && velocity * x > 0):
+      if !crossed { Feedback.tick() }
       close()
     default:
-      withAnimation(.snappy(duration: 0.25)) { translation = 0 }
+      let speed = abs(x) > 1 ? -velocity / x : 0
+      let spring = Spring(duration: 0.24, bounce: 0.12)
+      withAnimation(reduced ? nil : .interpolatingSpring(spring, initialVelocity: speed)) { translation = 0 }
     }
   }
 }
