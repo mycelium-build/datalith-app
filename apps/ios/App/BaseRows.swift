@@ -67,9 +67,10 @@ struct BaseRows: View {
   }
 
   private func table(_ sections: [BaseSection]) -> some View {
-    ScrollView(.horizontal) {
+    let visible = columns
+    return ScrollView(.horizontal) {
       LazyVStack(spacing: 0) {
-        line(nil).zIndex(2)
+        line(nil, visible).zIndex(2)
           .visualEffect { view, proxy in
             view.offset(y: max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY))
           }
@@ -80,10 +81,11 @@ struct BaseRows: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             .background(Colors.surfaceControl)
           if !options.collapsed.contains(section.id) {
-            ForEach(section.rows, id: \.path) { row in line(row) }
+            ForEach(section.rows, id: \.path) { row in line(row, visible) }
           }
         }
       }
+      .id(visible)
       .id(data.view.name)
       .frame(minWidth: width, alignment: .leading)
     }
@@ -93,7 +95,7 @@ struct BaseRows: View {
     }
   }
 
-  private func line(_ row: BaseRecord?) -> some View {
+  private func line(_ row: BaseRecord?, _ columns: [Int]) -> some View {
     HStack(spacing: 0) {
       ForEach(columns, id: \.self) { column in
         let first = column == data.first
