@@ -216,9 +216,6 @@ struct VaultSearch: View {
       return (names + terms.filter { word in !names.contains { $0.localizedStandardContains(word) } })
         .joined(separator: " · ")
     }
-    if !terms.isEmpty && !terms.contains(where: { body.localizedStandardContains($0) }) {
-      return terms.joined(separator: " · ")
-    }
     return body
   }
 
@@ -246,6 +243,7 @@ func searchExcerpt(_ raw: String, task: Bool = false, terms: [String] = []) -> S
   words = words
     .replacing(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/) { String($0.2) }
     .replacing(/!?\[([^\]]+)\]\([^)]+\)/) { String($0.1) }
+    .replacing(/^…([^\[\]]*)\]\]/) { "…" + String($0.1) }
     .replacing(/(?:!?\[\[|!\[)([^\]]*…)$/) { String($0.1) }
   if words.filter({ $0 == "|" }).count >= 2 {
     words = words
@@ -258,5 +256,10 @@ func searchExcerpt(_ raw: String, task: Bool = false, terms: [String] = []) -> S
     .replacing(/(^|\W)(\*\*|__|\x60)(\S(?:.*?\S)?)\2(?!\w)/) { String($0.1) + String($0.3) }
     .replacing(/\s+/, with: " ")
     .trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
-  return terms.allSatisfy { cleaned.localizedStandardContains($0) } ? cleaned : raw
+  var result = cleaned
+  for term in terms where !term.isEmpty && !result.localizedStandardContains(term) {
+    if !result.isEmpty { result += " · " }
+    result += term
+  }
+  return result
 }
