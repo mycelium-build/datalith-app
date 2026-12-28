@@ -22,6 +22,16 @@ struct BaseRows: View {
 
   var body: some View {
     let sections = data.sections(options)
+    if sections.allSatisfy({ $0.rows.isEmpty }) {
+      Text("No Notes Found").textStyle(.ui).foregroundStyle(Colors.textMuted)
+        .padding(.horizontal, Tokens.marginIos)
+    }
+    if data.view.kind == .kanban || sections.contains(where: { !$0.rows.isEmpty }) {
+      content(sections)
+    }
+  }
+
+  @ViewBuilder private func content(_ sections: [BaseSection]) -> some View {
     switch data.view.kind {
     case .table: table(sections).clipped()
     case .list, .cards:

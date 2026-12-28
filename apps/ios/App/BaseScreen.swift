@@ -19,7 +19,6 @@ struct BaseScreen: View {
   @State private var options = BaseOptions()
   @State private var issue: String?
   @State private var failure: String?
-  @State private var filtering = false
   @State private var yaml = false
   @State private var finding = false
   @State private var saving = false
@@ -47,9 +46,7 @@ struct BaseScreen: View {
       if let tabletToolbar { tabletToolbar }
     }
     .task(id: Request(source: source, name: viewName, revision: folder.revision)) { await load() }
-    .sheet(isPresented: $filtering) {
-      if let data { BaseFilterSheet(data: data, options: $options) }
-    }
+    .onChange(of: options.group) { options.collapsed.removeAll() }
     .fullScreenCover(isPresented: $yaml) {
       BaseYAML(entry: entry, original: source, save: write)
         .disabled(saving)
@@ -100,7 +97,25 @@ struct BaseScreen: View {
     VStack(alignment: .leading, spacing: Tokens.fib13) {
       FileTitle(entry: entry)
       if let snapshot {
-        BaseViewMenu(views: snapshot.views, current: snapshot.view, select: selectView)
+        HStack {
+          BaseViewMenu(views: snapshot.views, current: snapshot.view, select: selectView)
+          if !options.filters.isEmpty {
+            ScrollView(.horizontal) {
+              HStack {
+                ForEach(options.filters.keys.sorted(), id: \.self) { key in
+                  if let value = options.filters[key] {
+                    Button { finishCell { options.filters[key] = nil } } label: {
+                      HStack {
+                        Text(value.isEmpty ? "Empty" : value)
+                        PixelIcon(.close, size: Tokens.iconSm)
+                      }
+                    }.buttonStyle(.glass)
+                  }
+                }
+              }
+            }.scrollIndicators(.hidden)
+          }
+        }
       }
     }.padding(.horizontal, Tokens.marginIos)
   }
@@ -121,7 +136,7 @@ struct BaseScreen: View {
         if data.graph != nil {
           Button { fit += 1 } label: { PixelIcon(.fit) }.accessibilityLabel("Fit")
         }
-        BaseMenu(data: data, options: $options, filter: { finishCell { filtering = true } }, find: { findingNode = true },
+        BaseMenu(data: data, options: $options, find: { findingNode = true },
           yaml: { finishCell { yaml = true } }, writable: !folder.readOnly)
       }
     }

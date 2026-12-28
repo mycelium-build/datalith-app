@@ -63,18 +63,20 @@ struct BaseSection: Identifiable {
 
 struct BaseOptions {
   var query = ""
-  var filter: Int?
-  var value = ""
+  var filters: [Int: String] = [:]
   var sort: Int?
   var descending = false
   var group: Int?
   var hidden: Set<Int> = []
   var collapsed: Set<String> = []
-  var active: Bool { filter != nil || sort != nil || group != nil || !hidden.isEmpty }
+  var active: Bool { !filters.isEmpty || sort != nil || group != nil || !hidden.isEmpty }
 
   func apply(_ records: [BaseRecord]) -> [BaseRecord] {
-    guard !query.isEmpty || filter != nil || sort != nil else { return records }
-    return visibleBaseRows(rows: records, query: query, filter: filter.map(UInt32.init), value: value,
+    let filtered = filters.isEmpty ? records : records.filter { row in
+      filters.allSatisfy { column, value in row.cells[column].text == value }
+    }
+    guard !query.isEmpty || sort != nil else { return filtered }
+    return visibleBaseRows(rows: filtered, query: query, filter: nil, value: "",
       sort: sort.map(UInt32.init), descending: descending)
   }
 }

@@ -10,7 +10,12 @@ struct BaseViewMenu: View {
       ForEach(views, id: \.name) { view in
         Button {
           if view.name != current.name { select(view.name) }
-        } label: { Label { Text(view.name) } icon: { view.kind.icon.image() } }
+        } label: {
+          Label { Text(view.name) } icon: {
+            if view.name == current.name { Image(systemName: "checkmark") }
+            else { view.kind.icon.image() }
+          }
+        }
       }
     } label: {
       HStack(spacing: Tokens.fib8) {
@@ -27,7 +32,6 @@ struct BaseViewMenu: View {
 struct BaseMenu: View {
   let data: BaseSnapshot
   @Binding var options: BaseOptions
-  let filter: () -> Void
   let find: () -> Void
   let yaml: () -> Void
   let writable: Bool
@@ -37,13 +41,30 @@ struct BaseMenu: View {
       if data.graph != nil {
         Button("Find a Note", action: find)
       } else {
-        Button("Filter", action: filter)
-        Picker("Sort By", selection: $options.sort) {
-          Text("From File").tag(nil as Int?)
-          keys
+        Menu("Filter") {
+          ForEach(data.info.columns.indices, id: \.self) { i in
+            let values = Set(data.rows.map { $0.cells[i].text }).sorted()
+            Picker(data.info.columns[i].label, selection: $options.filters[i]) {
+              Text("All").tag(nil as String?)
+              ForEach(values, id: \.self) { value in
+                Text(value.isEmpty ? "Empty" : value).tag(Optional(value))
+              }
+            }.pickerStyle(.menu)
+          }
         }
-        if options.sort != nil {
-          Toggle("Descending", isOn: $options.descending)
+        Menu("Sort By") {
+          Button("From File") { options.sort = nil; options.descending = false }
+          ForEach(data.info.columns.indices, id: \.self) { i in
+            Button {
+              options.descending = options.sort == i && !options.descending
+              options.sort = i
+            } label: {
+              let name = data.info.columns[i].label
+              if options.sort == i {
+                Label(name, systemImage: options.descending ? "arrow.down" : "arrow.up")
+              } else { Text(name) }
+            }
+          }
         }
         if data.view.kind != .kanban {
           Picker("Group By", selection: $options.group) {
@@ -51,7 +72,7 @@ struct BaseMenu: View {
             Text("None").tag(Optional(-1))
             keys
           }
-          .onChange(of: options.group) { options.collapsed.removeAll() }
+          .pickerStyle(.menu)
         }
         Menu("Columns") {
           ForEach(data.info.columns.indices, id: \.self) { i in
@@ -62,7 +83,7 @@ struct BaseMenu: View {
         }
         if options.active { Button("Reset") { options = BaseOptions() } }
       }
-      if writable { Section { Button("Edit the YAML File", action: yaml) } }
+      if writable { Section { Button("Edit the YAML File", action: yaml).menuActionDismissBehavior(.enabled) } }
     } label: {
       PixelIcon(.funnel).overlay(alignment: .topTrailing) {
         if options.active {
@@ -70,35 +91,12 @@ struct BaseMenu: View {
         }
       }
     }.accessibilityLabel("View Options")
+    .menuActionDismissBehavior(data.graph == nil ? .disabled : .enabled)
   }
 
   private var keys: some View {
     ForEach(data.info.columns.indices, id: \.self) { i in
       Text(data.info.columns[i].label).tag(Optional(i))
     }
-  }
-}
-
-struct BaseFilterSheet: View {
-  let data: BaseSnapshot
-  @Binding var options: BaseOptions
-  @Environment(\.dismiss) private var dismiss
-
-  var body: some View {
-    NavigationStack {
-      Form {
-        Picker("Property", selection: $options.filter) {
-          Text("All").tag(nil as Int?)
-          ForEach(data.info.columns.indices, id: \.self) { i in
-            Text(data.info.columns[i].label).tag(Optional(i))
-          }
-        }
-        TextField("Contains", text: $options.value).disabled(options.filter == nil)
-        Button("Clear Filter") { options.filter = nil; options.value = ""; dismiss() }
-      }
-      .navigationTitle("Filter")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }
-    }.presentationDetents([.medium, .large])
   }
 }
