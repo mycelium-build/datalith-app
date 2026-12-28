@@ -182,8 +182,7 @@ struct FolderContents: View {
   }
 
   private func editor(_ draft: NoteDraft, _ layout: PanelLayout) -> some View {
-    let width = layout.tablet ? layout.documentWidth(navigation.panel(layout)) : layout.size.width
-    return NoteEditor(draft: draft, catalog: folder.catalog, wide: width >= 500) { path in
+    NoteEditor(draft: draft, catalog: folder.catalog) { path in
       Task { await finishEditing(draft, path: path, layout: layout) }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

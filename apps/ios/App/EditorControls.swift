@@ -7,7 +7,7 @@ final class EditorControls {
   @ObservationIgnored private var anchor: Int?
   @ObservationIgnored private var restoredSelection: NSRange?
   @ObservationIgnored private var applying = false
-  @ObservationIgnored private var shortcuts: ([UIBarButtonItemGroup], [UIBarButtonItemGroup])?
+  @ObservationIgnored private var keyboard = FormattingKeyboard()
   private(set) var actions: [NoteAction] = []
   private(set) var suggestions: [LinkSuggestion] = []
   private(set) var pad = false
@@ -33,25 +33,18 @@ final class EditorControls {
     refresh()
   }
 
+  func measureKeyboard(_ notification: Notification) {
+    if !pad, let editor { keyboard.measure(notification, in: editor) }
+  }
+
   func togglePad() {
     guard let editor else { return }
     pad.toggle()
     selecting = false
     anchor = nil
-    let assistant = editor.inputAssistantItem
-    if pad {
-      shortcuts = (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups)
-      assistant.leadingBarButtonGroups = []
-      assistant.trailingBarButtonGroups = []
-    } else if let shortcuts {
-      (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups) = shortcuts
-      self.shortcuts = nil
-    }
-    editor.resignFirstResponder()
-    editor.autocorrectionType = pad ? .no : .default
-    editor.inlinePredictionType = pad ? .no : .default
-    editor.inputView = pad ? UIView(frame: .zero) : nil
-    focus()
+    keyboard.show(pad, in: editor, controls: self)
+    if editor.isFirstResponder { editor.reloadInputViews() }
+    else { focus() }
   }
 
   func refresh() {

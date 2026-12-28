@@ -148,3 +148,50 @@ struct FormattingPad: View {
     .accessibilityAddTraits(active ? .isSelected : [])
   }
 }
+
+@MainActor
+struct FormattingKeyboard {
+  private var shortcuts: ([UIBarButtonItemGroup], [UIBarButtonItemGroup])?
+  private var keyboardHeight: CGFloat = 0
+
+  mutating func measure(_ notification: Notification, in editor: UITextView) {
+    guard editor.isFirstResponder, let window = editor.window,
+      let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+    let overlap = window.bounds.intersection(window.convert(frame, from: window.screen.coordinateSpace))
+    if overlap.height > 100 { keyboardHeight = overlap.height }
+  }
+
+  mutating func show(_ pad: Bool, in editor: UITextView, controls: EditorControls) {
+    let assistant = editor.inputAssistantItem
+    if pad {
+      shortcuts = (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups)
+      assistant.leadingBarButtonGroups = []
+      assistant.trailingBarButtonGroups = []
+    } else if let shortcuts {
+      (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups) = shortcuts
+      self.shortcuts = nil
+    }
+    editor.autocorrectionType = pad ? .no : .default
+    editor.inlinePredictionType = pad ? .no : .default
+    editor.inputView = pad ? input(for: editor, controls: controls) : nil
+  }
+
+  private func input(for editor: UITextView, controls: EditorControls) -> UIView {
+    let wide = editor.bounds.width >= 500
+    let content = UIHostingConfiguration {
+      FormattingPad(controls: controls, wide: wide)
+    }.margins(.all, 0).makeContentView()
+    let height = keyboardHeight
+    let frame = CGRect(x: 0, y: 0, width: editor.bounds.width, height: height > 100 ? height : 300)
+    let input = UIInputView(frame: frame, inputViewStyle: .keyboard)
+    content.translatesAutoresizingMaskIntoConstraints = false
+    input.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: input.leadingAnchor),
+      content.trailingAnchor.constraint(equalTo: input.trailingAnchor),
+      content.topAnchor.constraint(equalTo: input.topAnchor),
+      content.bottomAnchor.constraint(equalTo: input.safeAreaLayoutGuide.bottomAnchor)
+    ])
+    return input
+  }
+}

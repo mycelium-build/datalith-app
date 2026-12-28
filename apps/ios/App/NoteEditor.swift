@@ -10,12 +10,10 @@ struct NoteEditor: View {
   @State private var conflict = false
   @State private var finding = false
   @State private var matches = TextMatches()
-  let wide: Bool
 
-  init(draft: NoteDraft, catalog: MobileCatalog, wide: Bool, finished: @escaping (String) -> Void) {
+  init(draft: NoteDraft, catalog: MobileCatalog, finished: @escaping (String) -> Void) {
     self.draft = draft
     self.finished = finished
-    self.wide = wide
     _controls = State(initialValue: EditorControls(path: draft.entry.path, catalog: catalog))
   }
 
@@ -64,13 +62,12 @@ struct NoteEditor: View {
       }
       .padding(.horizontal, Tokens.fib13)
       .padding(.bottom, Tokens.fib5)
-      if controls.pad {
-        FormattingPad(controls: controls, wide: wide)
-      }
     }
     .padding(.top, Tokens.fib13)
     .background(Colors.surface.ignoresSafeArea())
     .disabled(draft.finishing)
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification),
+               perform: controls.measureKeyboard)
     .modifier(AttachmentPicker(kind: $attachment, draft: draft, controls: controls))
     .onChange(of: phase) { _, value in
       if value != .active { draft.flush() }
