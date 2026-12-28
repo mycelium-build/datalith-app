@@ -88,6 +88,7 @@ struct TaskScreen: View {
         .alert("Task Could Not Be Saved", isPresented: errorAlert) { retry } message: { Text(failure ?? "") }
       }
     }
+    .onChange(of: failure) { if failure != nil { Feedback.reject() } }
     .alert("Task Could Not Be Saved", isPresented: editing == nil ? errorAlert : .constant(false)) { retry } message: {
       Text(failure ?? "")
     }
@@ -103,9 +104,10 @@ struct TaskScreen: View {
       if list.rows.isEmpty {
         Text("No tasks found.").foregroundStyle(Colors.textMuted).padding(.vertical, Tokens.fib13)
       }
-      ForEach(list.rows, id: \.line) { row in
+      ForEach(list.rows.map { IdentifiedTask(row: $0, id: writes.id(for: $0.line)) }) { task in
+        let row = task.row
         TaskLine(row: row, collapsed: collapsed.contains(row.line),
-          toggle: { persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
+          toggle: { Feedback.tick(); persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
           edit: { editing = row },
           fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
           .disabled(folder.readOnly || adding)
@@ -115,6 +117,9 @@ struct TaskScreen: View {
       }
     }
     .scrollTargetLayout()
+    .animation(reduceMotion ? nil : Feedback.shift, value: filters)
+    .animation(reduceMotion ? nil : Feedback.shift, value: current)
+    .animation(reduceMotion ? nil : Feedback.shift, value: collapsed)
     .padding(.horizontal, Tokens.marginIos)
     .padding(.bottom, layout.insets.bottom + Tokens.fib13 + (inserted == nil ? 0 : layout.size.height / 2))
     .frame(maxWidth: Tokens.measure)
@@ -150,13 +155,12 @@ struct TaskScreen: View {
   private var tools: some ToolbarContent {
     ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) {
       Button { filtering = true } label: {
-        Label { Text("Filter Tasks") } icon: { PixelIcon(.funnel) }.overlay(alignment: .topTrailing) {
-          if filters.active || filters.sort != .fileOrder || filters.reverse {
-            Circle().fill(Colors.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
-          }
-        }
+        FilterLabel(title: "Filter Tasks", active: filters.active || filters.sort != .fileOrder || filters.reverse)
       }
-      .popover(isPresented: $filtering) { FilterTasks(filters: $filters, tags: tags) }
+      .popover(isPresented: $filtering) {
+        FilterTasks(filters: $filters, tags: tags)
+          .onChange(of: filters) { Feedback.select() }
+      }
       .accessibilityLabel("Filter Tasks")
       if !folder.readOnly {
         Button { adding.toggle() } label: { Label { Text("Add a Task") } icon: { PixelIcon(.todoPlus) } }
@@ -243,7 +247,7 @@ struct TaskScreen: View {
     guard !Task.isCancelled else { return }
     withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: inserted, anchor: .center) }
     do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
-    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { glowing = false }
+    withAnimation(reduceMotion ? nil : Feedback.shift) { glowing = false }
   }
 
   private func persist(_ next: String?) {
@@ -258,12 +262,38 @@ struct TaskScreen: View {
 
 @MainActor @Observable
 private final class TaskWrites {
+  private var lineIDs: [UInt64] = []
+  private var nextID: UInt64 = 0
+
+  func id(for line: UInt64) -> UInt64 {
+    line < lineIDs.count ? lineIDs[Int(line)] : line
+  }
+
+  private func keepIdentities(from old: String, to new: String) {
+    let before = old.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    let after = new.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    guard before.count != after.count else { return }
+    if lineIDs.count != before.count {
+      lineIDs = Array(0..<UInt64(before.count))
+      nextID = UInt64(before.count)
+    }
+    for change in after.difference(from: before) {
+      switch change {
+      case .remove(let offset, _, _): lineIDs.remove(at: offset)
+      case .insert(let offset, _, _):
+        lineIDs.insert(nextID, at: offset)
+        nextID += 1
+      }
+    }
+  }
+
   private(set) var pending: String?
   private(set) var failedSave = false
   private var running = false
 
   func submit(_ next: String, original: String, entry: Entry, vault: MobileVault,
     updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
+    keepIdentities(from: pending ?? original, to: next)
     pending = next
     guard !running else { return }
     running = true
@@ -286,6 +316,11 @@ private final class TaskWrites {
       }
     }
   }
+}
+
+private struct IdentifiedTask: Identifiable {
+  let row: TaskRow
+  let id: UInt64
 }
 
 private struct TaskLine: View {
@@ -323,8 +358,9 @@ private struct TaskLine: View {
         }.accessibilityLabel(collapsed ? "Show Subtasks" : "Hide Subtasks")
       }
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
     .overlay(alignment: .top) { Colors.hairline.frame(height: Tokens.borderWidth) }
+    .animation(UIAccessibility.isReduceMotionEnabled ? nil : Feedback.quick, value: row.done)
     .padding(.leading, CGFloat(min(4, row.depth)) * Tokens.fib21)
   }
 

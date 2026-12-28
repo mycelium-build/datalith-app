@@ -14,7 +14,7 @@ struct ReadingBlock: View {
           CheckMark(checked: box.checked)
             .padding(Tokens.fib8).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TouchStyle())
         .padding(-Tokens.fib8)
       } else if !paragraph.prefix.isEmpty {
         Text(paragraph.prefix.trimmingCharacters(in: .whitespaces)).textStyle(.body)
@@ -231,14 +231,17 @@ struct PropertyCard: View {
 
 struct CheckMark: View {
   let checked: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
     Rectangle()
       .fill(checked ? Colors.accent : .clear)
       .frame(width: Tokens.checkbox, height: Tokens.checkbox)
       .overlay { Rectangle().strokeBorder(Colors.textMuted, lineWidth: Tokens.checkboxBorder) }
       .overlay {
-        if checked { PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent) }
+        PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent)
+          .mask(alignment: .leading) { Rectangle().scaleEffect(x: checked ? 1 : 0, anchor: .leading) }
       }
+      .animation(reduced ? nil : Feedback.quick, value: checked)
       .accessibilityLabel(checked ? "Checked" : "Unchecked")
   }
 }

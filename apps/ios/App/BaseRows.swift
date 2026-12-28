@@ -148,7 +148,7 @@ struct BaseRows: View {
           .multilineTextAlignment(.leading)
           .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
           .contentShape(Rectangle())
-      }.buttonStyle(.plain)
+      }.buttonStyle(TouchStyle())
     }
   }
 
@@ -217,7 +217,7 @@ struct BaseRows: View {
           .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
           .padding(.horizontal, Tokens.marginIos)
           .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(TouchStyle())
         Divider().padding(.horizontal, Tokens.marginIos)
       }
     }
@@ -229,7 +229,7 @@ struct BaseRows: View {
   }
 
   private func card(_ row: BaseRecord) -> some View {
-    Button { open(row.path) } label: { cardBody(row).contentShape(Rectangle()) }.buttonStyle(.plain)
+    Button { open(row.path) } label: { cardBody(row).contentShape(Rectangle()) }.buttonStyle(TouchStyle(card: true))
   }
 
   private func cardBody(_ row: BaseRecord) -> some View {

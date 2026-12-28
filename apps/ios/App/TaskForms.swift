@@ -124,10 +124,15 @@ struct FilterTasks: View {
           }
           Divider()
           page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↓" : " ↑")) {
-            Picker("Sort By", selection: $filters.sort) {
-              ForEach(sorts, id: \.self) { Text(sortName($0)).tag($0) }
+            ForEach(sorts, id: \.self) { key in
+              Button {
+                filters.reverse = filters.sort == key && !filters.reverse
+                filters.sort = key
+              } label: {
+                SortChoice(name: sortName(key), selected: key == filters.sort, descending: filters.reverse)
+                  .foregroundStyle(key == filters.sort ? Colors.accent : Colors.text)
+              }
             }
-            Toggle("Reverse Order", isOn: $filters.reverse)
           }
           if filters.active || filters.sort != .fileOrder || filters.reverse {
             Button("Reset") { filters = TaskFilters() }
@@ -138,7 +143,7 @@ struct FilterTasks: View {
       .toolbar(.hidden, for: .navigationBar)
     }
     .tint(Colors.accent)
-    .frame(idealWidth: 328, idealHeight: 398)
+    .frame(idealWidth: 336, idealHeight: 420)
     .presentationCompactAdaptation(.popover)
   }
 
@@ -173,7 +178,7 @@ struct FilterTasks: View {
 
   private func page(_ title: LocalizedStringKey, _ value: String, @ViewBuilder choices: () -> some View) -> some View {
     NavigationLink {
-      List { choices() }
+      List { choices() }.listStyle(.plain)
         .pickerStyle(.inline)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -188,6 +193,6 @@ struct FilterTasks: View {
       .frame(minHeight: Tokens.rowIos)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 }

@@ -38,7 +38,7 @@ struct TaskFields {
   }
 }
 
-struct TaskFilters {
+struct TaskFilters: Equatable {
   var status = TextKey.all
   var priority = ""
   var project = ""

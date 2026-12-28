@@ -56,13 +56,11 @@ struct BaseMenu: View {
           Button("From File") { options.sort = nil; options.descending = false }
           ForEach(data.info.columns.indices, id: \.self) { i in
             Button {
+              Feedback.select()
               options.descending = options.sort == i && !options.descending
               options.sort = i
             } label: {
-              let name = data.info.columns[i].label
-              if options.sort == i {
-                Label(name, systemImage: options.descending ? "arrow.down" : "arrow.up")
-              } else { Text(name) }
+              SortChoice(name: data.info.columns[i].label, selected: options.sort == i, descending: options.descending)
             }
           }
         }
@@ -85,12 +83,9 @@ struct BaseMenu: View {
       }
       if writable { Section { Button("Edit the YAML File", action: yaml).menuActionDismissBehavior(.enabled) } }
     } label: {
-      Label { Text("View Options") } icon: { PixelIcon(.funnel) }.overlay(alignment: .topTrailing) {
-        if options.active {
-          Circle().fill(Colors.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
-        }
-      }
+      FilterLabel(title: "View Options", active: options.active)
     }.accessibilityLabel("View Options")
+    .onChange(of: options.filters) { Feedback.select() }
     .menuActionDismissBehavior(data.graph == nil ? .disabled : .enabled)
   }
 

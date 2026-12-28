@@ -66,6 +66,7 @@ struct BaseScreen: View {
         .disabled(saving)
         .alert("Could Not Save", isPresented: errorAlert) {} message: { Text(failure ?? "") }
     }
+    .onChange(of: failure) { if failure != nil { Feedback.reject() } }
     .alert("Base", isPresented: yaml ? .constant(false) : errorAlert) {} message: { Text(failure ?? "") }
   }
 
