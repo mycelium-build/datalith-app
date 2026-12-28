@@ -3,6 +3,8 @@ package build.mycelium.datalith
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import build.mycelium.datalith.core.Entry
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class Visit { Open, NewTab, Back, Forward }
 
@@ -29,6 +31,33 @@ class Tab {
     var scroll by mutableStateOf(LazyListState())
         private set
 
+    private fun place() = page?.let {
+        Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, baseView.value, options)
+    }
+
+    private fun Place.json() = JSONObject().put("path", entry.path).put("item", index)
+        .put("offset", offset).put("view", view)
+
+    fun snapshot() = (place()?.json() ?: JSONObject())
+        .put("past", JSONArray(past.map { it.json() }))
+        .put("future", JSONArray(future.map { it.json() }))
+
+    fun resume(state: JSONObject, files: Map<String, Entry>) {
+        fun read(value: JSONObject): Place? {
+            val entry = files[value.optString("path")] ?: return null
+            return Place(entry, value.optInt("item"), value.optInt("offset"), value.optString("view").ifBlank { null }, null)
+        }
+        fun history(key: String) = state.getJSONArray(key).let { items ->
+            (0 until items.length()).mapNotNull { read(items.getJSONObject(it)) }
+        }
+        past.addAll(history("past"))
+        future.addAll(history("future"))
+        val saved = read(state) ?: return
+        scroll = LazyListState(saved.index, saved.offset)
+        baseView.value = saved.view
+        page = Page(saved.entry, pending = true)
+    }
+
     fun updateHistory(resolve: (Entry) -> Entry?) {
         for (stack in listOf(past, future)) {
             val changed = stack.mapNotNull { place -> resolve(place.entry)?.let { place.copy(entry = it) } }
@@ -40,7 +69,7 @@ class Tab {
     fun reload(next: Page?) { page = next }
 
     fun show(next: Page, action: Visit) {
-        val old = page?.let { Place(it.entry, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, baseView.value, options) }
+        val old = place()
         val restore = when (action) {
             Visit.Back -> past.removeAt(past.lastIndex)
             Visit.Forward -> future.removeAt(future.lastIndex)
@@ -63,6 +92,23 @@ class NoteTabs {
     val all: List<Tab> get() = tabs
     var current by mutableStateOf(tabs.first())
         private set
+
+    fun snapshot() = JSONObject().put("active", tabs.indexOf(current))
+        .put("tabs", JSONArray(tabs.map { it.snapshot() })).toString()
+
+    fun resume(raw: String, files: Map<String, Entry>) {
+        val state = JSONObject(raw)
+        val items = state.getJSONArray("tabs")
+        val saved = (0 until items.length()).mapNotNull { index ->
+            val item = items.getJSONObject(index)
+            if (item.has("path") && item.getString("path") !in files) null
+            else index to Tab().apply { resume(item, files) }
+        }
+        if (saved.isEmpty()) return
+        tabs.clear()
+        tabs.addAll(saved.map { it.second })
+        current = saved.firstOrNull { it.first == state.optInt("active") }?.second ?: tabs.first()
+    }
 
     fun select(tab: Tab) { current = tab }
     fun add() { current = Tab().also { tabs.add(it) } }

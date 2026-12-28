@@ -19,7 +19,7 @@ import kotlinx.coroutines.*
 
 @Composable
 fun Library(folder: Folder, picker: FolderPicker) {
-    var panel by rememberSaveable { mutableStateOf(if (folder.documentation) Panel.Closed else Panel.Files) }
+    var panel by rememberSaveable { mutableStateOf(if (folder.documentation || folder.ui.tabs.current.page != null) Panel.Closed else Panel.Files) }
     val scope = rememberCoroutineScope()
     val files = remember { FileCommands(folder, scope) { panel = Panel.Closed } }
     CompositionLocalProvider(LocalFiles provides files) {
@@ -38,11 +38,30 @@ fun Library(folder: Folder, picker: FolderPicker) {
 }
 
 @Composable
+private fun RestoreTab(folder: Folder, tabs: NoteTabs) {
+    LaunchedEffect(tabs.current) {
+        for (tab in tabs.all.sortedBy { it !== tabs.current }) {
+            val restored = tab.page?.takeIf { it.pending } ?: continue
+            try {
+                val next = folder.read(restored.entry)
+                if (tab.page === restored) tab.reload(next)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (tab.page === restored) tab.reload(null)
+                folder.ui.notices.add(Notice("Couldn’t reopen " + restored.entry.title, true))
+            }
+        }
+    }
+}
+
+@Composable
 private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPanel: (Panel) -> Unit) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var cards by rememberSaveable { mutableStateOf(false) }
     var requested by remember { mutableStateOf<Pair<Entry, Visit>?>(null) }
     val tabs = folder.ui.tabs
+    RestoreTab(folder, tabs)
     val draft = folder.ui.editing.draft
     if (draft != null) {
         Editor(folder, draft)
@@ -157,7 +176,8 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
     HighlightPassage(tab, find)
     CompositionLocalProvider(LocalFind provides find) {
         Box(Modifier.fillMaxSize().nestedScroll(bars).pullForFind(find, tab.scroll)) {
-            if (page != null) key(tab.scroll) {
+            if (page?.pending == true) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else if (page != null) key(tab.scroll) {
                 when (page.entry.icon) {
                     "base" -> BasePage(page, tab.scroll, bars::show) { path ->
                         folder.files[path]?.let { navigate(it, Visit.Open) }

@@ -165,6 +165,6 @@ private fun Entry.supportedImage(): Boolean = icon == "image" && when (path.subs
 }
 
 class Page(val entry: Entry, val note: NoteLayout? = null, text: String? = null, val image: ImageBitmap? = null,
-    val source: String = "", val indexing: Boolean = false) {
+    val source: String = "", val indexing: Boolean = false, val pending: Boolean = false) {
     var text by mutableStateOf(text)
 }

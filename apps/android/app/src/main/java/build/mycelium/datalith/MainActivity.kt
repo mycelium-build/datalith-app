@@ -60,6 +60,11 @@ class MainActivity : ComponentActivity() {
         if (!hasFocus) folders.savePending()
     }
 
+    override fun onPause() {
+        folders.rememberTabs()
+        super.onPause()
+    }
+
     override fun onStop() {
         folders.savePending()
         super.onStop()
@@ -105,7 +110,20 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         incoming = incomingLink(url, recents.all.map { it.name } + "Documentation")
     }
 
+    fun rememberTabs() {
+        val uri = active ?: return
+        val tabs = folder?.ui?.tabs ?: return
+        getApplication<Application>().vaultState(uri).edit().putString("tabs", tabs.snapshot()).apply()
+    }
+
+    private fun restoreTabs(next: Folder) {
+        val uri = next.provider?.tree ?: return
+        val raw = getApplication<Application>().vaultState(uri).getString("tabs", null) ?: return
+        next.ui.tabs.resume(raw, next.files)
+    }
+
     fun home() {
+        rememberTabs()
         opening?.cancel()
         loading = false
         failure = null
@@ -152,6 +170,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                     val next = Folder(uri?.let { SafProvider(getApplication(), it) })
                     pending = next
                     next.loadTree()
+                    restoreTabs(next)
                     next.ui.incomingPath = path
                     if (next.documentation && path == null) {
                         val page = next.read(next.files.getValue("Welcome.md"))
@@ -160,6 +179,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                 }
                 val next = checkNotNull(pending)
                 if (uri != null) recents.remember(uri, next.name)
+                rememberTabs()
                 folder?.close()
                 folder = next
                 active = uri
