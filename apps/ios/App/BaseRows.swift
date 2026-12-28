@@ -187,27 +187,33 @@ struct BaseRows: View {
 
   @ViewBuilder private func collection(_ rows: [BaseRecord]) -> some View {
     if data.view.kind == .cards {
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.fib13, alignment: .top), count: 2),
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 180 : 150), spacing: Tokens.fib13, alignment: .top)],
         spacing: Tokens.fib13) {
         ForEach(rows, id: \.path) { card($0) }
       }.padding(.horizontal, Tokens.marginIos)
     } else {
       ForEach(rows.enumerated(), id: \.element.path) { index, row in
-        HStack(alignment: .top, spacing: Tokens.fib13) {
-          Text(data.info.markers == "bullets" ? "•" : "\(index + 1).").foregroundStyle(Colors.textMuted)
-          VStack(alignment: .leading, spacing: 0) {
-            Button { open(row.path) } label: { Text(name(row)).textStyle(.uiStrong) }
-            Grid(alignment: .leading, horizontalSpacing: Tokens.fib13, verticalSpacing: 0) {
-              ForEach(columns.dropFirst(), id: \.self) { column in
-                GridRow {
-                  Text(data.info.columns[column].label).foregroundStyle(Colors.textMuted)
-                  value(row, column)
+        Button { open(row.path) } label: {
+          HStack(alignment: .top, spacing: Tokens.fib13) {
+            Text(data.info.markers == "bullets" ? "•" : "\(index + 1).").foregroundStyle(Colors.textMuted)
+            VStack(alignment: .leading, spacing: Tokens.fib5) {
+              Text(name(row)).textStyle(.uiStrong)
+              Grid(alignment: .leading, horizontalSpacing: Tokens.fib13, verticalSpacing: Tokens.fib5) {
+                ForEach(columns.dropFirst(), id: \.self) { column in
+                  GridRow {
+                    Text(data.info.columns[column].label).foregroundStyle(Colors.textMuted)
+                    let text = row.cells[column].text
+                    Text(text.isEmpty ? "–" : text)
+                  }
                 }
-              }
-            }.textStyle(.uiSecondary)
+              }.textStyle(.uiSecondary)
+            }
           }
-        }
-        .padding(.horizontal, Tokens.marginIos)
+          .multilineTextAlignment(.leading)
+          .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
+          .padding(.horizontal, Tokens.marginIos)
+          .contentShape(Rectangle())
+        }.buttonStyle(.plain)
         Divider().padding(.horizontal, Tokens.marginIos)
       }
     }
@@ -219,7 +225,7 @@ struct BaseRows: View {
   }
 
   private func card(_ row: BaseRecord) -> some View {
-    Button { open(row.path) } label: { cardBody(row) }.buttonStyle(.plain)
+    Button { open(row.path) } label: { cardBody(row).contentShape(Rectangle()) }.buttonStyle(.plain)
   }
 
   private func cardBody(_ row: BaseRecord) -> some View {
