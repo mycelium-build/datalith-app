@@ -5,107 +5,109 @@ import SwiftUI
 /// The roles of the Datalith theme. Each one follows light and dark by itself.
 enum Colors {
   /// App and reading background. Theme: background.
-  static let surface = color(light: 0xf9f9f9ff, dark: 0x131313ff)
+  static var surface: Color { color(\.surface, light: 0xf9f9f9ff, dark: 0x131313ff) }
   /// Desktop menus, popovers and dialogs. Not on mobile: a sheet is on surface. Theme: popover.background, else surface.
-  static let surfaceRaised = color(light: 0xf5f5f5ff, dark: 0x101010ff)
+  static var surfaceRaised: Color { color(\.surfaceBar, light: 0xf5f5f5ff, dark: 0x101010ff) }
   /// Recessed blocks: note properties, code, secondary buttons. Theme: muted.background.
-  static let surfaceSunken = color(light: 0xeaeaeaff, dark: 0x202020ff)
+  static var surfaceSunken: Color { color(\.surfaceSunken, light: 0xeaeaeaff, dark: 0x202020ff) }
   /// Mobile. Ground of what is solid and floats or can be touched: Android bars, menus, dialogs and messages (Material surfaceContainer), the groups and fields of a sheet, the group rows of a Base. On iOS, bars and menus are in glass instead. No theme key: surface-sunken, except #2c2c2e in Datalith dark.
-  static let surfaceControl = color(light: 0xeaeaeaff, dark: 0x2c2c2eff)
+  static var surfaceControl: Color { color(\.surfaceSunken, light: 0xeaeaeaff, dark: 0x2c2c2eff) }
   /// Files and outline, the search and open notes sheets, a scrolled Android top bar, desktop sidebar. Theme: tab_bar.background, else title_bar.background.
-  static let surfaceSidebar = color(light: 0xe9e9e9ff, dark: 0x1c1c1eff)
+  static var surfaceSidebar: Color { color(\.surfaceBar, light: 0xe9e9e9ff, dark: 0x1c1c1eff) }
   /// Desktop title bar and tab bar. Not on mobile. Theme: title_bar.background.
-  static let surfaceBar = color(light: 0xfefefeff, dark: 0x1c1c1eff)
+  static var surfaceBar: Color { color(\.surfaceBar, light: 0xfefefeff, dark: 0x1c1c1eff) }
   /// Body text, file names, titles and headings. Theme: foreground.
-  static let text = color(light: 0x000000ff, dark: 0xdededeff)
+  static var text: Color { color(\.text, light: 0x000000ff, dark: 0xdededeff) }
   /// Secondary text: excerpts, metadata, placeholders, property values. Theme: muted.foreground, moved toward text until 4.5:1 (contrast floor measured on surface-sunken, in 10% steps).
-  static let textMuted = color(light: 0x656565ff, dark: 0x9d9d9dff)
+  static var textMuted: Color { color(\.textMuted, light: 0x656565ff, dark: 0x9d9d9dff) }
   /// Decoration and inactive state only (60% of text-muted): tree chevron, disabled icon. Never for text that must be read, nor for a placeholder.
-  static let textFaint = color(light: 0x65656599, dark: 0x9d9d9d99)
+  static var textFaint: Color { color(light: 0x65656599, dark: 0x9d9d9d99) }
   /// Text and icon placed on accent. Theme: primary.foreground. In Datalith it reaches 3.3:1 (light) and 3.1:1 (dark): a decided exception, for the label of a filled button only.
-  static let textOnAccent = color(light: 0xffffffff, dark: 0xf2f9ffff)
+  static var textOnAccent: Color { color(\.textOnAccent, light: 0xffffffff, dark: 0xf2f9ffff) }
   /// Web and wiki links (underlined in a note). On desktop also text buttons and tags. On mobile, also the active filters and the text buttons of an Android dialog. Theme: link.foreground, else accent; floor 4.5:1 on surface.
-  static let textLink = color(light: 0x1871ccff, dark: 0x419cffff)
+  static var textLink: Color { color(\.textLink, light: 0x1871ccff, dark: 0x419cffff) }
   /// Name and icon of the open file, on selection in the drawer or sidebar. text-link moved toward text until 4.5:1 there (10% steps).
-  static let textSelected = color(light: 0x135aa3ff, dark: 0x419cffff)
+  static var textSelected: Color { color(\.textLink, light: 0x135aa3ff, dark: 0x419cffff) }
   /// Control outlines, table cells, desktop sheet frame. Theme: border.
-  static let border = color(light: 0xd2d2d2ff, dark: 0x303030ff)
+  static var border: Color { color(\.border, light: 0xd2d2d2ff, dark: 0x303030ff) }
   /// Input field outline on desktop. Not the checkbox, which needs 3:1 and takes text-muted. Theme: input.border, else border.
-  static let borderInput = color(light: 0xd2d2d2ff, dark: 0x303030ff)
+  static var borderInput: Color { color(\.border, light: 0xd2d2d2ff, dark: 0x303030ff) }
   /// Hairlines between rows and under desktop bars; ground of a tag in the properties. Theme: title_bar.border, else border.
-  static let hairline = color(light: 0xdadadaff, dark: 0x303030ff)
+  static var hairline: Color { color(\.hairline, light: 0xdadadaff, dark: 0x303030ff) }
   /// The only brand color: plus and the button that confirms, checked box, focus, current item. Theme: primary.background (not accent.background, which is a hover gray in gpui). Datalith: #1e8dff, the logo blue, in light and dark; no darker blue for buttons.
-  static let accent = color(light: 0x1e8dffff, dark: 0x1e8dffff)
+  static var accent: Color { color(\.accent, light: 0x1e8dffff, dark: 0x1e8dffff) }
   /// Selected or current row (open file). Theme: list.active.background.
-  static let selection = color(light: 0x1e8dff15, dark: 0x1e8dff15)
+  static var selection: Color { color(\.selection, light: 0x1e8dff15, dark: 0x1e8dff15) }
   /// Pointer hover (desktop, iPad with trackpad). Theme: list.hover.background.
-  static let hover = color(light: 0xe7e7e7ff, dark: 0x35353599)
+  static var hover: Color { color(light: 0xe7e7e7ff, dark: 0x35353599) }
   /// Pressed row or secondary button. Theme: secondary.active.background.
-  static let pressed = color(light: 0xd9d9d9ff, dark: 0x353535ff)
+  static var pressed: Color { color(\.pressed, light: 0xd9d9d9ff, dark: 0x353535ff) }
   /// Keyboard focus ring, 2 px. Theme: ring.
-  static let focus = color(light: 0x1e8dffff, dark: 0x1e8dffff)
+  static var focus: Color { color(\.accent, light: 0x1e8dffff, dark: 0x1e8dffff) }
   /// Text selection in the editor. Theme: selection.background, else accent at 30%.
-  static let textSelection = color(light: 0x1e8dff4c, dark: 0x3f638bff)
+  static var textSelection: Color { color(\.selection, light: 0x1e8dff4c, dark: 0x3f638bff) }
   /// Dims the content behind a sheet or drawer. Black at 40% in every theme.
-  static let scrim = color(light: 0x00000066, dark: 0x00000066)
+  static var scrim: Color { color(light: 0x00000066, dark: 0x00000066) }
   /// Blocks of the loading skeleton. text at 10%, so it shows on every background (surface, surface-sidebar, surface-sunken, bars) at about 1.25:1, like a hairline. Never for anything else.
-  static let skeleton = color(light: 0x0000001a, dark: 0xdedede1a)
+  static var skeleton: Color { color(light: 0x0000001a, dark: 0xdedede1a) }
   /// Success. Theme: base.green.
-  static let success = color(light: 0x319a00ff, dark: 0x30d158ff)
+  static var success: Color { color(light: 0x319a00ff, dark: 0x30d158ff) }
   /// Warning. Theme: base.yellow.
-  static let warning = color(light: 0xb59a00ff, dark: 0xffc600ff)
+  static var warning: Color { color(\.warning, light: 0xb59a00ff, dark: 0xffc600ff) }
   /// Deletion, error. Theme: danger.background, else base.red.
-  static let danger = color(light: 0xd21f07ff, dark: 0xff5257ff)
+  static var danger: Color { color(\.danger, light: 0xd21f07ff, dark: 0xff5257ff) }
   /// Neutral information. Theme: info, else base.blue.
-  static let info = color(light: 0x1e8dffff, dark: 0x1e8dffff)
+  static var info: Color { color(light: 0x1e8dffff, dark: 0x1e8dffff) }
   /// Accent at 12%, laid over surface: active filters on mobile, Material primaryContainer. Not a button color.
-  static let tintSoft = color(light: 0x1e8dff1f, dark: 0x1e8dff1f)
+  static var tintSoft: Color { color(light: 0x1e8dff1f, dark: 0x1e8dff1f) }
   /// Search match in an excerpt, and in the note while it is read (base.yellow at 35%).
-  static let highlight = color(light: 0xb59a0059, dark: 0xffc60059)
+  static var highlight: Color { color(\.highlight, light: 0xb59a0059, dark: 0xffc60059) }
   /// Background of inline code and code blocks. Alias of surface-sunken.
-  static let codeSurface = surfaceSunken
+  static var codeSurface: Color { surfaceSunken }
   /// Priority A: the theme's base.red.
-  static let prioA = color(light: 0xd21f07ff, dark: 0xff5257ff)
+  static var prioA: Color { color(light: 0xd21f07ff, dark: 0xff5257ff) }
   /// prio-a at 18%. Ground of the priority badge on desktop; not used on mobile, where the letter stands alone.
-  static let prioATint = color(light: 0xd21f072e, dark: 0xff52572e)
+  static var prioATint: Color { color(light: 0xd21f072e, dark: 0xff52572e) }
   /// Priority letter A: prio-a moved toward text until 4.5:1 (computed when the theme loads).
-  static let prioAInk = color(light: 0xa81906ff, dark: 0xff5257ff)
+  static var prioAInk: Color { color(\.prioAInk, light: 0xa81906ff, dark: 0xff5257ff) }
   /// Priority B: the theme's base.yellow.
-  static let prioB = color(light: 0xb59a00ff, dark: 0xffc600ff)
+  static var prioB: Color { color(light: 0xb59a00ff, dark: 0xffc600ff) }
   /// prio-b at 18%. Ground of the priority badge on desktop; not used on mobile, where the letter stands alone.
-  static let prioBTint = color(light: 0xb59a002e, dark: 0xffc6002e)
+  static var prioBTint: Color { color(light: 0xb59a002e, dark: 0xffc6002e) }
   /// Priority letter B: prio-b moved toward text until 4.5:1 (computed when the theme loads).
-  static let prioBInk = color(light: 0x6d5c00ff, dark: 0xffc600ff)
+  static var prioBInk: Color { color(\.prioBInk, light: 0x6d5c00ff, dark: 0xffc600ff) }
   /// Priority C: the theme's base.green.
-  static let prioC = color(light: 0x319a00ff, dark: 0x30d158ff)
+  static var prioC: Color { color(light: 0x319a00ff, dark: 0x30d158ff) }
   /// prio-c at 18%. Ground of the priority badge on desktop; not used on mobile, where the letter stands alone.
-  static let prioCTint = color(light: 0x319a002e, dark: 0x30d1582e)
+  static var prioCTint: Color { color(light: 0x319a002e, dark: 0x30d1582e) }
   /// Priority letter C: prio-c moved toward text until 4.5:1 (computed when the theme loads).
-  static let prioCInk = color(light: 0x226c00ff, dark: 0x30d158ff)
+  static var prioCInk: Color { color(\.prioCInk, light: 0x226c00ff, dark: 0x30d158ff) }
   /// Priority D: the theme's base.cyan.
-  static let prioD = color(light: 0x007e8aff, dark: 0x07fdd3ff)
+  static var prioD: Color { color(light: 0x007e8aff, dark: 0x07fdd3ff) }
   /// prio-d at 18%. Ground of the priority badge on desktop; not used on mobile, where the letter stands alone.
-  static let prioDTint = color(light: 0x007e8a2e, dark: 0x07fdd32e)
+  static var prioDTint: Color { color(light: 0x007e8a2e, dark: 0x07fdd32e) }
   /// Priority letter D: prio-d moved toward text until 4.5:1 (computed when the theme loads).
-  static let prioDInk = color(light: 0x00656eff, dark: 0x07fdd3ff)
+  static var prioDInk: Color { color(\.prioDInk, light: 0x00656eff, dark: 0x07fdd3ff) }
   /// Priority E: the theme's base.blue.
-  static let prioE = color(light: 0x1e8dffff, dark: 0x1e8dffff)
+  static var prioE: Color { color(light: 0x1e8dffff, dark: 0x1e8dffff) }
   /// prio-e at 18%. Ground of the priority badge on desktop; not used on mobile, where the letter stands alone.
-  static let prioETint = color(light: 0x1e8dff2e, dark: 0x1e8dff2e)
+  static var prioETint: Color { color(light: 0x1e8dff2e, dark: 0x1e8dff2e) }
   /// Priority letter E: prio-e moved toward text until 4.5:1 (computed when the theme loads).
-  static let prioEInk = color(light: 0x1563b3ff, dark: 0x3295fcff)
+  static var prioEInk: Color { color(\.prioEInk, light: 0x1563b3ff, dark: 0x3295fcff) }
   /// Task without priority: nothing is shown; this color is only used by filters. Alias of text-muted.
-  static let prioNone = textMuted
+  static var prioNone: Color { textMuted }
   /// Graph node. text-muted.
-  static let graphNode = textMuted
+  static var graphNode: Color { textMuted }
   /// Graph link. border.
-  static let graphEdge = border
+  static var graphEdge: Color { border }
   /// Desktop: thin ring around the current or held node of the graph, and its links; accent. On mobile the ring and the links take text. Never a fill behind a label.
-  static let graphCurrent = accent
+  static var graphCurrent: Color { accent }
 
   /// Both are 0xRRGGBBAA.
-  private static func color(light: UInt32, dark: UInt32) -> Color {
-    Color(
+  private static func color(_ role: KeyPath<Palette, UInt32>? = nil, light: UInt32, dark: UInt32) -> Color {
+    let light = Preferences.shared.color(role, dark: false, fallback: light)
+    let dark = Preferences.shared.color(role, dark: true, fallback: dark)
+    return Color(
       uiColor: UIColor { traits in
         let rgba = traits.userInterfaceStyle == .dark ? dark : light
         let channel = { (shift: UInt32) in CGFloat(rgba >> shift & 0xff) / 255 }

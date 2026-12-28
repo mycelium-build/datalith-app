@@ -2,11 +2,14 @@ import Foundation
 import Observation
 
 struct OpenFolder: Sendable {
+  static let documentationRoot = FolderProvider.documentationRoot
+  static let documentationID = documentationRoot.standardizedFileURL.path
   let root: URL
   let provider: FolderProvider
   let vault: MobileVault
   let catalog: MobileCatalog
   let readOnly: Bool
+  private(set) var revision = UUID()
   private(set) var children: [String: [Entry]] = [:]
   private(set) var files: [String: Entry] = [:]
 
@@ -15,12 +18,18 @@ struct OpenFolder: Sendable {
     self.provider = provider
     self.readOnly = readOnly
     vault = MobileVault(provider: provider, readOnly: readOnly)
-    catalog = try vault.openCatalog(identity: root.standardizedFileURL.path)
+    catalog = try provider.embedded ?? vault.openCatalog(identity: root.standardizedFileURL.path)
     try refresh()
+  }
+
+  static func documentation() throws -> Self {
+    let provider = FolderProvider(documentation: try documentationCatalog())
+    return try Self(root: documentationRoot, provider: provider, readOnly: true)
   }
 
   mutating func refresh() throws {
     let entries = try vault.entries().filter { $0.folder || $0.readable || $0.icon == "image" }
+    revision = UUID()
     children = Dictionary(grouping: entries, by: \.parent)
     files = Dictionary(entries.filter { !$0.folder }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
   }
@@ -38,18 +47,21 @@ final class FolderIndex {
     current = folder
   }
 
-  func refresh() {
+  func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?) {
     refreshing?.cancel()
-    refreshing = Task { [current] in
-      let updated = await Task.detached {
-        var next = current
+    var opened = navigation.tabs.opened
+    if let draft { opened.remove(draft.entry.path) }
+    refreshing = Task { [current, opened] in
+      let result = await Task.detached {
+        var next = FileChange.Result(folder: current)
         try? current.catalog.refresh()
-        do {
-          try next.refresh()
-          return next
-        } catch { return current }
+        try? next.reload(opened)
+        return next
       }.value
-      if !Task.isCancelled { self.current = updated }
+      guard !Task.isCancelled else { return }
+      self.current = result.folder
+      for document in result.documents.values { navigation.update(document) }
+      draft?.checkForChanges()
     }
   }
 }

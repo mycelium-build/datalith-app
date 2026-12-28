@@ -4,42 +4,42 @@ import UIKit
 
 extension TypeStyle {
   /// The title of a note (its file name) and of a main screen: "Files", "Tour.todotxt". One per screen, first line of the content. 28 px capitals = icon ×4. With the system text size: rounded to a multiple of 9, 63 at most. 27, line 36, on mobile; 54 at most.
-  static let noteTitle = Self(
-    family: .pixeloidSans, size: 27, weight: 700, leading: 1.3333, relativeTo: .body)
+  static var noteTitle: Self { Self(
+    family: Preferences.shared.title, size: 27, weight: 700, leading: 1.3333, relativeTo: .body) }
   /// Heading 1 of a note, when Headings is Pixel. 21 px capitals = icon ×3. 18, line 24, on mobile, the size of heading 2.
-  static let h1 = Self(
-    family: .pixeloidSans, size: 18, weight: 700, leading: 1.3333, relativeTo: .body)
+  static var h1: Self { Self(
+    family: Preferences.shared.heading, size: 18, weight: 700, leading: 1.3333, relativeTo: .body) }
   /// Heading 2 of a note, when Headings is Pixel. 14 px capitals = icon ×2.
-  static let h2 = Self(
-    family: .pixeloidSans, size: 18, weight: 700, leading: 1.3333, relativeTo: .body)
+  static var h2: Self { Self(
+    family: Preferences.shared.heading, size: 18, weight: 700, leading: 1.3333, relativeTo: .body) }
   /// Heading 3 of a note: the size of h2, in regular weight.
-  static let h3 = Self(
-    family: .pixeloidSans, size: 18, weight: 400, leading: 1.3333, relativeTo: .body)
+  static var h3: Self { Self(
+    family: Preferences.shared.heading, size: 18, weight: 400, leading: 1.3333, relativeTo: .body) }
   /// Headings 4 to 6: same as h3. H5 and H6 in text-muted.
-  static let h4 = Self(
-    family: .pixeloidSans, size: 18, weight: 400, leading: 1.3333, relativeTo: .body)
+  static var h4: Self { Self(
+    family: Preferences.shared.heading, size: 18, weight: 400, leading: 1.3333, relativeTo: .body) }
   /// "Datalith" on the home screen, under the logo at 96. 28 px capitals = icon ×4.
-  static let brandHero = Self(
-    family: .pixeloidSans, size: 36, weight: 700, leading: 1.25, relativeTo: .body)
+  static var brandHero: Self { Self(
+    family: .pixeloidSans, size: 36, weight: 700, leading: 1.25, relativeTo: .body) }
   /// Reading body, IBM Plex Sans (follows the interface). Follows the system text size (Dynamic Type on iOS, sp on Android). Desktop: 15 px.
-  static let body = Self(
-    family: .reading, size: 17, weight: 400, leading: 1.45, relativeTo: .body)
+  static var body: Self { Self(
+    family: Preferences.shared.reading, size: 17, weight: 400, leading: 1.45, relativeTo: .body) }
   /// Inline code and blocks: 0.9 × body, JetBrains Mono, ligatures off so the displayed text stays the file's text. While writing, the source is at 17 on mobile.
-  static let code = Self(
-    family: .code, size: 15, weight: 400, leading: 1.45, relativeTo: .body)
+  static var code: Self { Self(
+    family: Preferences.shared.code, size: 15, weight: 400, leading: 1.45, relativeTo: .body) }
   /// Section label on a screen: "Recents".
-  static let uiSection = Self(
-    family: .interface, size: 21, weight: 600, leading: 1.3333, relativeTo: .title2)
+  static var uiSection: Self { Self(
+    family: Preferences.shared.interface, size: 21, weight: 600, leading: 1.3333, relativeTo: .title2) }
   /// Row label (file, task, menu).
-  static let ui = Self(
-    family: .interface, size: 17, weight: 400, leading: 1.2941, relativeTo: .body)
+  static var ui: Self { Self(
+    family: Preferences.shared.interface, size: 17, weight: 400, leading: 1.2941, relativeTo: .body) }
   /// Name of a search result, title of a sheet on iOS.
-  static let uiStrong = Self(
-    family: .interface, size: 17, weight: 600, leading: 1.2941, relativeTo: .headline)
+  static var uiStrong: Self { Self(
+    family: Preferences.shared.interface, size: 17, weight: 600, leading: 1.2941, relativeTo: .headline) }
   /// Excerpt, place of a vault, due date, projects and contexts, table cells.
-  static let uiSecondary = Self(
-    family: .interface, size: 15, weight: 400, leading: 1.3333, relativeTo: .subheadline)
+  static var uiSecondary: Self { Self(
+    family: Preferences.shared.interface, size: 15, weight: 400, leading: 1.3333, relativeTo: .subheadline) }
   /// Creation dates, counters, scores, labels of the graph.
-  static let caption = Self(
-    family: .interface, size: 13, weight: 400, leading: 1.3846, relativeTo: .footnote)
+  static var caption: Self { Self(
+    family: Preferences.shared.interface, size: 13, weight: 400, leading: 1.3846, relativeTo: .footnote) }
 }

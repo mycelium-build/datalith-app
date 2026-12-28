@@ -10,6 +10,11 @@ struct OpenDocument {
   let entry: Entry
   let content: Content
   let headings: [Heading]?
+  var pendingText: String? {
+    guard case .note(let note) = content, note.waitingForIndex else { return nil }
+    return note.text
+  }
+
   var source: NoteSource? {
     guard case .note(let note) = content, note.editable else { return nil }
     return note
@@ -48,17 +53,24 @@ struct NoteScreen: View {
   let onPlace: (ReadingPlace) -> Void
   let edit: (Int) -> Void
   let hideBars: (Bool) -> Void
-  @State private var scrolling = false
+  @Environment(\.fileCommands) private var commands
+  @State private var onTop = true
+  @Environment(\.passage) private var passage
+  @State private var finding = false
+  @State private var query = ""
+  @State private var matches = ReadingMatches()
 
   var body: some View {
     let top = layout.insets.top + Tokens.fib13 + (tabRow ? Tokens.rowIos : 0)
+    let margin = finding ? top + Tokens.rowIos + Tokens.fib13 : top
     // Leave room to bring even the last heading to the top.
     let bottom = document.headings?.isEmpty == false
       ? layout.size.height - Tokens.rowIos : layout.insets.bottom
     ScrollView {
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         FileTitle(entry: document.entry)
-        blocks(top: top)
+          .environment(\.readingMarks, matches.marks(ReadingMatches.title))
+        blocks(top: margin)
       }
       .scrollTargetLayout()
       .foregroundStyle(Colors.text)
@@ -72,16 +84,35 @@ struct NoteScreen: View {
       await Task.yield()
       if !Task.isCancelled { onScroll(initial.position) }
     }
-    .onScrollPhaseChange { _, phase in
-      scrolling = phase == .interacting || phase == .decelerating
+    .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars) {
+      if document.headings != nil { finding = true }
+    })
+    .overlay(alignment: .top) {
+      if finding {
+        FindInView(query: $query, count: matches.count, move: move) {
+          matches = ReadingMatches()
+          var transaction = Transaction()
+          transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+          withTransaction(transaction) {
+            finding = false
+            if onTop { onScroll(ScrollPosition(edge: .top)) }
+          }
+        }
+        .padding(.horizontal, Tokens.fib13)
+        .frame(maxWidth: Tokens.measure)
+        .padding(.top, top)
+      }
+    }
+    .task(id: passage) { await reveal() }
+    .onChange(of: query) { _, value in
+      guard finding else { return }
+      matches = ReadingMatches(value, document: document)
+      move(0)
     }
     .onScrollGeometryChange(for: CGFloat.self) { geometry in
       max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-    } action: { previous, offset in
-      if layout.phone && scrolling {
-        if offset < previous || offset == 0 { hideBars(false) }
-        else if offset > Tokens.barIos { hideBars(true) }
-      }
+    } action: { _, offset in
+      if onTop != (offset == 0) { onTop = offset == 0 }
       if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
     }
     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in
@@ -91,9 +122,31 @@ struct NoteScreen: View {
         onScroll(anchored)
       }
     }
-    .contentMargins(.top, top, for: .scrollContent)
+    .contentMargins(.top, margin, for: .scrollContent)
     .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
     .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
+  }
+
+  private func reveal() async {
+    guard let passage else { return }
+    finding = false
+    query = ""
+    await Task.yield()
+    guard !Task.isCancelled else { return }
+    matches = ReadingMatches(passage, document: document)
+    move(0)
+    try? await Task.sleep(for: .seconds(1.6))
+    if !Task.isCancelled && !finding { matches = ReadingMatches() }
+  }
+
+  private func move(_ step: Int) {
+    matches.move(step)
+    guard let selected = matches.selected else { return }
+    if selected.paragraph < 0 {
+      if !onTop { onScroll(ScrollPosition(edge: .top)) }
+    } else {
+      onScroll(ReadingPlace.paragraph(selected.paragraph, anchor: 0.32).position)
+    }
   }
 
   @ViewBuilder private func blocks(top: CGFloat) -> some View {
@@ -104,13 +157,16 @@ struct NoteScreen: View {
       }
       if !reading.properties.isEmpty {
         PropertyCard(properties: reading.properties)
+          .environment(\.readingMarks, matches.marks(ReadingMatches.properties))
           .padding(.horizontal, -Tokens.fib8)
           .padding(.bottom, Tokens.fib8)
       }
       ForEach(reading.paragraphs.indices, id: \.self) { index in
-        ReadingBlock(paragraph: reading.paragraphs[index], edit: document.source.map { source in
-          { run, offset in edit(source.position(index, run: run, offset: offset)) }
+        ReadingBlock(paragraph: reading.paragraphs[index], edit: { run, offset in
+          if reading.editable { edit(reading.position(index, run: run, offset: offset)) }
+          else { commands?.perform(.readOnly) }
         })
+          .environment(\.readingMarks, matches.marks(index))
           .id(index)
           .onGeometryChange(for: CGFloat?.self) { proxy in
             let frame = proxy.frame(in: .scrollView)

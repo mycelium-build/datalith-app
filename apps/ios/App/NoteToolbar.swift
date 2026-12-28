@@ -1,12 +1,14 @@
 import SwiftUI
 
 struct NoteToolbar: ToolbarContent {
+  @Environment(\.fileCommands) private var commands
   let layout: PanelLayout
   @Binding var panel: Panel?
   let tabs: NoteTabs
   let actions: TabActions
   let navigate: (NoteTabs.Action) -> Void
   let showTabs: () -> Void
+  let search: () -> Void
   let edit: () -> Void
   let editing: Bool
 
@@ -24,10 +26,7 @@ struct NoteToolbar: ToolbarContent {
       ToolbarItem(placement: .topBarLeading) {
         toggle(.files, "Files", .panelLeft, .panelLeftFilled)
       }
-      ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) {
-        toggle(.outline, "Outline", .panelRight, .panelRightFilled)
-          .disabled(tabs.current.document?.headings == nil)
-      }
+      if column { outlineToggle(.topBarLeading) }
       if column { ToolbarSpacer(.fixed, placement: .topBarLeading) }
     }
     if !column && layout.split && panel == .files {
@@ -37,21 +36,30 @@ struct NoteToolbar: ToolbarContent {
       history
     }
     editTools
+    if layout.split && !column { outlineToggle(.topBarTrailing) }
     if #available(iOS 27.1, *) {
       tabCount.axisBehavior(.verticalPreferred)
+      create(.bottomBar).axisBehavior(.verticalPreferred)
     } else {
       tabCount
+      create(.bottomBar)
     }
-    create(.bottomBar)
     if !column && layout.split && panel == .outline {
       panelSpace
+    }
+  }
+
+  @ToolbarContentBuilder private func outlineToggle(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
+    ToolbarItem(placement: placement) {
+      toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+        .disabled(tabs.current.document?.headings == nil)
     }
   }
 
   @ToolbarContentBuilder private var editTools: some ToolbarContent {
     let column = layout.column
     if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
-    if tabs.current.document?.source != nil {
+    if hasNote {
       ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) { pen }
     }
   }
@@ -63,8 +71,15 @@ struct NoteToolbar: ToolbarContent {
     }.sharedBackgroundVisibility(.hidden)
   }
 
+  private var hasNote: Bool {
+    if case .note = tabs.current.document?.content { return true }
+    return false
+  }
+
   private var pen: some View {
-    Button(action: edit) { PixelIcon(.pen) }.accessibilityLabel("Edit Note")
+    Button {
+      if commands?.readOnly == true { commands?.perform(.readOnly) } else { edit() }
+    } label: { PixelIcon(.pen) }.accessibilityLabel("Edit Note")
   }
 
   @ViewBuilder private var history: some View {
@@ -91,18 +106,17 @@ struct NoteToolbar: ToolbarContent {
     }
     if !editing { ToolbarItemGroup(placement: .topBarLeading) { history } }
     if !layout.stackedTabs(panel) {
+      let extraTools: CGFloat = if case .text = tabs.current.document?.content { 64 } else { 0 }
       ToolbarItem(placement: .topBarLeading) {
         TabletTabs(tabs: tabs, actions: actions)
-          .frame(width: layout.documentWidth(panel) - (files ? 384 : 444))
+          .frame(width: layout.documentWidth(panel) - (files ? 384 : 444) - extraTools)
       }.sharedBackgroundVisibility(.hidden)
     }
-    if !editing && tabs.current.document?.source != nil {
+    if !editing && hasNote {
       ToolbarItem(placement: .topBarTrailing) { pen }
     }
-    ToolbarItem(placement: .topBarTrailing) {
-      toggle(.outline, "Outline", .panelRight, .panelRightFilled)
-        .disabled(tabs.current.document?.headings == nil)
-    }
+    if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }
+    outlineToggle(.topBarTrailing)
     if !editing { create(.topBarTrailing) }
     if outline {
       ToolbarItem(placement: .topBarTrailing) {
@@ -111,8 +125,13 @@ struct NoteToolbar: ToolbarContent {
     }
   }
 
+  private var magnifier: some View {
+    Button(action: search) { PixelIcon(.search) }.accessibilityLabel("Search the Vault")
+  }
+
   private var tabCount: some ToolbarContent {
-    ToolbarItem(placement: .bottomBar) {
+    ToolbarItemGroup(placement: .bottomBar) {
+      magnifier
       Button(action: showTabs) {
         Text(tabs.tabs.count.formatted())
           .textStyle(.caption)

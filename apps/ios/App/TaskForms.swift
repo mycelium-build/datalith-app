@@ -26,15 +26,18 @@ private struct DeadlinePicker: View {
 }
 
 struct TaskEditSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  private let initialText: String
   @State private var fields: TaskFields
   @State private var adding = false
+  @State private var discard = false
   @State private var child = ""
   @FocusState private var focus: Bool
   let save: (TaskFields, String) -> Void
   let remove: () -> Void
-  @Environment(\.dismiss) private var dismiss
 
   init(fields: TaskFields, save: @escaping (TaskFields, String) -> Void, remove: @escaping () -> Void) {
+    initialText = fields.text
     _fields = State(initialValue: fields)
     self.save = save
     self.remove = remove
@@ -43,8 +46,7 @@ struct TaskEditSheet: View {
   var body: some View {
     NavigationStack {
       Form {
-        TextField("Task", text: $fields.text, axis: .vertical)
-          .lineLimit(2...8)
+        TextField("Task", text: $fields.text).submitLabel(.done)
         Section {
           LabeledContent("Priority") { PriorityPicker(priority: $fields.priority).pickerStyle(.segmented) }
           DeadlinePicker(due: $fields.due)
@@ -59,7 +61,7 @@ struct TaskEditSheet: View {
         }
         Section {
           Button(role: .destructive, action: remove) {
-            Label { Text("Delete") } icon: { PixelIcon(.trash) }
+            Label { Text("Delete").foregroundStyle(Colors.text) } icon: { PixelIcon(.trash).foregroundStyle(Colors.danger) }
           }
         } footer: {
           if !fields.row.date.isEmpty {
@@ -69,16 +71,56 @@ struct TaskEditSheet: View {
       }
       .navigationTitle("Task")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) {
-          Button(role: .confirm) { save(fields, child.trimmingCharacters(in: .whitespaces)) }
-            .disabled(fields.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+      .background {
+        if changed { ConfirmTaskDismissal { discard = true } }
+      }
+      .sheetClose {
+        if changed { discard = true } else { dismiss() }
+      }
+      .scrollContentBackground(.hidden)
+      .background(Colors.surface)
+      .safeAreaInset(edge: .bottom) {
+        SheetSave { save(fields, child.trimmingCharacters(in: .whitespaces)) }
+          .disabled(fields.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          .background(Colors.surface)
       }
       .tint(Colors.accent)
     }
-    .presentationDetents([.medium, .large])
+    .presentationBackground(Colors.surface)
+    .alert("Discard changes?", isPresented: $discard) {
+      Button("Discard", role: .destructive) { dismiss() }
+      Button("Keep Editing", role: .cancel) {}
+    }
+  }
+
+  private var changed: Bool {
+    fields.text != initialText || fields.due != fields.row.due || fields.priority != fields.row.priority || !child.isEmpty
+  }
+}
+
+private struct ConfirmTaskDismissal: UIViewControllerRepresentable {
+  let confirm: () -> Void
+
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+  func updateUIViewController(_ controller: Controller, context: Context) { controller.confirm = confirm }
+
+  final class Controller: UIViewController, UIAdaptivePresentationControllerDelegate {
+    var confirm: (() -> Void)?
+    private weak var sheet: UIPresentationController?
+    private weak var original: UIAdaptivePresentationControllerDelegate?
+
+    override func didMove(toParent parent: UIViewController?) {
+      super.didMove(toParent: parent)
+      if let sheet, sheet.delegate === self { sheet.delegate = original }
+      var host = parent
+      while let next = host?.parent { host = next }
+      sheet = host?.presentationController
+      original = sheet?.delegate
+      sheet?.delegate = self
+    }
+
+    func presentationControllerShouldDismiss(_ controller: UIPresentationController) -> Bool { false }
+    func presentationControllerDidAttemptToDismiss(_ controller: UIPresentationController) { confirm?() }
   }
 }
 
@@ -152,41 +194,89 @@ struct NewTaskForm: View {
 struct FilterTasks: View {
   @Binding var filters: TaskFilters
   let tags: [String]
+  private let sorts: [TextKey] = [.fileOrder, .priority, .date, .dueDate, .description, .project, .context]
 
   var body: some View {
-    Picker("Show", selection: $filters.status) {
-      Text("All").tag(TextKey.all)
-      Text("To Do").tag(TextKey.incomplete)
-      Text("Done").tag(TextKey.completed)
-    }.pickerStyle(.inline)
-    Section {
-      Picker("Priority", selection: $filters.priority) {
-        ForEach(priorities, id: \.self) { Text($0.isEmpty ? "All" : $0).tag($0) }
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: Tokens.fib8) {
+          segments("Show", $filters.status, all: .all, values: [.incomplete, .completed]) {
+            $0 == .incomplete ? "To Do" : "Done"
+          }
+          segments("Priority", $filters.priority, all: "", values: Array(priorities.dropFirst())) { $0 }
+          tagsPicker("Project", "+", $filters.project)
+          tagsPicker("Context", "@", $filters.context)
+          page("Due Date", filters.deadline.rawValue) {
+            Picker("Due Date", selection: $filters.deadline) {
+              ForEach(TaskFilters.Deadline.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+          }
+          Divider()
+          page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↓" : " ↑")) {
+            Picker("Sort By", selection: $filters.sort) {
+              ForEach(sorts, id: \.self) { Text(sortName($0)).tag($0) }
+            }
+            Toggle("Reverse Order", isOn: $filters.reverse)
+          }
+          if filters.active || filters.sort != .fileOrder || filters.reverse {
+            Button("Reset") { filters = TaskFilters() }
+          }
+        }
+        .padding(Tokens.fib13)
       }
-      tagsPicker("Project", "+", $filters.project)
-      tagsPicker("Context", "@", $filters.context)
-      Picker("Due Date", selection: $filters.deadline) {
-        ForEach(TaskFilters.Deadline.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-      }
+      .toolbar(.hidden, for: .navigationBar)
     }
-    Section {
-      Picker("Sort By", selection: $filters.sort) {
-        Text("File Order").tag(TextKey.fileOrder)
-        Text("Priority").tag(TextKey.priority)
-        Text("Created").tag(TextKey.date)
-        Text("Description").tag(TextKey.description)
-        Text("Project").tag(TextKey.project)
-        Text("Context").tag(TextKey.context)
+    .tint(Colors.accent)
+    .frame(idealWidth: 328, idealHeight: 398)
+    .presentationCompactAdaptation(.popover)
+  }
+
+  private func sortName(_ key: TextKey) -> String { key == .date ? "Created" : text(key: key) }
+
+  private func segments<T: Hashable>(_ title: LocalizedStringKey, _ binding: Binding<T>, all: T,
+    values: [T], name: @escaping (T) -> String) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.fib5) {
+      Text(title).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+      HStack {
+        Button("All") { binding.wrappedValue = all }
+          .buttonStyle(.borderedProminent)
+          .tint(binding.wrappedValue == all ? Colors.accent : Colors.surfaceControl)
+          .foregroundStyle(binding.wrappedValue == all ? Color.white : Colors.text)
+        Picker(title, selection: Binding<T?>(get: {
+          binding.wrappedValue == all ? nil : binding.wrappedValue
+        }, set: { binding.wrappedValue = $0 ?? all })) {
+          ForEach(values, id: \.self) { Text(name($0)).tag(Optional($0)) }
+        }.pickerStyle(.segmented)
       }
-      Toggle("Reverse Order", isOn: $filters.reverse)
-      Button("Reset") { filters = TaskFilters() }
     }
   }
 
   private func tagsPicker(_ title: LocalizedStringKey, _ prefix: String, _ value: Binding<String>) -> some View {
-    Picker(title, selection: value) {
-      Text("All").tag("")
-      ForEach(tags.filter { $0.hasPrefix(prefix) }, id: \.self) { Text($0).tag($0) }
+    page(title, value.wrappedValue.isEmpty ? "All" : value.wrappedValue) {
+      Picker(title, selection: value) {
+        Text("All").tag("")
+        ForEach(tags.filter { $0.hasPrefix(prefix) }, id: \.self) { Text($0).tag($0) }
+      }
     }
+  }
+
+  private func page(_ title: LocalizedStringKey, _ value: String, @ViewBuilder choices: () -> some View) -> some View {
+    NavigationLink {
+      List { choices() }
+        .pickerStyle(.inline)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    } label: {
+      HStack {
+        Text(title).foregroundStyle(Colors.text)
+        Spacer()
+        Text(value).lineLimit(1)
+        PixelIcon(.chevronRight, size: Tokens.iconSm)
+      }
+      .foregroundStyle(Colors.textMuted)
+      .frame(minHeight: Tokens.rowIos)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
   }
 }

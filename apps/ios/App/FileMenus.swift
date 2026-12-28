@@ -10,6 +10,7 @@ enum FileCommand {
   case copyLink(Entry)
   case share(Entry)
   case delete(Entry)
+  case readOnly
 }
 
 struct FileCommands {
@@ -21,22 +22,26 @@ extension EnvironmentValues {
   @Entry var fileCommands: FileCommands?
 }
 
+extension Entry {
+  var displayTitle: String {
+    switch icon {
+    case "base", "todo": (title as NSString).deletingPathExtension
+    default: title
+    }
+  }
+}
+
 struct FileTitle: View {
   let entry: Entry
 
-  private var title: String {
-    switch entry.icon {
-    case "base", "todo": (entry.title as NSString).deletingPathExtension
-    default: entry.title
-    }
-  }
+  @Environment(\.readingMarks) private var marks
 
   var body: some View {
     Menu {
       FileMenu(entry: entry)
     } label: {
       HStack(spacing: Tokens.fib8) {
-        Text(title).textStyle(.noteTitle).multilineTextAlignment(.leading)
+        Text(marks.text(entry.displayTitle)).textStyle(.noteTitle).multilineTextAlignment(.leading)
         PixelIcon(.chevronDown, size: Tokens.iconSm).foregroundStyle(Colors.textMuted)
       }
       .foregroundStyle(Colors.text)
@@ -63,15 +68,15 @@ struct FileMenu: View {
           Menu("Create Here") { CreationItems(parent: entry.path, includeFolder: true) }
         }
       } else {
-        item("Open in a New Tab", .note, .newTab(entry))
+        item("Open in a New Tab", .plus, .newTab(entry))
       }
-      item("Copy Path", .copy, .copyPath(entry))
+      item("Copy Path", .folder, .copyPath(entry))
       item("Copy Datalith Link", .link, .copyLink(entry))
       if !entry.folder { item("Share", .share, .share(entry)) }
       if !commands.readOnly {
         Section {
-          Button(role: .destructive) { commands.perform(.delete(entry)) } label: {
-            Label { Text("Delete") } icon: { Icon.trash.image() }
+          Button { commands.perform(.delete(entry)) } label: {
+            Label { Text("Delete") } icon: { Icon.trash.image(ink: UIColor(Colors.danger)) }
           }
         }
       }
@@ -90,7 +95,7 @@ struct CreateMenu: View {
   @Environment(\.fileCommands) private var commands
 
   var body: some View {
-    if commands?.readOnly == false {
+    if let commands {
       Menu {
         CreationItems(parent: "", includeFolder: includeFolder)
       } label: {
@@ -101,6 +106,8 @@ struct CreateMenu: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Create")
+      .disabled(commands.readOnly)
+      .opacity(commands.readOnly ? 0.4 : 1)
     }
   }
 }

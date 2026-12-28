@@ -1,0 +1,127 @@
+import Foundation
+import UniformTypeIdentifiers
+import UIKit
+#if SHARE_TESTS
+import DatalithDuo
+#endif
+
+struct IncomingShare {
+  let title: String
+  let text: String
+  var attachment: Attachment?
+
+  struct Attachment {
+    let name: String
+    let bytes: Data
+    let isText: Bool
+    let isImage: Bool
+  }
+
+  static func read(_ items: [NSExtensionItem]) async throws -> Self {
+    let providers = items.flatMap { $0.attachments ?? [] }
+    let suggested = items.compactMap { $0.attributedTitle?.string }.first ?? ""
+    var text = items.compactMap { $0.attributedContentText?.string }.first ?? ""
+    // Browsers often include a second attachment for the site's icon.
+    for provider in providers {
+      if let link = try? await provider.link(), let address = webAddress(link.absoluteString) {
+        let title = suggested.isEmpty ? provider.suggestedName ?? "" : suggested
+        return IncomingShare(title: sharedNoteTitle(title: title, content: address), text: address)
+      }
+      if text.isEmpty, let value = try? await provider.plainText(),
+        !value.isEmpty, !value.lowercased().hasPrefix("file:") {
+        text = value
+      }
+    }
+    if text.lowercased().hasPrefix("file:") { text = "" }
+    if let address = webAddress(text) {
+      return IncomingShare(title: sharedNoteTitle(title: suggested, content: address), text: address)
+    }
+    for provider in providers {
+      if let file = try await provider.attachment() {
+        let name = (file.name as NSString).deletingPathExtension
+        return IncomingShare(title: sharedNoteTitle(title: suggested, content: name), text: text, attachment: file)
+      }
+    }
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VaultError.Unavailable }
+    return IncomingShare(title: sharedNoteTitle(title: suggested, content: text), text: text)
+  }
+
+  private static func webAddress(_ value: String) -> String? {
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+      ["https", "http"].contains(scheme), url.host != nil, !trimmed.contains(where: \.isWhitespace)
+    else { return nil }
+    return url.absoluteString
+  }
+
+  func save(in vault: MobileVault, folder: String, title: String, caption: String) throws {
+    if let attachment {
+      _ = try vault.saveSharedFile(folder: folder, title: title, filename: attachment.name, data: attachment.bytes,
+        isText: attachment.isText, caption: caption)
+    } else {
+      _ = try vault.saveSharedNote(folder: folder, title: title, content: text)
+    }
+  }
+}
+
+private extension NSItemProvider {
+  func link() async throws -> URL? {
+    try await object(NSURL.self) as URL?
+  }
+
+  func plainText() async throws -> String? {
+    try await object(NSString.self) as String?
+  }
+
+  func object<T: NSObject & NSItemProviderReading>(_ type: T.Type) async throws -> T? {
+    guard canLoadObject(ofClass: type) else { return nil }
+    return try await withCheckedThrowingContinuation { continuation in
+      loadObject(ofClass: type) { item, error in
+        if let error { continuation.resume(throwing: error) }
+        else { continuation.resume(returning: item as? T) }
+      }
+    }
+  }
+
+  func attachment() async throws -> IncomingShare.Attachment? {
+    let types = registeredTypeIdentifiers.compactMap { UTType($0) }
+    if let type = types.first(where: { $0.conforms(to: .image) }) {
+      return try await representation(type)
+    }
+    if types.contains(.fileURL), let url = try await link(), url.isFileURL {
+      return try Self.read(url, name: url.lastPathComponent)
+    }
+    if let type = types.first(where: { $0.conforms(to: .content) && !$0.conforms(to: .text) && !$0.conforms(to: .url) }) {
+      return try await representation(type)
+    }
+    return nil
+  }
+
+  func representation(_ type: UTType) async throws -> IncomingShare.Attachment {
+    let suggested = suggestedName
+    return try await withCheckedThrowingContinuation { continuation in
+      loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+        do {
+          guard let url else { throw error ?? VaultError.Unavailable }
+          var name = suggested ?? url.lastPathComponent
+          if (name as NSString).pathExtension.isEmpty, let ext = type.preferredFilenameExtension {
+            name += "." + ext
+          }
+          continuation.resume(returning: try Self.read(url, name: name))
+        } catch { continuation.resume(throwing: error) }
+      }
+    }
+  }
+
+  static func read(_ url: URL, name: String) throws -> IncomingShare.Attachment {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    let limit = Int(sharedFileLimitBytes())
+    guard let bytes = try handle.read(upToCount: limit + 1), bytes.count <= limit else { throw VaultError.Unavailable }
+    let type = UTType(filenameExtension: (name as NSString).pathExtension)
+    return IncomingShare.Attachment(name: name, bytes: bytes, isText: type?.conforms(to: .text) == true,
+      isImage: type?.conforms(to: .image) == true)
+  }
+}

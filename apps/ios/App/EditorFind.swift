@@ -4,12 +4,12 @@ struct TextMatches: Equatable {
   var ranges: [NSRange] = []
   var current = 0
 
-  init(_ query: String = "", in source: String = "") {
+  init(_ query: String = "", in source: String = "", options: NSString.CompareOptions = .caseInsensitive) {
     guard !query.isEmpty else { return }
     let text = source as NSString
     var next = 0
     while next < text.length {
-      let range = text.range(of: query, options: .caseInsensitive,
+      let range = text.range(of: query, options: options,
         range: NSRange(location: next, length: text.length - next))
       guard range.location != NSNotFound, range.length > 0 else { break }
       ranges.append(range)
@@ -96,10 +96,7 @@ struct EditorFind: View {
   }
 
   private func replaceAll() {
-    let source = draft.source as NSString
-    let value = NSMutableString(string: draft.source)
-    for range in matches.ranges.reversed() { value.replaceCharacters(in: range, with: replacement) }
-    controls.replace(NSRange(location: 0, length: source.length), with: String(value))
+    controls.replaceAll(matches.ranges, with: replacement)
     update()
   }
 }

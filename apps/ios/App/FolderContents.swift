@@ -6,15 +6,22 @@ struct FolderContents: View {
   private var folder: OpenFolder { directory.current }
   let initialFile: String?
   @Environment(\.openWindow) private var openWindow
+  let incoming: URL?
+  let follow: (URL) -> Void
   let openFolder: () -> Void
   @State private var imageSizes = ImageSizes()
+  @State private var settings = false
+  @State private var searching = false
   @State private var draft: NoteDraft?
+  @State private var cell: BaseCellEdit?
   @State private var expanded: Set<String> = []
   @State private var navigation = ReaderNavigation()
 
-  init(folder: OpenFolder, initialFile: String?, openFolder: @escaping () -> Void) {
+  init(folder: OpenFolder, initialFile: String?, incoming: URL?, follow: @escaping (URL) -> Void, openFolder: @escaping () -> Void) {
     _directory = State(initialValue: FolderIndex(folder))
     self.initialFile = initialFile
+    self.incoming = incoming
+    self.follow = follow
     self.openFolder = openFolder
   }
 
@@ -29,9 +36,13 @@ struct FolderContents: View {
             workspace(layout)
           }
         }
+        .onChange(of: incoming) { _, url in
+          if let url { afterEditing(layout) { follow(url) } }
+        }
         .modifier(FileOperations(folder: folder, layout: layout, opened: navigation.tabs.opened,
-          afterEditing: { afterEditing(layout, then: $0) },
-          newTab: { navigation.navigate(.newTab($0), layout) },
+          editing: draft != nil, afterEditing: { afterEditing(layout, then: $0) },
+          shared: { directory.refresh(navigation, excluding: draft) },
+          newTab: { navigate(.newTab($0), layout) },
           complete: { changed($0, layout) }))
       }
       .navigationBarTitleDisplayMode(.inline)
@@ -39,7 +50,8 @@ struct FolderContents: View {
       .tint(Colors.text)
     }
     .onChange(of: phase) { _, value in
-      if value == .active { directory.refresh() }
+      if value == .active && cell == nil { directory.refresh(navigation, excluding: draft) }
+      if value == .inactive { finishCell {} }
     }
     .alert("This File Could Not Be Opened", isPresented: navigation.errorAlert) {}
   }
@@ -50,8 +62,9 @@ struct FolderContents: View {
     return SidePanels(layout: layout, panel: navigation.panelSelection(layout), hasOutline: navigation.document?.headings != nil) {
       FileTree(
         rows: rows, expanded: $expanded, selected: navigation.document?.entry.path,
-        pick: { file in afterEditing(layout) { navigation.navigate(.open(file), layout) } },
-        openFolder: { afterEditing(layout, then: openFolder) })
+        pick: { navigate(.open($0), layout) },
+        folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
+        settings: { afterEditing(layout) { settings = true } })
     } reader: {
       reader(layout)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,28 +88,59 @@ struct FolderContents: View {
     }
     .ignoresSafeArea(.container)
     .toolbar {
-      NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions,
-        navigate: { navigation.navigate($0, layout) }, showTabs: navigation.showTabs,
-        edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
+      if !layout.tablet || !hasViewTools { toolbar(layout) }
     }
     .toolbarVisibility(barVisibility(layout), for: .bottomBar, .navigationBar)
     .onChange(of: layout.split) { _, _ in navigation.closeDrawer() }
+    .sheet(isPresented: $settings) { SettingsView() }
+    .sheet(isPresented: $searching) {
+      VaultSearch(folder: folder, recents: navigation.recent.compactMap { folder.files[$0] }) {
+        navigate($0, layout)
+      }
+    }
     .sheet(isPresented: navigation.tabSheet) {
       OpenNotes(tabs: navigation.tabs, select: actions.select, close: actions.close, add: actions.add)
     }
     .onAppear {
       if let initialFile, let file = folder.files[initialFile], navigation.document == nil {
-        navigation.navigate(.open(file), layout)
+        navigate(.open(file), layout)
       }
     }
-    .task(id: navigation.requested) {
-      if let requested = navigation.requested { await navigation.load(requested, layout, folder: folder) }
+    .task(id: navigation.requested) { await loadRequested(layout) }
+  }
+
+  private func loadRequested(_ layout: PanelLayout) async {
+    guard let requested = navigation.requested else { return }
+    await navigation.load(requested, layout, folder: folder)
+    guard !Task.isCancelled, let document = navigation.document else { return }
+    switch requested {
+    case .open(let entry), .newTab(let entry):
+      let mode = documentMode(preference: Preferences.shared.opening.mode, path: entry.path,
+        readOnly: folder.readOnly, created: false)
+      if entry.path == document.entry.path && mode == .editing { beginEditing(navigation.cursor) }
+    default: break
     }
+  }
+
+  private var hasViewTools: Bool {
+    if case .text = navigation.document?.content { return true }
+    return false
+  }
+
+  private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
+    NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
+        navigate: { navigate($0, layout) }, showTabs: { finishCell(navigation.showTabs) },
+        search: { finishCell { searching = true } },
+        edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
+  }
+
+  private func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
+    afterEditing(layout) { navigation.navigate(action, layout) }
   }
 
   private func actions(_ layout: PanelLayout) -> TabActions {
     let actions = navigation.tabActions(layout, folder: folder, openWindow: openWindow)
-    guard draft != nil else { return actions }
+    guard draft != nil || cell != nil else { return actions }
     return TabActions(select: { index in
       if index != navigation.tabs.selected { afterEditing(layout) { actions.select(index) } }
     }, close: { index in
@@ -136,12 +180,23 @@ struct FolderContents: View {
   }
 
   private func afterEditing(_ layout: PanelLayout, then action: @escaping () -> Void) {
-    guard let draft else { action(); return }
+    guard let draft else { finishCell(action); return }
     draft.finish(copy: false) { path in
       Task {
-        await finishEditing(draft, path: path, layout: layout)
-        action()
+        if await finishEditing(draft, path: path, layout: layout) { action() }
       }
+    }
+  }
+
+  private func finishCell(_ action: @escaping () -> Void) {
+    guard let cell else { action(); return }
+    cell.finish(in: folder, opened: navigation.tabs.opened) { result in
+      if let result {
+        directory.replace(result.folder)
+        for document in result.documents.values { navigation.update(document) }
+      }
+      self.cell = nil
+      action()
     }
   }
 
@@ -151,7 +206,7 @@ struct FolderContents: View {
     draft = NoteDraft(entry: document.entry, source: source.text, cursor: cursor, vault: folder.vault)
   }
 
-  private func finishEditing(_ draft: NoteDraft, path: String, layout: PanelLayout) async {
+  @discardableResult private func finishEditing(_ draft: NoteDraft, path: String, layout: PanelLayout) async -> Bool {
     do {
       let (updated, documents) = try await Task.detached { [folder, original = draft.entry.path] in
         var updated = folder
@@ -161,10 +216,15 @@ struct FolderContents: View {
         }
         return (updated, documents)
       }.value
+      guard documents.contains(where: { $0.entry.path == path }) else { throw VaultError.Unavailable }
       directory.replace(updated)
       navigation.reloaded(documents, select: path, layout: layout)
-    } catch { navigation.reloadFailed() }
-    self.draft = nil
+      self.draft = nil
+      return true
+    } catch {
+      draft.reloadFailed()
+      return false
+    }
   }
 
   @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
@@ -172,20 +232,36 @@ struct FolderContents: View {
       editor(draft, layout)
         .padding(.top, layout.insets.top + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0))
         .padding(.bottom, layout.insets.bottom)
-    } else if let document = navigation.document, case .text(let source) = document.content, document.entry.icon == "todo" {
-      let top = layout.insets.top + Tokens.fib13 + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
-      TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout,
-        top: top, hideBars: navigation.hideBars, updated: navigation.update)
-        .id(document.entry.path)
-        .id(navigation.tabs.current.id)
     } else if let document = navigation.document {
-      note(document, layout)
+      content(document, layout)
+        .environment(\.passage, navigation.passage)
         .id(document.entry.path)
         .id(navigation.tabs.current.id)
     } else if navigation.requested != nil {
       if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
     } else {
       EmptyTab()
+    }
+  }
+
+  @ViewBuilder private func content(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
+    if case .text(let source) = document.content {
+      let top = layout.insets.top + Tokens.fib13 + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
+      let trailing = layout.tablet ? toolbar(layout) : nil
+      if document.entry.icon == "todo" {
+        TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
+          top: top, hideBars: navigation.hideBars, updated: navigation.update)
+      } else {
+        BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
+          top: top, opened: navigation.tabs.opened, hideBars: navigation.hideBars,
+          cell: cell, setCell: { cell = $0 }, finishCell: finishCell,
+          open: { path in
+            if let entry = folder.files[path] { navigate(.open(entry), layout) }
+          }, changed: { changed($0, layout) })
+          .environment(\.noteProvider, folder.provider)
+      }
+    } else {
+      note(document, layout)
     }
   }
 
@@ -198,14 +274,15 @@ struct FolderContents: View {
       })
       .environment(\.noteProvider, folder.provider)
       .environment(\.imageSizes, imageSizes)
+      .task(id: document.pendingText) { await navigation.resolveLinks(in: folder) }
       .environment(\.openURL, OpenURLAction { url in
         guard url.scheme == "datalith-reader" else { return .systemAction }
         let path = String(url.path(percentEncoded: false).dropFirst())
         guard let target = folder.files[path.isEmpty ? document.entry.path : path] else { return .discarded }
         if let heading = url.fragment(percentEncoded: false) {
-          navigation.navigate(.heading(target, heading), layout)
+          navigate(.heading(target, heading), layout)
         } else {
-          navigation.navigate(.open(target), layout)
+          navigate(.open(target), layout)
         }
         return .handled
       })

@@ -17,6 +17,7 @@ enum FileChange {
     var expand: String?
     var undo: UndoOption?
     var warning: String?
+    var linksUpdated = 0
     var documents: [String: OpenDocument] = [:]
 
     func destination(_ path: String) -> String? {
@@ -27,8 +28,20 @@ enum FileChange {
       return path
     }
 
+    mutating func reload(_ opened: Set<String>) throws {
+      try folder.refresh()
+      var paths = Set(opened.compactMap(destination))
+      if let new = open { paths.insert(new) }
+      for path in paths {
+        if let entry = folder.files[path] {
+          documents[path] = try? OpenDocument(entry: entry, folder: folder)
+        }
+      }
+    }
+
     mutating func relocate(_ entry: Entry, to result: Relocation) {
       moved = (entry.path, result.path)
+      linksUpdated = result.updated.count
       expand = (result.path as NSString).deletingLastPathComponent
       if !result.failed.isEmpty {
         warning = "Some links couldn’t be updated in " + result.failed.joined(separator: ", ")
@@ -60,14 +73,7 @@ enum FileChange {
       let path = try catalog.undoDeleteById(id: option.id)
       result.expand = (path as NSString).deletingLastPathComponent
     }
-    try result.folder.refresh()
-    var paths = Set(opened.compactMap(result.destination))
-    if let new = result.open { paths.insert(new) }
-    for path in paths {
-      if let entry = result.folder.files[path] {
-        result.documents[path] = try? OpenDocument(entry: entry, folder: result.folder)
-      }
-    }
+    try result.reload(opened)
     return result
   }
 }

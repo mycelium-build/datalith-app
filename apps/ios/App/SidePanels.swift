@@ -290,6 +290,7 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
       horizontal = nil
       var item = touch.view
       while let current = item {
+        if current is GraphSurface && touch.location(in: current).x > Tokens.marginIos { return false }
         if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 {
           horizontal = scroll
           break
@@ -312,7 +313,8 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
       _ gestureRecognizer: UIGestureRecognizer,
       shouldBeRequiredToFailBy other: UIGestureRecognizer
     ) -> Bool {
-      other == (other.view as? UIScrollView)?.panGestureRecognizer
+      if other.view is GraphSurface, other is UIPanGestureRecognizer { return true }
+      return other == (other.view as? UIScrollView)?.panGestureRecognizer
     }
   }
 }

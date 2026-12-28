@@ -9,8 +9,9 @@ struct FindInView: View {
 
   var body: some View {
     HStack(spacing: 0) {
+      PixelIcon(.search, size: Tokens.iconSm).foregroundStyle(Colors.textMuted)
+        .padding(.horizontal, Tokens.fib8)
       TextField("Find", text: $query)
-        .padding(.leading, Tokens.fib13)
         .focused($focused)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
@@ -40,26 +41,38 @@ struct FindInView: View {
 struct DocumentScroll: ViewModifier {
   let phone: Bool
   let hideBars: (Bool) -> Void
+  var onDrag: (() -> Void)? = nil
   let find: () -> Void
   @State private var dragging = false
-  @State private var scrolling = false
   @State private var pulled = false
+  @State private var decided = false
 
   func body(content: Content) -> some View {
     content
       .scrollDismissesKeyboard(.interactively)
-      .onScrollPhaseChange { _, phase in
-        if dragging && phase != .interacting && pulled { find() }
-        dragging = phase == .interacting
-        scrolling = dragging || phase == .decelerating
-        if !dragging { pulled = false }
-      }
-      .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { previous, offset in
-        if dragging && offset < -Tokens.actionLg { pulled = true }
-        if phone && scrolling {
-          if offset < previous || offset <= 0 { hideBars(false) }
-          else if offset > Tokens.barIos { hideBars(true) }
+      .onScrollPhaseChange { _, phase in update(phase) }
+      .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { previous, current in
+        guard dragging else { return }
+        let offset = current.contentOffset.y + current.contentInsets.top
+        if offset < -Tokens.actionLg { pulled = true }
+        // Changing the bars also moves the content. Decide only once per drag.
+        guard phone, !decided, current.contentInsets == previous.contentInsets,
+          current.containerSize == previous.containerSize else { return }
+        let delta = current.contentOffset.y - previous.contentOffset.y
+        if delta < 0 {
+          decided = true
+          hideBars(false)
+        } else if delta > 0, offset > Tokens.barIos, current.contentSize.height > current.containerSize.height {
+          decided = true
+          hideBars(true)
         }
       }
+  }
+
+  private func update(_ phase: ScrollPhase) {
+    if dragging && phase != .interacting && pulled { find() }
+    dragging = phase == .interacting
+    if dragging { onDrag?() }
+    else { pulled = false; decided = false }
   }
 }

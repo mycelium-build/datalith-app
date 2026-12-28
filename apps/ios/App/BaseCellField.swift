@@ -1,0 +1,95 @@
+import SwiftUI
+
+@MainActor @Observable
+final class BaseCellEdit {
+  let key: BaseSelection
+  let label: String
+  private let request: BaseRequest
+  private var expected: String?
+  private var failure: String?
+  private(set) var text: String
+  private(set) var saving = false
+  private var original: String { key.row.cells[key.column].raw }
+  var ready: Bool { expected != nil && !saving }
+
+  var issue: String? {
+    failure ?? request.cellError(row: key.row.index, column: UInt32(key.column), text: text)
+  }
+
+  init(_ key: BaseSelection, in data: BaseSnapshot) {
+    self.key = key
+    request = data.request
+    text = key.row.cells[key.column].raw
+    let name = (key.row.path as NSString).lastPathComponent
+    label = (name as NSString).deletingPathExtension + " · " + data.info.columns[key.column].label
+  }
+
+  func update(_ value: String) {
+    text = value
+    failure = nil
+  }
+
+  func load(_ vault: MobileVault) async {
+    guard expected == nil else { return }
+    do {
+      expected = try await Task.detached { [path = key.row.path] in
+        try vault.readText(path: path)
+      }.value
+    } catch { failure = "This file is unavailable." }
+  }
+
+  func finish(in folder: OpenFolder, opened: Set<String>, complete: @escaping (FileChange.Result?) -> Void) {
+    guard !saving else { return }
+    guard text != original else { complete(nil); return }
+    guard let expected, issue == nil else { return }
+    saving = true
+    let change = BaseChange.cell(request, key, expected, text)
+    Task {
+      do {
+        let result = try await Task.detached { try change.apply(folder, opened: opened) }.value
+        complete(result)
+      } catch {
+        saving = false
+        failure = (error as? VaultError)?.message ?? error.localizedDescription
+      }
+    }
+  }
+}
+
+struct BaseCellField: View {
+  let edit: BaseCellEdit
+  let vault: MobileVault
+  let cancel: () -> Void
+  let submit: () -> Void
+  @FocusState private var focused: Bool
+  @State private var selection: TextSelection?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Tokens.fib5) {
+      Text(edit.label).textStyle(.caption)
+      if let issue = edit.issue { Text(issue).textStyle(.caption).foregroundStyle(Colors.danger) }
+      HStack {
+        Button(action: cancel) { PixelIcon(.close) }.accessibilityLabel("Cancel")
+        TextField(edit.label, text: Binding(get: { edit.text }, set: edit.update), selection: $selection)
+          .focused($focused)
+          .disabled(!edit.ready)
+          .autocorrectionDisabled().textInputAutocapitalization(.never)
+          .submitLabel(.done).onSubmit(submit)
+          .padding(Tokens.fib13).glassEffect()
+        Button(action: submit) { PixelIcon(.check) }
+          .buttonStyle(.glassProminent).tint(Colors.accent)
+          .accessibilityLabel("Save Value").disabled(!edit.ready || edit.issue != nil)
+      }
+    }
+    .padding(Tokens.fib13)
+    .background(.regularMaterial)
+    .disabled(edit.saving)
+    .task { await edit.load(vault) }
+    .onChange(of: edit.ready, initial: true) { _, ready in
+      if ready { focused = true }
+    }
+    .onChange(of: focused) { _, active in
+      if active { selection = TextSelection(range: edit.text.startIndex..<edit.text.endIndex) }
+    }
+  }
+}

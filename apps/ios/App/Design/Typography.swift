@@ -13,6 +13,10 @@ struct TypeStyle {
   func points(at textSize: DynamicTypeSize) -> CGFloat {
     let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
     let scaled = UIFontMetrics(forTextStyle: relativeTo).scaledValue(for: size, compatibleWith: traits)
+    if FontFamily.serifs.contains(family), size == 27 || size == 18 {
+      let body = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traits)
+      return max(body, min(size + body - 17, size + 27))
+    }
     guard family == .pixeloidSans else { return scaled }
 
     // Pixeloid stays on its grid of 9 pixels. It gains what the body gains, never falls under the
@@ -30,7 +34,7 @@ struct TypeStyle {
     let points = points(at: textSize)
     let name = family.postScriptName(weight: bold ? 700 : weight)
     var descriptor = UIFontDescriptor(name: name, size: points)
-    if family == .code {
+    if FontFamily.codeFonts.contains(family) {
       // Code shows exactly the characters of the file, so its ligatures are off.
       let off = [
         [UIFontDescriptor.FeatureKey.type: kLigaturesType, .selector: kCommonLigaturesOffSelector],

@@ -1,10 +1,16 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var editingNotice: FileMessages?
+}
+
 struct FileOperations: ViewModifier {
   let folder: OpenFolder
   let layout: PanelLayout
   let opened: Set<String>
+  let editing: Bool
   let afterEditing: (@escaping () -> Void) -> Void
+  let shared: () -> Void
   let newTab: (Entry) -> Void
   let complete: (FileChange.Result) -> Void
 
@@ -24,11 +30,12 @@ struct FileOperations: ViewModifier {
   @State private var prompt: Prompt?
   @State private var removing: Entry?
   @State private var busy = false
-  @State private var notice: FileNotice?
+  @State private var notices: [FileNotice] = []
 
   func body(content: Content) -> some View {
     content
       .environment(\.fileCommands, FileCommands(readOnly: folder.readOnly, perform: perform))
+      .environment(\.editingNotice, editing ? message : nil)
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
       .sheet(item: $prompt, content: dialog)
@@ -42,17 +49,19 @@ struct FileOperations: ViewModifier {
       .allowsHitTesting(false)
       .frame(width: layout.size.width, height: layout.size.height)
       .overlay(alignment: .bottom) {
-        if let notice {
-          FileMessage(message: notice.text, dismiss: { self.notice = nil },
-            undo: notice.undo.map { option in { execute(.undo(option)) } })
-            .padding(.bottom, Tokens.fib13)
-            .task(id: notice.id) {
-              guard notice.undo == nil else { return }
-              try? await Task.sleep(for: .seconds(5))
-              if !Task.isCancelled { self.notice = nil }
-            }
-        }
+        if !editing { message?.padding(.bottom, Tokens.fib13) }
       }
+  }
+
+  private var message: FileMessages? {
+    guard !notices.isEmpty else { return nil }
+    return FileMessages(notices: notices, dismiss: { id in
+      notices.removeAll { $0.id == id }
+    }, undo: { option in execute(.undo(option)) })
+  }
+
+  private func show(_ text: String, undo: UndoOption? = nil, error: Bool = false) {
+    notices.append(FileNotice(text: text, undo: undo, error: error))
   }
 
   @ViewBuilder private func dialog(_ item: Prompt) -> some View {
@@ -64,11 +73,14 @@ struct FileOperations: ViewModifier {
       }
       .presentationDetents([.height(195), .medium])
     case .move(let entry):
-      DestinationPicker(folder: folder, entry: entry, closeAtEnd: layout.column || (layout.split && !layout.tablet)) {
+      DestinationPicker(folder: folder, entry: entry) {
         execute(.move(entry, $0))
       }
     case .share(let url):
-      ShareFile(url: url)
+      ShareFile(url: url).onDisappear {
+        if folder.provider.embedded != nil { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        else { shared() }
+      }
     }
   }
 
@@ -77,14 +89,14 @@ struct FileOperations: ViewModifier {
     case .copyPath(let entry): copy(entry.path)
     case .copyLink(let entry):
       if let link = datalithLink(vault: folder.root.lastPathComponent, path: entry.path) { copy(link) }
-    default:
-      afterEditing { run(command) }
+    case .share: afterEditing { run(command) }
+    default: run(command)
     }
   }
 
   private func copy(_ text: String) {
     UIPasteboard.general.string = text
-    notice = FileNotice(text: "Copied")
+    show("Copied")
   }
 
   private func run(_ command: FileCommand) {
@@ -94,16 +106,34 @@ struct FileOperations: ViewModifier {
     case .move(let entry): prompt = .move(entry)
     case .duplicate(let entry): execute(.duplicate(entry))
     case .newTab(let entry): newTab(entry)
-    case .share(let entry): prompt = .share(folder.root.appending(path: entry.path))
+    case .share(let entry): share(entry)
     case .delete(let entry): removing = entry
+    case .readOnly: show("Documentation is read-only.")
     case .copyPath, .copyLink: break
     }
   }
 
+  private func share(_ entry: Entry) {
+    guard folder.provider.embedded != nil else {
+      prompt = .share(folder.root.appending(path: entry.path))
+      return
+    }
+    do {
+      let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let url = directory.appending(path: (entry.path as NSString).lastPathComponent)
+      try folder.provider.read(path: entry.path).write(to: url)
+      prompt = .share(url)
+    } catch { show("This file couldn’t be shared.", error: true) }
+  }
+
   private func execute(_ operation: FileChange) {
+    afterEditing { commit(operation) }
+  }
+
+  private func commit(_ operation: FileChange) {
     guard !busy else { return }
     busy = true
-    notice = nil
     Task {
       defer { busy = false }
       do {
@@ -111,37 +141,22 @@ struct FileOperations: ViewModifier {
           try operation.execute(in: folder, opened: opened)
         }.value
         complete(result)
-        if let path = result.removed { notice = FileNotice(text: "Deleted “\(path)”", undo: result.undo) }
-        if let warning = result.warning { notice = FileNotice(text: warning) }
+        if case .undo(let restored) = operation {
+          notices.removeAll { $0.undo?.id == restored.id }
+        }
+        if let path = result.removed { show("Deleted “\(path)”", undo: result.undo) }
+        if case .rename(let entry, _) = operation, let moved = result.moved {
+          let name = (moved.new as NSString).lastPathComponent
+          let count = result.linksUpdated
+          let detail = count == 1 ? "Links updated in 1 file" : "Links updated in \(count) files"
+          show("Renamed “\(entry.title)” to “\(name)” · \(detail)")
+        }
+        if let warning = result.warning { show(warning, error: true) }
       } catch {
         let issue = error as? VaultError ?? .Unavailable
-        notice = FileNotice(text: issue.message)
+        show(issue.message, error: true)
       }
     }
-  }
-}
-
-private struct FileNotice: Identifiable {
-  let id = UUID()
-  let text: String
-  var undo: UndoOption?
-}
-
-struct FileMessage: View {
-  let message: String
-  let dismiss: () -> Void
-  var undo: (() -> Void)?
-
-  var body: some View {
-    HStack(spacing: Tokens.fib13) {
-      Text(message).textStyle(.uiSecondary).lineLimit(4)
-      if let undo { Button("Undo", action: undo).tint(Colors.accent) }
-      Button(action: dismiss) { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
-    }
-    .padding(Tokens.fib13)
-    .glassEffect(in: .rect(cornerRadius: Tokens.fib21))
-    .padding(.horizontal, Tokens.fib13)
-    .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
   }
 }
 
@@ -201,7 +216,6 @@ private struct NamePrompt: View {
 private struct DestinationPicker: View {
   let folder: OpenFolder
   let entry: Entry
-  let closeAtEnd: Bool
   let submit: (String) -> Void
   @Environment(\.dismiss) private var dismiss
 
@@ -228,11 +242,7 @@ private struct DestinationPicker: View {
       }
       .navigationTitle("Move “\(entry.title)”")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: closeAtEnd ? .topBarTrailing : .topBarLeading) {
-          Button { dismiss() } label: { PixelIcon(.close) }.accessibilityLabel("Close")
-        }
-      }
+      .sheetClose()
     }
   }
 }

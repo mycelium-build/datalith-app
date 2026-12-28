@@ -3,6 +3,7 @@ import Foundation
 struct NoteSource {
   let text: String
   let editable: Bool
+  let waitingForIndex: Bool
   let properties: [NoteProperty]
   let propertyError: String?
   let paragraphs: [ReadingRow]
@@ -11,6 +12,7 @@ struct NoteSource {
   init(_ text: String, path: String, catalog: MobileCatalog, editable: Bool) {
     self.text = text
     self.editable = editable
+    waitingForIndex = catalog.state() == .loading
     let model = catalog.reader(current: path, source: text)
     properties = model.properties
     propertyError = model.propertyError

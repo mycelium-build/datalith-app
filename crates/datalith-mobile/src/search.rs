@@ -34,7 +34,8 @@ impl MobileCatalog {
     }
 }
 
-fn folded(text: &str) -> String {
+#[must_use]
+pub fn folded(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }

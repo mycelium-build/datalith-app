@@ -7,6 +7,8 @@ final class ReaderNavigation {
   private(set) var tabs = NoteTabs()
   private(set) var showingTabs = false
   private(set) var failed = false
+  private(set) var recent: [String] = []
+  private(set) var passage: Passage?
   private var widePanel: Panel? = .files
   private var drawer: Panel? = .files
   private(set) var position = ScrollPosition(idType: Int.self)
@@ -58,6 +60,7 @@ final class ReaderNavigation {
   func apply(_ result: FileChange.Result, _ layout: PanelLayout) {
     tabs.save(place)
     tabs.apply(result)
+    recent = recent.compactMap(result.destination)
     let previous = drawer
     restore(layout)
     if previous == .files && result.open == nil { drawer = previous }
@@ -65,6 +68,7 @@ final class ReaderNavigation {
   }
 
   func beforeEditing() {
+    passage = nil
     requested = nil
     tabs.save(place)
     barsHidden = false
@@ -80,7 +84,18 @@ final class ReaderNavigation {
 
   func update(_ document: OpenDocument) { tabs.reload(document) }
 
-  func reloadFailed() { failed = true }
+  func resolveLinks(in folder: OpenFolder) async {
+    guard let text = document?.pendingText, let entry = document?.entry else { return }
+    while folder.catalog.state() == .loading {
+      do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+    }
+    guard folder.catalog.state() == .ready else { return }
+    let note = await Task.detached {
+      NoteSource(text, path: entry.path, catalog: folder.catalog, editable: !folder.readOnly)
+    }.value
+    guard !Task.isCancelled, document?.entry == entry, document?.pendingText == text else { return }
+    update(OpenDocument(entry: entry, content: .note(note), headings: note.headings))
+  }
 
   func tabActions(_ layout: PanelLayout, folder: OpenFolder, openWindow: OpenWindowAction) -> TabActions {
     TabActions(select: { [self] index in
@@ -101,7 +116,7 @@ final class ReaderNavigation {
       showingTabs = false
     }, newWindow: { [self] path in
       do {
-        let data = try folder.root.bookmarkData(options: .minimalBookmark)
+        let data = try folder.readOnly ? Data() : folder.root.bookmarkData(options: .minimalBookmark)
         openWindow(value: WindowNote(folder: data, path: path))
       } catch { failed = true }
     })
@@ -127,6 +142,7 @@ final class ReaderNavigation {
       tabs.open(next, for: action)
       restore(layout)
       if sameFile { position = tabs.current.place.position }
+      if case .result(_, let hit) = action { passage = hit }
     } catch {
       guard !Task.isCancelled else { return }
       requested = nil
@@ -135,6 +151,12 @@ final class ReaderNavigation {
   }
 
   func restore(_ layout: PanelLayout) {
+    passage = nil
+    if let path = document?.entry.path {
+      recent.removeAll { $0 == path }
+      recent.insert(path, at: 0)
+      recent = Array(recent.prefix(20))
+    }
     requested = nil
     barsHidden = false
     drawer = nil

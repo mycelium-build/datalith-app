@@ -13,6 +13,11 @@ actor DraftWriter {
     saved = original
   }
 
+  func checkForChanges() throws {
+    let current = try vault.readText(path: path)
+    if !current.utf8.elementsEqual(saved.utf8) { throw VaultError.Conflict }
+  }
+
   func save(_ source: String, revision: Int) throws {
     guard revision >= self.revision else { return }
     self.revision = revision
@@ -88,17 +93,40 @@ final class NoteDraft {
     }
   }
 
+  func checkForChanges() {
+    guard !finishing else { return }
+    Task {
+      do { try await writer.checkForChanges() }
+      catch { if !finishing { self.error = error as? VaultError ?? .Unavailable } }
+    }
+  }
+
+  func reloadFailed() {
+    finishing = false
+    error = .Unavailable
+  }
+
+  func useOtherVersion(done: @escaping (String) -> Void) {
+    guard !finishing else { return }
+    pending?.cancel()
+    finishing = true
+    controls?.resign()
+    done(entry.path)
+  }
+
   func finish(copy: Bool, done: @escaping (String) -> Void) {
     guard !finishing else { return }
     controls?.resign()
     pending?.cancel()
     finishing = true
+    let retrying = error != nil
     error = nil
     Task {
       do {
         if copy {
           done(try await writer.copy(source))
         } else {
+          if retrying { try await writer.checkForChanges() }
           try await writer.save(source, revision: revision)
           done(entry.path)
         }

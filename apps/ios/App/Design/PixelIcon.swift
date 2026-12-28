@@ -20,18 +20,18 @@ struct PixelIcon: View {
 
 extension Icon {
   /// The icon as an image, for the menus and bars that only accept one. `size` is a multiple of 7.
-  func image(size: CGFloat = Tokens.iconMd) -> Image {
+  func image(size: CGFloat = Tokens.iconMd, ink: UIColor? = nil) -> Image {
     let pixel = size / 7
     let bounds = CGSize(width: size, height: size)
     let drawing = UIGraphicsImageRenderer(size: bounds).image { context in
       for (y, row) in rows.enumerated() {
         for (x, cell) in row.enumerated() where cell != " " {
-          UIColor(white: 0, alpha: cell == "s" ? 0.25 : 1).setFill()
+          (ink ?? .black).withAlphaComponent(cell == "s" ? 0.25 : 1).setFill()
           context.fill(
             CGRect(x: CGFloat(x) * pixel, y: CGFloat(y) * pixel, width: pixel, height: pixel))
         }
       }
     }
-    return Image(uiImage: drawing.withRenderingMode(.alwaysTemplate)).interpolation(.none)
+    return Image(uiImage: drawing.withRenderingMode(ink == nil ? .alwaysTemplate : .alwaysOriginal)).interpolation(.none)
   }
 }

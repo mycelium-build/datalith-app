@@ -37,7 +37,6 @@ pub fn tasks(
     tasks_collapsed(source, filter, priority, sort, reverse, query, &[])
 }
 
-#[uniffi::export]
 #[must_use]
 pub fn tasks_collapsed(
     source: &str,
@@ -48,6 +47,48 @@ pub fn tasks_collapsed(
     query: &str,
     collapsed: &[u64],
 ) -> TaskList {
+    task_view(
+        source, filter, priority, sort, reverse, query, collapsed, None,
+    )
+}
+
+#[derive(Default, uniffi::Record)]
+pub struct TaskViewOptions {
+    pub project: String,
+    pub context: String,
+    pub due_from: String,
+    pub due_before: String,
+    pub undated: bool,
+    pub done_last: bool,
+}
+
+impl TaskViewOptions {
+    fn accepts(&self, tags: &[&str], due: &str) -> bool {
+        (self.project.is_empty() || tags.contains(&self.project.as_str()))
+            && (self.context.is_empty() || tags.contains(&self.context.as_str()))
+            && (!self.undated || due.is_empty())
+            && (self.due_from.is_empty() || due >= self.due_from.as_str())
+            && (self.due_before.is_empty() || (!due.is_empty() && due < self.due_before.as_str()))
+    }
+}
+
+#[uniffi::export(name="tasks_collapsed", default(options=None))]
+#[must_use]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The existing mobile API takes seven arguments. The last record is optional for older clients."
+)]
+pub fn task_view(
+    source: &str,
+    filter: TextKey,
+    priority: &str,
+    sort: TextKey,
+    reverse: bool,
+    query: &str,
+    collapsed: &[u64],
+    options: Option<TaskViewOptions>,
+) -> TaskList {
+    let options = options.unwrap_or_default();
     let collapsed: std::collections::HashSet<_> = collapsed.iter().copied().collect();
     let mut parse_errors = Vec::new();
     let parser = TodoTxtParser::new();
@@ -71,9 +112,8 @@ pub fn tasks_collapsed(
         let letter = task.priority.map_or_default(|p| p.as_char().to_string());
         let matches = !((filter == TextKey::Incomplete && task.completed)
             || (filter == TextKey::Completed && !task.completed)
-            || (filter == TextKey::Priority && letter != priority))
+            || ((filter == TextKey::Priority || !priority.is_empty()) && letter != priority))
             && raw.to_lowercase().contains(&query);
-        tree.push((task.indent_level, matches, collapsed.contains(&line)));
         let (tags, words): (Vec<_>, Vec<_>) = task
             .description
             .split_whitespace()
@@ -82,6 +122,11 @@ pub fn tasks_collapsed(
             .iter()
             .find_map(|word| due::date(word))
             .unwrap_or_default();
+        tree.push((
+            task.indent_level,
+            matches && options.accepts(&tags, due),
+            collapsed.contains(&line),
+        ));
         let row = TaskRow {
             line,
             depth: 0,
@@ -109,8 +154,8 @@ pub fn tasks_collapsed(
             position.visible.then_some(row)
         })
         .collect();
-    if sort != TextKey::FileOrder || reverse {
-        rows = sort_groups(rows, sort, reverse);
+    if sort != TextKey::FileOrder || reverse || options.done_last {
+        rows = sort_groups(rows, sort, reverse, options.done_last);
     }
     TaskList {
         progress: format!("{done} of {total} complete"),
@@ -119,7 +164,7 @@ pub fn tasks_collapsed(
     }
 }
 
-fn sort_groups(rows: Vec<TaskRow>, sort: TextKey, reverse: bool) -> Vec<TaskRow> {
+fn sort_groups(rows: Vec<TaskRow>, sort: TextKey, reverse: bool, done_last: bool) -> Vec<TaskRow> {
     let mut groups: Vec<(TaskRow, Vec<TaskRow>)> = Vec::new();
     for row in rows {
         if row.depth > 0
@@ -135,6 +180,7 @@ fn sort_groups(rows: Vec<TaskRow>, sort: TextKey, reverse: bool) -> Vec<TaskRow>
             let key = match sort {
                 TextKey::Priority => &parent.priority,
                 TextKey::Date => &parent.date,
+                TextKey::DueDate => &parent.due,
                 TextKey::Project | TextKey::Context => parent
                     .tags
                     .split_whitespace()
@@ -147,6 +193,9 @@ fn sort_groups(rows: Vec<TaskRow>, sort: TextKey, reverse: bool) -> Vec<TaskRow>
     }
     if reverse {
         groups.reverse();
+    }
+    if done_last {
+        groups.sort_by_key(|(parent, _)| parent.done);
     }
     groups
         .into_iter()

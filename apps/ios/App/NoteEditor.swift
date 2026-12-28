@@ -3,9 +3,11 @@ import SwiftUI
 struct NoteEditor: View {
   let draft: NoteDraft
   let finished: (String) -> Void
+  @Environment(\.editingNotice) private var notice
   @Environment(\.scenePhase) private var phase
   @State private var controls: EditorControls
   @State private var attachment: AttachmentKind?
+  @State private var conflict = false
   @State private var finding = false
   @State private var matches = TextMatches()
   let wide: Bool
@@ -19,8 +21,14 @@ struct NoteEditor: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Tokens.fib8) {
-      FileTitle(entry: draft.entry).padding(.horizontal, Tokens.marginIos)
+      FileTitle(entry: draft.entry)
+        .frame(maxWidth: Tokens.measure, alignment: .leading)
+        .padding(.horizontal, Tokens.marginIos)
+        .frame(maxWidth: .infinity)
       SourceEditor(draft: draft, controls: controls, matches: matches)
+        .frame(maxWidth: Tokens.measure + 2 * Tokens.marginIos)
+        .frame(maxWidth: .infinity)
+        .safeAreaInset(edge: .bottom) { notice }
         .task {
           await Task.yield()
           if !Task.isCancelled { controls.focus() }
@@ -29,8 +37,12 @@ struct NoteEditor: View {
         VStack(alignment: .leading, spacing: Tokens.fib8) {
           Text(error == .Conflict ? "Changed elsewhere. Your draft is still here." : "Couldn’t save. Your draft is still here.")
           HStack {
-            Button("Save a Copy") { finish(copy: true) }
-            Button("Try Again") { finish() }
+            if error == .Conflict {
+              Button("Resolve") { conflict = true }
+            } else {
+              Button("Save a Copy") { finish(copy: true) }
+              Button("Try Again") { finish() }
+            }
           }.buttonStyle(.bordered)
         }
         .textStyle(.uiSecondary)
@@ -62,6 +74,14 @@ struct NoteEditor: View {
     .modifier(AttachmentPicker(kind: $attachment, draft: draft, controls: controls))
     .onChange(of: phase) { _, value in
       if value != .active { draft.flush() }
+    }
+    .onChange(of: draft.error) { _, error in conflict = error == .Conflict }
+    .alert("“\(draft.entry.title)” changed elsewhere", isPresented: $conflict) {
+      Button("Keep Both") { finish(copy: true) }
+      Button("Use the Other Version", role: .destructive) { draft.useOtherVersion(done: finished) }
+      Button("Keep Writing", role: .cancel) {}
+    } message: {
+      Text("Another device changed this note while you were writing. Which version do you want to keep?")
     }
     .onDisappear { draft.flush() }
   }
@@ -139,7 +159,7 @@ struct SourceEditor: UIViewRepresentable {
     @MainActor func style(_ view: UITextView) {
       let storage = view.textStorage
       let text = storage.string
-      let font = TypeStyle(family: .code, size: 17, weight: 400, leading: 1.45, relativeTo: .body)
+      let font = TypeStyle(family: Preferences.shared.code, size: 17, weight: 400, leading: 1.45, relativeTo: .body)
       let normal = font.uiFont(at: size ?? .large)
       let bold = font.uiFont(at: size ?? .large, bold: true)
       let ink: [NSAttributedString.Key: Any] = [.font: normal, .foregroundColor: UIColor(Colors.text)]

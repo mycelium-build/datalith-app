@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WindowNote: Codable, Hashable {
+  var id = UUID()
   let folder: Data
   let path: String
 }
@@ -13,9 +14,14 @@ struct DatalithDuoApp: App {
 
   var body: some Scene {
     WindowGroup(for: WindowNote.self) { $note in
-      FolderScreen(start: note)
-        .textStyle(.ui)
-        .tint(Colors.accent)
+      GeometryReader { proxy in
+        let layout = PanelLayout(proxy: proxy)
+        FolderScreen(start: note)
+          .environment(\.closeAtEnd, !layout.phone && !layout.tablet)
+      }
+      .textStyle(.ui)
+      .tint(Colors.accent)
+      .preferredColorScheme(Preferences.shared.scheme)
     }
   }
 }

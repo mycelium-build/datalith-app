@@ -31,6 +31,9 @@ enum FontFamily: String, CaseIterable {
   static let interface = Self.ibmPlexSans
   static let reading = Self.ibmPlexSans
   static let code = Self.jetBrainsMono
+  static let interfaceFonts: [Self] = [.ibmPlexSans, .inter, .atkinsonHyperlegibleNext, .manrope, .onest, .instrumentSans, .hankenGrotesk, .schibstedGrotesk, .recursive]
+  static let codeFonts: [Self] = [.jetBrainsMono, .ibmPlexMono, .atkinsonHyperlegibleMono, .firaCode, .sourceCodePro, .redHatMono, .geistMono, .martianMono]
+  static let serifs: [Self] = [.literata, .ibmPlexSerif, .newsreader, .sourceSerif4, .spectral]
 
   /// The PostScript name of each weight.
   static let faces: [Self: [Int: String]] = [

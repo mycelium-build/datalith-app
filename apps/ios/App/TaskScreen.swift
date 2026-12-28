@@ -5,28 +5,40 @@ struct TaskScreen: View {
   let source: String
   let folder: OpenFolder
   let layout: PanelLayout
+  let tabletToolbar: NoteToolbar?
   let top: CGFloat
   let hideBars: (Bool) -> Void
   let updated: (OpenDocument) -> Void
-  @AppStorage("tasksDoneLast") private var doneLast = false
+  private var doneLast: Bool { Preferences.shared.flag("doneLast") }
+  @Environment(\.passage) private var passage
+  @State private var lit: UInt64?
+  @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var filters = TaskFilters()
+  @State private var filtering = false
   @State private var collapsed: Set<UInt64> = []
   @State private var editing: TaskRow?
   @State private var adding = false
-  @State private var saving = false
-  @State private var deleted: TaskDeletion?
+  @State private var writes = TaskWrites()
+  private var current: String { writes.pending ?? source }
+  private struct Removed: Identifiable {
+    let id = UUID()
+    let title: String
+    let change: TaskDeletion
+  }
+
+  @State private var deleted: [Removed] = []
   @State private var failure: String?
   @State private var finding = false
   @State private var query = ""
 
   private var tags: [String] {
-    Array(Set(source.split(whereSeparator: \.isWhitespace).filter {
+    Array(Set(current.split(whereSeparator: \.isWhitespace).filter {
       $0.hasPrefix("+") || $0.hasPrefix("@")
     }.map(String.init))).sorted()
   }
 
   var body: some View {
-    let list = filters.list(source, collapsed: collapsed, query: query, doneLast: doneLast)
+    let list = filters.list(current, collapsed: collapsed, query: query, doneLast: doneLast)
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         if finding {
@@ -36,28 +48,38 @@ struct TaskScreen: View {
         header(list)
         ForEach(list.rows, id: \.line) { row in
           TaskLine(row: row, collapsed: collapsed.contains(row.line),
-            toggle: { persist(toggleTask(source: source, line: row.line, today: TaskDate.today)) },
+            toggle: { persist(toggleTask(source: current, line: row.line, today: TaskDate.today)) },
             edit: { editing = row },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
-            .disabled(folder.readOnly || saving || adding)
+            .disabled(folder.readOnly || adding)
+            .background(lit == row.line ? Colors.highlight : .clear)
+            .id(row.line)
         }
       }
+      .scrollTargetLayout()
       .padding(.horizontal, Tokens.marginIos)
       .padding(.bottom, layout.insets.bottom + Tokens.fib13)
       .frame(maxWidth: Tokens.measure)
     }
+    .scrollPosition($position)
+    .task(id: passage) {
+      if let passage { await reveal(passage) }
+    }
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, hideBars: hideBars) { finding = true })
     .safeAreaInset(edge: .bottom) { bottom }
-    .toolbar { tools }
+    .toolbar {
+      tools
+      if let tabletToolbar { tabletToolbar }
+    }
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
-        TaskEditSheet(fields: TaskFields(row: row, source: source), save: edit) {
-          if let change = deleteTask(source: source, line: row.line) {
-            persist(change.source, deletion: change)
+        TaskEditSheet(fields: TaskFields(row: row, source: current), save: edit) {
+          if let change = deleteTask(source: current, line: row.line) {
+            deleted.append(Removed(title: row.description, change: change))
+            persist(change.source)
           }
         }
-        .disabled(saving)
         .alert("Task Could Not Be Saved", isPresented: errorAlert) {} message: { Text(failure ?? "") }
       }
     }
@@ -66,21 +88,36 @@ struct TaskScreen: View {
     }
   }
 
+  private func reveal(_ hit: Passage) async {
+    filters = TaskFilters()
+    collapsed.removeAll()
+    query = ""
+    finding = false
+    let list = filters.list(current, collapsed: [], query: "", doneLast: doneLast)
+    let target = hit.task(in: current, rows: list.rows)
+    await Task.yield()
+    guard !Task.isCancelled else { return }
+    lit = target
+    if let target { position.scrollTo(id: target) }
+    else { position.scrollTo(edge: .top) }
+    try? await Task.sleep(for: .seconds(1.6))
+    if !Task.isCancelled { lit = nil }
+  }
+
   private var errorAlert: Binding<Bool> {
     Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
   }
 
   private var tools: some ToolbarContent {
     ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) {
-      Menu {
-        FilterTasks(filters: $filters, tags: tags)
-      } label: {
+      Button { filtering = true } label: {
         PixelIcon(.funnel).overlay(alignment: .topTrailing) {
           if filters.active || filters.sort != .fileOrder || filters.reverse {
             Circle().fill(Colors.accent).frame(width: 8, height: 8).offset(x: 4, y: -3)
           }
         }
       }
+      .popover(isPresented: $filtering) { FilterTasks(filters: $filters, tags: tags) }
       .accessibilityLabel("Filter Tasks")
       if !folder.readOnly {
         Button { adding.toggle() } label: { PixelIcon(.todoPlus) }
@@ -91,19 +128,29 @@ struct TaskScreen: View {
 
   @ViewBuilder private var bottom: some View {
     if adding {
-      NewTaskForm(tags: tags, save: { persist(addTask(source: source, input: $0)) }, cancel: { adding = false })
-        .disabled(saving)
+      NewTaskForm(tags: tags, save: { persist(addTask(source: current, input: $0)) }, cancel: { adding = false })
         .background(.regularMaterial)
         .padding(.bottom, layout.insets.bottom)
         .frame(maxWidth: Tokens.measure)
-    } else if let deleted, deleted.source == source {
-      HStack {
-        Text("Task deleted")
-        Button("Undo") { persist(undoTaskDeletion(source: source, deletion: deleted)) }.tint(Colors.accent)
-        Button { self.deleted = nil } label: { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
+    } else if !deleted.isEmpty {
+      VStack(spacing: Tokens.fib5) {
+        ForEach(deleted) { item in
+          FileMessage(message: "Deleted “\(item.title)”", dismiss: { dismiss(item) }, undo: { restore(item) })
+        }
       }
-      .padding(Tokens.fib13).glassEffect().padding(.bottom, layout.insets.bottom + Tokens.fib8)
+      .padding(.bottom, layout.insets.bottom + Tokens.fib8)
     }
+  }
+
+  private func dismiss(_ item: Removed) { deleted.removeAll { $0.id == item.id } }
+
+  private func restore(_ item: Removed) {
+    guard let next = undoTaskDeletion(source: current, deletion: item.change) else {
+      failure = "The list changed. This task couldn’t be restored."
+      return
+    }
+    dismiss(item)
+    persist(next)
   }
 
   @ViewBuilder private func header(_ list: TaskList) -> some View {
@@ -139,30 +186,49 @@ struct TaskScreen: View {
   }
 
   private func edit(_ fields: TaskFields, child: String) {
-    var next = fields.apply(to: source)
+    var next = fields.apply(to: current)
     if !child.isEmpty, let changed = next {
       next = addSubtask(source: changed, line: fields.row.line, today: TaskDate.today, description: child)
     }
     persist(next)
   }
 
-  private func persist(_ next: String?, deletion: TaskDeletion? = nil) {
-    guard !saving, !folder.readOnly else { return }
+  private func persist(_ next: String?) {
+    guard !folder.readOnly else { return }
     guard let next else { failure = "Check the task text and date."; return }
-    saving = true
+    if current.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
+    adding = false
+    editing = nil
+    writes.submit(next, original: source, entry: entry, vault: folder.vault, updated: updated) { error in
+      deleted.removeAll()
+      failure = (error as? VaultError)?.message ?? error.localizedDescription
+    }
+  }
+}
+
+@MainActor @Observable
+private final class TaskWrites {
+  private(set) var pending: String?
+
+  func submit(_ next: String, original: String, entry: Entry, vault: MobileVault,
+    updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
+    let running = pending != nil
+    pending = next
+    guard !running else { return }
     Task {
-      defer { saving = false }
+      var saved = original
       do {
-        try await Task.detached { [vault = folder.vault, entry, source] in
-          try vault.save(path: entry.path, expected: source, data: next)
-        }.value
-        if source.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
-        deleted = deletion
-        adding = false
-        editing = nil
-        updated(OpenDocument(entry: entry, content: .text(next), headings: nil))
+        while let snapshot = pending {
+          try await Task.detached { [saved] in
+            try vault.save(path: entry.path, expected: saved, data: snapshot)
+          }.value
+          saved = snapshot
+          updated(OpenDocument(entry: entry, content: .text(snapshot), headings: nil))
+          if pending == snapshot { pending = nil }
+        }
       } catch {
-        failure = (error as? VaultError)?.message ?? error.localizedDescription
+        pending = nil
+        failed(error)
       }
     }
   }
@@ -185,7 +251,7 @@ private struct TaskLine: View {
         HStack(alignment: .top, spacing: Tokens.fib8) {
           if !row.priority.isEmpty { Text(row.priority).textStyle(.uiStrong).foregroundStyle(ink) }
           VStack(alignment: .leading, spacing: Tokens.fib3) {
-            Text(row.title).textStyle(.body).strikethrough(row.done)
+            Text(row.description).textStyle(.body).strikethrough(row.done)
               .foregroundStyle(row.done ? Colors.textMuted : Colors.text)
             if !row.tags.isEmpty { Text(row.tags).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted) }
           }

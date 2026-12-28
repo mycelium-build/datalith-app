@@ -454,6 +454,58 @@ impl BaseRequest {
     }
 }
 
+/// Keep the request's original row indices when filtering and sorting a section.
+#[uniffi::export]
+#[must_use]
+pub fn visible_base_rows(
+    mut rows: Vec<BaseRecord>,
+    query: &str,
+    filter: Option<u32>,
+    value: &str,
+    sort: Option<u32>,
+    descending: bool,
+) -> Vec<BaseRecord> {
+    use crate::search::folded;
+    let query = folded(query);
+    let value = folded(value);
+    if let Some(column) = filter
+        .and_then(|i| usize::try_from(i).ok())
+        .filter(|_| !value.is_empty())
+    {
+        rows.retain(|row| {
+            row.cells
+                .get(column)
+                .is_some_and(|cell| folded(&cell.text).contains(&value))
+        });
+    }
+    if !query.is_empty() {
+        rows.retain(|row| {
+            folded(&row.path).contains(&query)
+                || row
+                    .cells
+                    .iter()
+                    .any(|cell| folded(&cell.text).contains(&query))
+        });
+    }
+    if let Some(column) = sort.and_then(|i| usize::try_from(i).ok()) {
+        rows.sort_by(|a, b| {
+            let order = match (a.cells.get(column), b.cells.get(column)) {
+                (Some(left), Some(right)) => {
+                    match (left.raw.parse::<f64>(), right.raw.parse::<f64>()) {
+                        (Ok(x), Ok(y)) => x.total_cmp(&y),
+                        (Ok(_), _) => std::cmp::Ordering::Less,
+                        (_, Ok(_)) => std::cmp::Ordering::Greater,
+                        _ => folded(&left.text).cmp(&folded(&right.text)),
+                    }
+                }
+                _ => std::cmp::Ordering::Equal,
+            };
+            if descending { order.reverse() } else { order }
+        });
+    }
+    rows
+}
+
 fn window<T>(items: &[T], offset: u32, count: u32) -> &[T] {
     let rest = items
         .get(usize::try_from(offset).unwrap_or(usize::MAX)..)
@@ -477,7 +529,11 @@ impl ResultSet {
     fn cell(&self, row: &BaseRow, p: &DisplayProperty, path: &str) -> BaseCell {
         let value = self.value(row, p).unwrap_or(&Value::Null);
         let (value_type, raw) = value_parts(value);
-        let mut text = base::cell_display_text(&self.snapshot, row, p);
+        let mut text = if value.is_boolean() {
+            raw.clone()
+        } else {
+            base::cell_display_text(&self.snapshot, row, p)
+        };
         let links = if p.source == "file.name" {
             vec![BaseLink {
                 label: text.clone(),
