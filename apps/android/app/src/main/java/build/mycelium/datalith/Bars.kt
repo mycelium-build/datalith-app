@@ -33,7 +33,7 @@ class Bars(private val scroll: LazyListState, private val density: Float) : Nest
         val nearTop = scroll.layoutInfo.orientation == Orientation.Vertical &&
             scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset < 8 * density
         when {
-            nearTop || distance < -12 -> visible = true
+            nearTop || distance < -12 || !scroll.canScrollForward -> visible = true
             distance > 24 -> visible = false
         }
         return Offset.Zero
