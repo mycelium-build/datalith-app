@@ -104,6 +104,13 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
         }
     }
     var saving by remember { mutableStateOf(false) }
+    var saved by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(saved) {
+        if (saved) {
+            delay(1300)
+            close()
+        }
+    }
     var edited by rememberSaveable { mutableStateOf(false) }
     var confirm by rememberSaveable { mutableStateOf(false) }
     val dismiss = {
@@ -125,7 +132,13 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
             }
             if (error) Text("Could not read the shared item. Files can be up to 20 MB.", color = colors.danger)
             else if (content == null) LinearProgressIndicator()
-            content?.let { item -> ShareForm(item, saving, { saving = it }, { edited = it }, close) }
+            if (saved) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Saved", style = styles.uiSection, color = colors.success)
+                }
+            } else content?.let { item ->
+                ShareForm(item, saving, { saving = it }, { edited = it }) { edited = false; saved = true }
+            }
         }
     }
     if (confirm) AlertDialog(
@@ -141,6 +154,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     val recent = remember { RecentFolders(context) }
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(item.title) }
+    val titleIssue = invalidNameText(title)
     val previous = remember { recent.lastShare }
     var tree by rememberSaveable { mutableStateOf(previous?.first ?: recent.last ?: recent.all.firstOrNull()?.uri) }
     var parent by rememberSaveable { mutableStateOf(previous?.second.orEmpty()) }
@@ -173,6 +187,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         Text("Title", style = styles.ui)
         TextField(title, { title = it; changed(it != item.title) }, Modifier.fillMaxWidth(), singleLine = true,
             shape = MaterialTheme.shapes.medium, colors = findColors())
+        if (titleIssue != null) Text(titleIssue, color = colors.danger, style = styles.caption)
         SharedPreview(item)
         HorizontalDivider()
         ShareDestination(recent.all, tree, { tree = it; parent = "" }, { choose.launch(null) })
@@ -203,7 +218,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
             }
         }
     }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
-        enabled = !saving && children.isNotEmpty() && title.isNotBlank() && invalidNameText(title) == null) {
+        enabled = !saving && children.isNotEmpty() && titleIssue == null) {
         PixelIcon("check")
         Text(if (saving) "  Saving…" else "  Save")
     }
