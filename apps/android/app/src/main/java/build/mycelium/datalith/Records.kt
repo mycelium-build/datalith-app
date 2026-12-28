@@ -176,13 +176,13 @@ fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions
 
 @Composable
 fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
-    val drag = remember(actions) { BoardDrag(scroll, actions) }
+    val drag = remember(scroll) { BoardDrag(scroll) }
     LaunchedEffect(actions) {
         val path = options.movedPath ?: return@LaunchedEffect
         val index = sections.indexOfFirst { section -> section.rows.any { it.path == path } }
         if (index >= 0 && scroll.firstVisibleItemIndex != index) scroll.scrollToItem(index)
     }
-    BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard() }.padding(bottom = Tokens.barAndroid + 24.dp)) {
+    BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard(actions) }.padding(bottom = Tokens.barAndroid + 24.dp)) {
         val width = maxWidth * .78f
         LazyRow(Modifier.fillMaxSize(), state = scroll,
             flingBehavior = rememberSnapFlingBehavior(scroll, SnapPosition.Start),
@@ -192,7 +192,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, s
                 BoardColumn(actions, section, options, drag, index == drag.target, width)
             }
         }
-        drag.FloatingCard(options)
+        drag.FloatingCard(actions, options)
     }
 }
 
@@ -228,11 +228,10 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
         }
     }) {
         Text(section.name + "  " + rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
-        LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(rows) { row -> RecordCard(actions, row, options, drag, section.board) }
-        }
+        BoardRows(actions, section, options, drag, target, scroll)
         if (column != null && board != null && board.createReason == null && actions.writable) {
-            TextButton({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy) {
+            Button({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.textOnAccent)) {
                 PixelIcon("plus", small = true)
                 Text("  New")
             }
@@ -251,7 +250,7 @@ private fun RecordCard(actions: BaseActions, row: BaseRecord, options: BaseOptio
     }
     val modifier = drag?.run { Modifier.draggableCard(row, destinations) { menu = true } } ?: Modifier
     Box {
-        CardBody(actions, row, options, modifier.clickable { actions.open(row.path) })
+        CardBody(actions, row, options, modifier.cardPress().clickable { actions.open(row.path) })
         if (menu) MoveCard(actions, row, current, destinations) { menu = false }
     }
 }
@@ -311,6 +310,29 @@ private fun RestoreCellOnError(edit: CellDraft, scroll: LazyListState, horizonta
             if (!scroll.isScrollInProgress && !horizontal.isScrollInProgress) {
                 scroll.scrollToItem(position.first, position.second)
                 horizontal.scrollTo(position.third)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.BoardRows(actions: BaseActions, section: Section, options: BaseOptions,
+    drag: BoardDrag, target: Boolean, scroll: LazyListState) {
+    val rows = section.rows
+    val index = if (target) drag.slotIndex(rows, options) else -1
+    val path = drag.movingPath
+    val display = remember(rows, index, path) {
+        if (index < 0 || rows.getOrNull(index)?.path == path) rows
+        else rows.toMutableList<BaseRecord?>().apply { add(index, null) }
+    }
+    val motion = MaterialTheme.motionScheme
+    LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(display, key = { it?.path ?: path.orEmpty() }) { row ->
+            val modifier = Modifier.animateItem(placementSpec = motion.fastSpatialSpec())
+            if (row == null) drag.Slot(modifier)
+            else {
+                val position = if (target && row.path == path) with(drag) { modifier.landingSlot() } else modifier
+                Box(position) { RecordCard(actions, row, options, drag, section.board) }
             }
         }
     }
