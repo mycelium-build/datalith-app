@@ -14,6 +14,21 @@ final class ReaderNavigation {
   private(set) var position = ScrollPosition(idType: Int.self)
   @ObservationIgnored private var place = ReadingPlace.offset(0)
 
+  init(tabs: NoteTabs = NoteTabs(), barsHidden: Bool = false) {
+    self.tabs = tabs
+    place = tabs.current.place
+    if tabs.current.document != nil {
+      drawer = nil
+      self.barsHidden = barsHidden
+    }
+  }
+
+  func session(in folder: OpenFolder) -> NoteTabs.Session {
+    var snapshot = tabs
+    snapshot.save(place)
+    return NoteTabs.Session(folder: folder, tabs: snapshot, barsHidden: barsHidden)
+  }
+
   var document: OpenDocument? { tabs.current.document }
 
   func scroll(_ value: ScrollPosition) { position = value }

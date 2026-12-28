@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum ReadingPlace: Equatable {
+enum ReadingPlace: Equatable, Codable {
   case offset(CGFloat)
   case paragraph(Int, anchor: CGFloat)
 
@@ -157,5 +157,65 @@ struct NoteTabs {
     tabs.remove(at: index)
     if tabs.isEmpty { tabs.append(Tab()) }
     if index < selected || selected >= tabs.count { selected -= 1 }
+  }
+}
+
+extension NoteTabs {
+  struct Session: Codable {
+    let folder: String
+    let barsHidden: Bool
+    private let selected: Int
+    private let items: [Item]
+
+    private struct Item: Codable {
+      let path: String?
+      let place: ReadingPlace
+      let view: String?
+      let x: CGFloat
+      let y: CGFloat
+      let columns: [String: CGFloat]
+
+      init(_ tab: Tab) {
+        path = tab.document?.entry.path
+        place = tab.place
+        view = tab.base.name
+        x = tab.base.horizontal
+        y = tab.base.vertical
+        columns = tab.base.columns
+      }
+
+      func load(in folder: OpenFolder) -> Tab? {
+        var tab = Tab()
+        if let path {
+          guard let entry = folder.files[path], let document = try? OpenDocument(entry: entry, folder: folder)
+          else { return nil }
+          tab.document = document
+        }
+        tab.place = place
+        tab.base.select(view)
+        tab.base.scrollX(x)
+        tab.base.scrollY(y)
+        for (column, offset) in columns { tab.base.scroll(column, to: offset) }
+        return tab
+      }
+    }
+
+    init(folder: OpenFolder, tabs: NoteTabs, barsHidden: Bool) {
+      self.barsHidden = barsHidden
+      self.folder = folder.root.standardizedFileURL.path
+      selected = tabs.selected
+      items = tabs.tabs.map(Item.init)
+    }
+
+    func restore(in folder: OpenFolder) -> NoteTabs {
+      var result = NoteTabs()
+      result.tabs.removeAll()
+      for (index, item) in items.enumerated() {
+        guard let tab = item.load(in: folder) else { continue }
+        if index == selected { result.selected = result.tabs.count }
+        result.tabs.append(tab)
+      }
+      return result.tabs.isEmpty ? NoteTabs() : result
+    }
   }
 }

@@ -21,11 +21,12 @@ struct FolderContents: View {
   @State private var cell: BaseCellEdit?
   @State private var reveal: String?
   @State private var expanded: Set<String> = []
-  @State private var navigation = ReaderNavigation()
+  let navigation: ReaderNavigation
 
-  init(folder: OpenFolder, initialFile: String?, incoming: NoteLink?, reading: @escaping (String?) -> Void,
+  init(folder: OpenFolder, navigation: ReaderNavigation, initialFile: String?, incoming: NoteLink?, reading: @escaping (String?) -> Void,
     internalLink: @escaping (URL) -> Void, follow: @escaping (NoteLink) -> Void, openFolder: @escaping () -> Void) {
     _directory = State(initialValue: FolderIndex(folder))
+    self.navigation = navigation
     self.initialFile = initialFile
     self.incoming = incoming
     self.follow = follow

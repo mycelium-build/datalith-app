@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import DatalithDuo
@@ -26,4 +27,24 @@ import Testing
   tabs.open(first, for: .back)
   #expect(tabs.current.place == place)
   #expect(tabs.current.destination(.forward) == second.entry)
+}
+
+@MainActor @Test func reopeningRestoresTheActiveNoteAndItsReadingPlace() throws {
+  let folder = try OpenFolder.documentation()
+  let entry = try #require(folder.files["Welcome.md"])
+  var tabs = NoteTabs()
+  tabs.open(try OpenDocument(entry: entry, folder: folder), for: .newTab(entry))
+  let navigation = ReaderNavigation(tabs: tabs)
+  let place = ReadingPlace.paragraph(2, anchor: 0.05)
+  navigation.remember(place)
+  navigation.hideBars(true)
+
+  let data = try PropertyListEncoder().encode(navigation.session(in: folder))
+  let session = try PropertyListDecoder().decode(NoteTabs.Session.self, from: data)
+  let reader = ReaderNavigation(tabs: session.restore(in: folder), barsHidden: session.barsHidden)
+  #expect(reader.tabs.tabs.count == 2)
+  #expect(reader.tabs.selected == 1)
+  #expect(reader.document?.entry == entry)
+  #expect(reader.tabs.current.place == place)
+  #expect(reader.barsHidden)
 }

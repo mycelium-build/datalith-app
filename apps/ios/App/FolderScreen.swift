@@ -11,6 +11,10 @@ struct NoteLink: Equatable {
 
 struct FolderScreen: View {
   let start: WindowNote?
+  @Environment(\.scenePhase) private var phase
+  @State private var navigation = ReaderNavigation()
+  @State private var resume: NoteTabs.Session?
+  private var sessionKey: String { "reading." + (start?.id.uuidString ?? "main") }
   @State private var recent = SavedFolder.recent
   @State private var picking = false
   @State private var switching = false
@@ -30,6 +34,14 @@ struct FolderScreen: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Colors.surface)
       .task { openWindowNote() }
+      .onChange(of: phase) { _, value in
+        if value != .active, let folder {
+          let session = navigation.session(in: folder)
+          if let data = try? PropertyListEncoder().encode(session) {
+            UserDefaults.standard.set(data, forKey: sessionKey)
+          }
+        }
+      }
       .onOpenURL { receive($0, external: true) }
       .alert("Open “\(pending?.path ?? "")”?", isPresented: Binding(
         get: { pending != nil }, set: { if !$0 { pending = nil } }
@@ -67,7 +79,7 @@ struct FolderScreen: View {
     } else if let lost {
       missing(lost)
     } else if let folder {
-      FolderContents(folder: folder, initialFile: first, incoming: link,
+      FolderContents(folder: folder, navigation: navigation, initialFile: first, incoming: link,
         reading: { currentFile = $0 }, internalLink: { receive($0, external: false) }, follow: follow,
         openFolder: {
           recent = SavedFolder.recent
@@ -120,7 +132,11 @@ struct FolderScreen: View {
   private func choose(_ next: VaultChoice) {
     failure = nil
     switch next {
-    case .home: folder = nil; first = nil
+    case .home:
+      UserDefaults.standard.removeObject(forKey: sessionKey)
+      folder = nil
+      first = nil
+      navigation = ReaderNavigation()
     case .browse: picking = true
     case .documentation:
       if folder?.provider.embedded == nil { openDocumentationVault() }
@@ -139,7 +155,21 @@ struct FolderScreen: View {
   }
 
   private func openWindowNote() {
-    guard let start, folder == nil else { return }
+    guard folder == nil, loading == nil else { return }
+    if let data = UserDefaults.standard.data(forKey: sessionKey),
+       let session = try? PropertyListDecoder().decode(NoteTabs.Session.self, from: data) {
+      if session.folder == OpenFolder.documentationID {
+        resume = session
+        openDocumentationVault(nil)
+        return
+      }
+      if let item = recent.first(where: { $0.id == session.folder }), let url = try? item.resolve() {
+        resume = session
+        open(url, replacing: item)
+        return
+      }
+    }
+    guard let start else { return }
     if start.folder.isEmpty { openDocumentationVault(start.path); return }
     do {
       open(try SavedFolder.resolve(start.folder), path: start.path)
@@ -176,7 +206,7 @@ struct FolderScreen: View {
     catch { lost = item }
   }
 
-  private func openDocumentationVault(_ path: String = "Welcome.md") {
+  private func openDocumentationVault(_ path: String? = "Welcome.md") {
     load(FolderLoad(name: "Documentation"), replacing: nil, path: path) {
       try OpenFolder.documentation()
     }
@@ -201,18 +231,24 @@ struct FolderScreen: View {
     loading = request
     lost = nil
     failure = nil
+    let session = resume
+    resume = nil
     let task = request.run(operation)
     Task {
       let result = await task.result
       guard loading === request else { return }
-      loading = nil
       do {
         let next = try result.get()
+        let tabs = await Task.detached { session?.restore(in: next) ?? NoteTabs() }.value
+        guard loading === request else { return }
+        navigation = ReaderNavigation(tabs: tabs, barsHidden: session?.barsHidden ?? false)
+        loading = nil
         if !next.readOnly { remember(next, replacing: item) }
         if let path, next.files[path] == nil { failure = "The linked file was not found." }
         first = path
         folder = next
       } catch {
+        loading = nil
         if let item { lost = item } else { failure = "This folder could not be opened." }
       }
     }
