@@ -9,7 +9,7 @@ class TaskWrites(
     private val pages: () -> List<Page>,
     private val notice: (Notice) -> Unit,
 ) {
-    private class Write(val path: String, val before: String, val after: String, val saved: () -> Unit)
+    private class Write(val path: String, val before: String, val after: String, val saved: () -> Unit, val failed: (() -> Unit)?)
     private val queue = ArrayDeque<Write>()
     private var worker: Job? = null
 
@@ -22,7 +22,7 @@ class TaskWrites(
         val before = pages().firstOrNull { it.entry.path == path }?.text ?: page.text.orEmpty()
         val after = edit(before)
         if (after == null) notice(Notice("The task list changed. Check the list and try again.", true))
-        else if (after != before) enqueue(path, before, after) {}
+        else if (after != before) enqueue(path, before, after, {})
     }
 
     fun delete(page: Page, source: String, row: TaskRow) {
@@ -31,7 +31,7 @@ class TaskWrites(
             notice(Notice("The task could not be deleted.", true))
             return
         }
-        enqueue(page.entry.path, source, deletion.source) {
+        enqueue(page.entry.path, source, deletion.source, {
             val title = row.description.ifBlank { row.tags }
             notice(Notice("Deleted “$title”", false) { done ->
                 val path = page.entry.path
@@ -40,11 +40,19 @@ class TaskWrites(
                 if (restored == null) notice(Notice("The list changed. This task couldn’t be restored.", true))
                 else enqueue(path, current, restored, done)
             })
+        })
+    }
+
+    fun submit(page: Page, before: String, after: String, result: (Boolean) -> Unit) {
+        when {
+            page.text != before -> result(false)
+            before == after -> result(true)
+            else -> enqueue(page.entry.path, before, after, { result(true) }, { result(false) })
         }
     }
 
-    private fun enqueue(path: String, before: String, after: String, saved: () -> Unit) {
-        queue.addLast(Write(path, before, after, saved))
+    private fun enqueue(path: String, before: String, after: String, saved: () -> Unit, failed: (() -> Unit)? = null) {
+        queue.addLast(Write(path, before, after, saved, failed))
         publish(path, after)
         if (worker?.isActive != true) worker = scope.launch { drain() }
     }
@@ -58,9 +66,12 @@ class TaskWrites(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                val dropped = listOf(write) + queue.filter { it.path == write.path }
                 queue.removeAll { it.path == write.path }
                 publish(write.path, write.before)
-                notice(Notice("Could not save " + write.path + ". Unsaved task changes were reverted.", true))
+                dropped.forEach { it.failed?.invoke() }
+                if (dropped.any { it.failed == null })
+                    notice(Notice("Could not save " + write.path + ". Unsaved task changes were reverted.", true))
             }
         }
     }

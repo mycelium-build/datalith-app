@@ -2,6 +2,9 @@
 package build.mycelium.datalith
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -58,12 +61,16 @@ class TaskOptions {
 
     val active get() = filters.isNotEmpty() || sort != TextKey.FILE_ORDER || reverse
 
-    fun reset() {
+    fun clearFilters() {
         status = TextKey.ALL
         priority = ""
         project = ""
         context = ""
         due = Deadline.All
+    }
+
+    fun reset() {
+        clearFilters()
         sort = TextKey.FILE_ORDER
         reverse = false
     }
@@ -113,7 +120,23 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
     val rows = remember(source, filter, adding) {
         if (filter || adding) tasks(source, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows else emptyList()
     }
-    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), state = scroll,
+    var added by remember { mutableStateOf<ULong?>(null) }
+    var height by remember { mutableIntStateOf(0) }
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(added) {
+        val line = added ?: return@LaunchedEffect
+        withFrameNanos { }
+        val index = parsed.rows.indexOfFirst { it.line == line }
+        if (index >= 0) {
+            scroll.scrollToItem(index + 1, -height / 2)
+            flash.snapTo(.33f)
+            flash.animateTo(0f, tween(1600))
+        }
+        added = null
+    }
+    val space = with(androidx.compose.ui.platform.LocalDensity.current) { (height / 2).toDp() }
+    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+        .padding(bottom = if (adding) 128.dp else 0.dp).onSizeChanged { height = it.height }, state = scroll,
         contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib8)
     ) {
         item {
@@ -133,15 +156,25 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
                 parsed.parseErrors.joinToString { (it + 1u).toString() }, color = colors.danger)
         }
         items(parsed.rows, key = { it.line.toLong() }) { row ->
-            Box(if (target == row.line) Modifier.background(colors.highlight) else Modifier) {
+            val accent = colors.accent
+            val tint = when (row.line) {
+                target -> Modifier.background(colors.highlight)
+                added -> Modifier.drawBehind { drawRect(accent.copy(alpha = flash.value)) }
+                else -> Modifier
+            }
+            Box(tint) {
                 TaskItem(row, writable, options, { selected = row }) {
                     commands.folder.ui.tasks.change(page) { toggleTask(it, row.line, LocalDate.now().toString()) }
                 }
             }
         }
-        item { Spacer(Modifier.height(Tokens.barAndroid * 2)) }
+        item { Spacer(Modifier.height(maxOf(Tokens.barAndroid * 2, space))) }
     }
-    if (adding) NewTask(page, rows) { setAdding(false) }
+    if (adding) NewTask(page, rows, {
+        options.clearFilters()
+        find.close()
+        added = it
+    }) { setAdding(false) }
     selected?.let { EditTask(page, it) { selected = null } }
 }
 

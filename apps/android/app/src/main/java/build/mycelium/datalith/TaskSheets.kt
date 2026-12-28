@@ -102,13 +102,22 @@ fun <T> MenuChoice(title: String, value: String, choices: Map<T, String>, pick: 
     }
 }
 
+class NewTaskDraft {
+    val field = mutableStateOf(TextFieldValue())
+    val priority = mutableStateOf("")
+    val due = mutableStateOf("")
+    var saving by mutableStateOf(false)
+}
+
 @Composable
-fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
+fun NewTask(page: Page, rows: List<TaskRow>, added: (ULong) -> Unit, close: () -> Unit) {
     val commands = LocalFiles.current
-    var field by remember { mutableStateOf(TextFieldValue()) }
+    val ui = commands.folder.ui
+    val draft = ui.taskDrafts.getOrPut(page.entry.path) { NewTaskDraft() }
+    var field by draft.field
     val description = field.text
-    var priority by remember { mutableStateOf("") }
-    var due by remember { mutableStateOf("") }
+    var priority by draft.priority
+    var due by draft.due
     var calendar by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     fun insert(value: String) {
@@ -117,11 +126,30 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
         field = TextFieldValue(next, TextRange(next.length))
         focus.requestFocus()
     }
-    fun add() {
+    fun add(continueWriting: Boolean) {
+        if (draft.saving || description.isBlank()) return
         val input = listOfNotNull(priority.takeIf { it.isNotEmpty() }?.let { "($it)" },
             LocalDate.now().toString(), description.trim(), due.takeIf { it.isNotEmpty() }?.let { "due:$it" })
-        commands.folder.ui.tasks.change(page) { addTask(it, input.joinToString(" ")) }
-        close()
+        val source = page.text.orEmpty()
+        val next = addTask(source, input.joinToString(" "))
+        val previous = Triple(field, priority, due)
+        draft.saving = true
+        field = TextFieldValue()
+        priority = ""
+        due = ""
+        ui.tasks.submit(page, source, next) { saved ->
+            draft.saving = false
+            if (saved) {
+                added((next.count { it == '\n' } - 1).toULong())
+                if (!continueWriting && field.text.isEmpty()) close()
+            } else {
+                val restored = listOf(previous.first.text, field.text).filter(String::isNotEmpty).joinToString(" ")
+                field = TextFieldValue(restored, TextRange(restored.length))
+                priority = previous.second
+                due = previous.third
+                commands.notifyUser("Couldn’t add the task. Your draft is still here.")
+            }
+        }
     }
     androidx.activity.compose.BackHandler(onBack = close)
     Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
@@ -141,9 +169,9 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
                     placeholder = { Text("New Task") }, singleLine = true, shape = CircleShape, colors = findColors(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
-                        if (description.isNotBlank()) add()
+                        add(true)
                     }))
-                FilledIconButton(::add, Modifier.size(Tokens.barAndroid), enabled = description.isNotBlank()) {
+                FilledIconButton({ add(false) }, Modifier.size(Tokens.barAndroid), enabled = !draft.saving && description.isNotBlank()) {
                     PixelIcon("check", "Add Task")
                 }
             }
