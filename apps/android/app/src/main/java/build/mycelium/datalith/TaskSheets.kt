@@ -14,6 +14,10 @@ import java.time.LocalDate
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.window.PopupProperties
 
 private val priorities = listOf("", "A", "B", "C", "D", "E")
@@ -101,14 +105,16 @@ fun <T> MenuChoice(title: String, value: String, choices: Map<T, String>, pick: 
 @Composable
 fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
     val commands = LocalFiles.current
-    var description by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(TextFieldValue()) }
+    val description = field.text
     var priority by remember { mutableStateOf("") }
     var due by remember { mutableStateOf("") }
     var calendar by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     fun insert(value: String) {
-        if (description.isNotEmpty() && !description.endsWith(" ")) description += " "
-        description += value
+        val space = if (description.isEmpty() || description.endsWith(" ")) "" else " "
+        val next = description + space + value
+        field = TextFieldValue(next, TextRange(next.length))
         focus.requestFocus()
     }
     fun add() {
@@ -131,8 +137,9 @@ fun NewTask(page: Page, rows: List<TaskRow>, close: () -> Unit) {
             Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
                 verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { PixelIcon("close", "Cancel") }
-                TextField(description, { description = it }, Modifier.weight(1f).focusRequester(focus).shadow(Tokens.fib3, CircleShape),
+                TextField(field, { field = it }, Modifier.weight(1f).focusRequester(focus).shadow(Tokens.fib3, CircleShape),
                     placeholder = { Text("New Task") }, singleLine = true, shape = CircleShape, colors = findColors(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
                         if (description.isNotBlank()) add()
                     }))
