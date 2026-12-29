@@ -71,6 +71,7 @@ final class FolderIndex {
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
       } while busy() || current.catalog.state() == .loading
       refresh(navigation, excluding: draft(), watching: true)
+      await refreshing?.value
     }
   }
 
