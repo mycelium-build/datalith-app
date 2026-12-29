@@ -67,7 +67,7 @@ fun CellSession(writer: BaseWriter, edit: CellDraft) {
             Text(problem, Modifier.weight(1f), color = colors.danger)
             IconButton({ writer.cell = null }, enabled = !writer.busy) { PixelIcon("close", "Cancel") }
         }
-        if (!WindowInsets.isImeVisible) Spacer(Modifier.height(Tokens.barAndroid + 24.dp))
+        if (!WindowInsets.isImeVisible) Spacer(Modifier.height(pageBottom()))
     }
 }
 

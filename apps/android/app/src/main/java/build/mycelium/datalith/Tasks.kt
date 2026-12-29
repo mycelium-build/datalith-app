@@ -161,7 +161,7 @@ internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
     RevealTask(scroll, height, index, form, added)
     val motion = MaterialTheme.motionScheme
     val space = with(androidx.compose.ui.platform.LocalDensity.current) { (height / 2).toDp() }
-    val bottom = if (form == null) listBottom() + Tokens.barAndroid * 2 else Tokens.fib8
+    val bottom = if (form == null) pageBottom() else Tokens.fib8
     val insets = when {
         form == null -> Modifier
         form.option == Option.Date -> Modifier.navigationBarsPadding()
@@ -173,20 +173,21 @@ internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
         Column {
             LazyColumn(Modifier.fillMaxWidth().weight(1f).onSizeChanged { height = it.height }
                 .taskBackground(editor), state = scroll,
-                contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib8)
+                contentPadding = PaddingValues(vertical = Tokens.fib8)
             ) {
                 item {
                     FindField(find)
                     ViewTitle(page) { TaskTools(page) { editor.select() } }
-                    TaskStatus(parsed, options)
+                    Column(Modifier.padding(horizontal = Tokens.marginAndroid)) { TaskStatus(parsed, options) }
                 }
                 items(keyedRows, key = { it.first }) { (_, row) ->
-                    Column(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
+                    Column(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())
+                        .padding(start = Tokens.marginAndroid - (Tokens.rowAndroid - Tokens.checkbox) / 2, end = Tokens.fib8)) {
                         TaskLine(row, editor, options, writable, target, flash)
                         if (row.line == ghostAfter && form != null && !form.busy) ChildPreview(form)
                     }
                 }
-                item { Spacer(Modifier.height(maxOf(bottom, space))) }
+                item { Spacer(Modifier.height(if (form != null || target != null || added != null) maxOf(bottom, space) else bottom)) }
             }
             if (form != null) TaskComposer(editor, form, allTasks(source), Modifier.heightIn(max = maxBar), compact)
         }
@@ -283,7 +284,7 @@ fun TaskTools(page: Page, add: () -> Unit) {
 
 @Composable
 fun ViewTitle(page: Page, tools: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = Tokens.marginAndroid, end = Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { FileTitle(page.entry) }
         tools()
     }
@@ -374,9 +375,9 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
 
 @Composable
 private fun TaskStatus(parsed: TaskList, options: TaskOptions) {
-    Text(parsed.progress.replace("complete", "done"), Modifier.padding(horizontal = Tokens.fib8, vertical = Tokens.fib2), colors.textMuted, style = styles.caption)
+    Text(parsed.progress.replace("complete", "done"), Modifier.padding(vertical = Tokens.fib2), colors.textMuted, style = styles.caption)
     FilterChips(options.filters)
-    if (parsed.rows.isEmpty()) Text("No tasks found.", Modifier.padding(Tokens.fib13), color = colors.textMuted)
+    if (parsed.rows.isEmpty()) Text("No tasks found.", Modifier.padding(vertical = Tokens.fib13), color = colors.textMuted)
     if (parsed.parseErrors.isNotEmpty()) Text("Unreadable lines: " +
         parsed.parseErrors.joinToString { (it + 1u).toString() }, color = colors.danger)
 }

@@ -133,7 +133,7 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
     paint.textSize = with(LocalDensity.current) { 12.sp.toPx() / scale }
     val scope = rememberCoroutineScope()
     val feedback = LocalHapticFeedback.current
-    BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = Tokens.barAndroid * 2)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = barClearance)) {
         var legend by remember(scene) { mutableStateOf(IntSize.Zero) }
         val width = maxWidth.value
         val height = maxHeight.value

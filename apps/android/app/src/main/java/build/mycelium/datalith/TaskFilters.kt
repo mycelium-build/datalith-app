@@ -169,14 +169,14 @@ private fun ConnectedChoices(title: String, values: List<String>, current: Strin
 private fun FilterToggle(title: String, value: String, active: Boolean, modifier: Modifier,
     shapes: ToggleButtonShapes, ink: Color, source: MutableInteractionSource? = null, select: () -> Unit) {
     ToggleButton(checked = active, onCheckedChange = { select() }, interactionSource = source, shapes = shapes,
-        modifier = modifier.heightIn(min = 48.dp).semantics {
+        modifier = modifier.heightIn(min = Tokens.rowAndroid).semantics {
             role = Role.RadioButton
             selected = active
             contentDescription = "$title, $value"
         }, contentPadding = PaddingValues(0.dp),
         colors = ToggleButtonDefaults.colors(containerColor = colors.surfaceControl, contentColor = ink,
             checkedContainerColor = colors.accent, checkedContentColor = colors.textOnAccent)) {
-        Text(value, Modifier.clearAndSetSemantics {}, style = styles.uiSecondary, fontWeight = FontWeight.Medium)
+        Text(value, Modifier.clearAndSetSemantics {})
     }
 }
 

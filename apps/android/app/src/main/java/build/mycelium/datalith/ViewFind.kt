@@ -151,7 +151,7 @@ fun FindField(find: ViewFind) {
 private fun FindInput(find: ViewFind) {
     val focus = remember { FocusRequester() }
     BackHandler(enabled = find.visible) { find.close() }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8)
+    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13)
         .background(colors.surfaceControl, androidx.compose.foundation.shape.CircleShape),
         verticalAlignment = Alignment.CenterVertically) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),

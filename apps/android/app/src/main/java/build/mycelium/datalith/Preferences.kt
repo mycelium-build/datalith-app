@@ -69,7 +69,7 @@ class Preferences {
 }
 
 class AppStyles(prefs: Preferences) {
-    private val uiFont = FontCatalog.families.getValue(prefs.font(FontRole.Interface))
+    val uiFont = FontCatalog.families.getValue(prefs.font(FontRole.Interface))
     private val serif = FontCatalog.families.getValue(prefs.font(FontRole.Serif))
     private val heading = if (prefs.serifHeadings) serif else Styles.h1.fontFamily
     val codeResource = FontCatalog.regular.getValue(prefs.font(FontRole.Code))

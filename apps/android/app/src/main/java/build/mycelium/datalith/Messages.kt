@@ -25,8 +25,8 @@ fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = comma
         while (items.size > 3) items.removeAt(0)
     }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
-        .padding(start = 12.dp, end = 12.dp, bottom = maxOf(commands.findHeight, Tokens.barAndroid + Tokens.fib34)).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        .padding(start = 16.dp, end = 16.dp, bottom = maxOf(commands.findHeight, barClearance)).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         items.takeLast(3).forEach { notice ->
             key(notice) {
                 if (notice.error) RejectFeedback(notice)
@@ -37,11 +37,11 @@ fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = comma
                     items.remove(notice)
                 }
                 Surface(Modifier.fillMaxWidth().swipeNotice { items.remove(notice) }.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = if (colors.dark) colors.surfaceControl else colors.surfaceBar, contentColor = colors.text, shadowElevation = 4.dp,
+                    color = if (colors.dark) colors.surfaceControl else colors.surfaceBar, contentColor = colors.text, shadowElevation = Tokens.fib3,
                     shape = RoundedCornerShape(4.dp)) {
-                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = Tokens.fib13), verticalAlignment = Alignment.CenterVertically) {
                         if (notice.error) PixelIcon("triangle-alert", "Error", colors.danger)
-                        Text(notice.text, Modifier.weight(1f).padding(8.dp), style = styles.uiSecondary)
+                        Text(notice.text, Modifier.weight(1f).padding(Tokens.fib8), style = styles.uiSecondary)
                         if (notice.undo != null) TextButton({
                             commands.bases.finishCell { notice.undo { items.remove(notice) } }
                         }, enabled = !commands.busy) { Text("Undo", color = colors.textLink) }

@@ -60,14 +60,15 @@ fun BoxScope.NavigationBars(
             scroll.firstVisibleItemIndex > 0 || (page?.note != null && scroll.firstVisibleItemScrollOffset > inset)
         }
     }
-    val top = with(androidx.compose.ui.platform.LocalDensity.current) { (Tokens.barAndroid + 8.dp).roundToPx() }
+    val top = with(androidx.compose.ui.platform.LocalDensity.current) { (Tokens.barAndroid + Tokens.fib8).roundToPx() }
     androidx.compose.animation.AnimatedVisibility(
         visible = bars.visible && scrolled && page != null && page.entry.icon != "base", modifier = Modifier.align(Alignment.TopCenter),
         enter = slideInVertically(barMotion) { -it } + fadeIn(tween(160)),
         exit = slideOutVertically(barMotion) { -it } + fadeOut(tween(160)),
     ) {
         if (page != null) Box(Modifier.fillMaxWidth().background(colors.surfaceSidebar)
-            .statusBarsPadding().heightIn(min = Tokens.barAndroid).padding(horizontal = Tokens.marginAndroid),
+            .statusBarsPadding().heightIn(min = Tokens.barAndroid)
+            .padding(start = Tokens.marginAndroid, end = Tokens.fib8),
             contentAlignment = Alignment.CenterStart) {
             if (page.entry.icon == "todo") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -126,7 +127,8 @@ fun BoxScope.NavigationBars(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Island(content: @Composable RowScope.() -> Unit) {
-    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.shadow(Tokens.fib3, CircleShape),
+    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.height(Tokens.barAndroid).shadow(Tokens.fib3, CircleShape),
+        contentPadding = PaddingValues((Tokens.barAndroid - Tokens.rowAndroid) / 2),
         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
         toolbarContainerColor = colors.surfaceControl, toolbarContentColor = colors.text), content = content)
 }
@@ -165,6 +167,11 @@ fun Modifier.listInsets() = windowInsetsPadding(
 
 @Composable
 fun listBottom() = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+
+internal val barClearance = Tokens.barAndroid + Tokens.fib34
+
+@Composable
+internal fun pageBottom() = listBottom() + barClearance
 
 @Composable
 fun ListWithControls(

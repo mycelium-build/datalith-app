@@ -43,7 +43,7 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
     val cols = data.names.indices.filter { it !in options.hidden && it != data.first }
     if (table) TableLine(actions, null, cols, horizontal)
     val summaries = summaryColumns(actions.data)
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = listBottom() + Tokens.barAndroid * 2)) {
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = pageBottom())) {
         sections.forEach { section ->
             if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
             if (section.name !in options.collapsed) itemsIndexed(section.rows) { index, row ->
@@ -198,7 +198,7 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
 fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     val summaries = summaryColumns(actions.data)
     LazyColumn(Modifier.fillMaxSize(), state = scroll,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = listBottom() + 112.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = pageBottom()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         sections.forEach { section ->
             if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
@@ -280,7 +280,7 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
                     Text("  New")
                 }
             }
-            Spacer(Modifier.height(Tokens.barAndroid + 34.dp))
+            Spacer(Modifier.height(barClearance))
         }) { bottom -> BoardRows(actions, section, options, drag, target, scroll, bottom) }
     }
 }

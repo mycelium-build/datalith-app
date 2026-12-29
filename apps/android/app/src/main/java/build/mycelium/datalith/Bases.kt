@@ -149,7 +149,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
     val find = LocalFind.current
     SideEffect { find.supportsPull = data.view.kind != BaseKind.GRAPH }
     val sections by remember(data, options) { derivedStateOf { data.sections(options, find.query) } }
-    Column(Modifier.padding(horizontal = Tokens.fib13)) {
+    Column {
         if (data.view.kind != BaseKind.GRAPH) FindField(find)
         ViewTitle(page) {
             if (data.view.kind == BaseKind.GRAPH) IconButton({ graph.fitting++ }) { PixelIcon("fit", "Fit") }
@@ -161,10 +161,12 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
             }
         }
         ViewPicker(data) { name -> actions.writer.finishCell { find.close(); choose(name) } }
-        FilterChips(options.filters.entries.associate { (index, value) ->
-            (data.names[index] + " · " + value.ifBlank { "Empty" }) to { options.filters.remove(index); Unit }
-        })
-        if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
+        Column(Modifier.padding(horizontal = Tokens.marginAndroid)) {
+            FilterChips(options.filters.entries.associate { (index, value) ->
+                (data.names[index] + " · " + value.ifBlank { "Empty" }) to { options.filters.remove(index); Unit }
+            })
+            if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
+        }
     }
     if (data.view.kind != BaseKind.GRAPH && sections.none { it.rows.isNotEmpty() }) {
         Text("No Notes Found", Modifier.padding(Tokens.marginAndroid), color = colors.textMuted)
@@ -185,8 +187,8 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
 private fun ViewPicker(data: BaseData, choose: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.clickable { menu = true }.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.fib8),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clickable { menu = true }.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.marginAndroid),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(data.view.icon, small = true)
             Text(data.view.name, style = styles.uiStrong)
             PixelIcon("chevron-down", "Choose view", small = true)

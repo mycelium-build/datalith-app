@@ -38,7 +38,7 @@ fun OpenNotes(tabs: NoteTabs, button: Offset, expand: (Rect) -> Unit, dismiss: (
             val scroll = rememberLazyGridState(tabs.all.indexOf(tabs.current))
             LazyVerticalGrid(GridCells.Fixed(2), state = scroll,
                 horizontalArrangement = Arrangement.spacedBy(Tokens.fib13),
-                contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = 90.dp),
+                contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = barClearance),
                 verticalArrangement = Arrangement.spacedBy(Tokens.fib13),
             ) {
                 items(tabs.all, key = { it.id }) { tab ->

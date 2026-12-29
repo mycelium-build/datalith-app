@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.round
 import androidx.activity.compose.LocalActivity
 import androidx.core.view.WindowCompat
@@ -71,8 +72,11 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         error = c.danger, onError = c.textOnAccent, scrim = c.scrim,
     )
     val type = Typography(
-        headlineSmall = styles.uiSection, labelLarge = styles.uiStrong, titleLarge = styles.uiSection, titleMedium = styles.uiStrong,
-        bodyLarge = styles.ui, bodyMedium = styles.uiSecondary, labelMedium = styles.caption,
+        fontFamily = styles.uiFont,
+        headlineSmall = styles.uiSection, titleLarge = styles.uiSection, titleMedium = styles.uiStrong,
+        labelLarge = styles.uiSecondary.copy(fontWeight = FontWeight.Medium),
+        bodyLarge = styles.ui, bodyMedium = styles.uiSecondary, bodySmall = styles.caption,
+        labelMedium = styles.caption, labelSmall = styles.caption,
     )
     CompositionLocalProvider(LocalColors provides c, LocalPreferences provides preferences,
         LocalStyles provides styles) {
