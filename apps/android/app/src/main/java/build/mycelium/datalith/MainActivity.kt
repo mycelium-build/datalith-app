@@ -165,11 +165,12 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         failure = null
         opening?.cancel()
         opening = viewModelScope.launch {
+            val request = coroutineContext.job
             var pending: Folder? = null
             try {
                 withContext(Dispatchers.IO) {
                     if (grant && uri != null) recents.grant(uri)
-                    val next = Folder(uri?.let { SafProvider(getApplication(), it) })
+                    val next = Folder(uri?.let { SafProvider(getApplication(), it) { request.isCancelled } })
                     pending = next
                     next.loadTree()
                     restoreTabs(next)

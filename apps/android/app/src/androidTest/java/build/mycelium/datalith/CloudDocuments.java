@@ -1,6 +1,10 @@
 package build.mycelium.datalith;
 
 import android.database.Cursor;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.database.MatrixCursor;
 import android.os.Bundle;
 import android.os.CancellationSignal;
@@ -30,6 +34,7 @@ public final class CloudDocuments extends DocumentsProvider {
     private final List<Item> uploads = new ArrayList<>();
     private Map<String, Item> stale;
     private boolean lag, cut, offline, fixedName;
+    private volatile boolean loading, cancelled;
     private int reads;
     private File cache;
 
@@ -63,6 +68,7 @@ public final class CloudDocuments extends DocumentsProvider {
         uploads.clear();
         stale = null;
         lag = cut = offline = fixedName = false;
+        loading = cancelled = false;
         reads = 0;
         add("Note.md", "First", 0);
     }
@@ -79,6 +85,8 @@ public final class CloudDocuments extends DocumentsProvider {
                     server.forEach(result::putString);
                     break;
                 case "fixed": fixedName = true; break;
+                case "loading": loading = true; break;
+                case "cancelled": result.putBoolean("closed", cancelled); break;
                 case "lag": lag = true; break;
                 case "cut": cut = true; break;
                 case "online": offline = false; break;
@@ -132,9 +140,32 @@ public final class CloudDocuments extends DocumentsProvider {
 
     @Override public synchronized Cursor queryChildDocuments(String parent, String[] projection, String sort) throws FileNotFoundException {
         item(parent);
+        if (loading) return loadingCursor(projection);
         Map<String, Item> listing = stale == null ? files : stale;
         stale = null;
         return rows(projection, listing);
+    }
+
+    private Cursor loadingCursor(String[] projection) {
+        Uri tree = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root");
+        Uri uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, "root");
+        MatrixCursor cursor = new MatrixCursor(projection) {
+            @Override public void close() {
+                if (loading) cancelled = true;
+                super.close();
+            }
+        };
+        Bundle extras = new Bundle();
+        extras.putBoolean(DocumentsContract.EXTRA_LOADING, true);
+        cursor.setExtras(extras);
+        cursor.setNotificationUri(getContext().getContentResolver(), uri);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (!cursor.isClosed()) {
+                loading = false;
+                getContext().getContentResolver().notifyChange(uri, null);
+            }
+        }, 300);
+        return cursor;
     }
 
     @Override public synchronized String createDocument(String parent, String mime, String name) {

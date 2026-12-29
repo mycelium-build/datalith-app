@@ -1,6 +1,11 @@
 package build.mycelium.datalith
 
 import android.content.Context
+import android.database.ContentObserver
+import android.database.Cursor
+import android.os.SystemClock
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import build.mycelium.datalith.core.*
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -11,7 +16,7 @@ import java.text.Normalizer
 import org.json.JSONObject
 
 /** The mutation lock covers the gap between backing up the old name and publishing its replacement. */
-class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
+class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> Boolean = { false }) : DocumentProvider {
     private companion object {
         val locks = java.util.concurrent.ConcurrentHashMap<Uri, Any>()
     }
@@ -31,7 +36,7 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
     private fun document(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
     private val children = mutableMapOf<String, Uri>()
     private val root = document(rootId)
-    val name = resolver.query(root, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+    val name = query(root, arrayOf(Document.COLUMN_DISPLAY_NAME)).use {
         if (it.moveToFirst()) it.getString(0) else null
     } ?: throw IOException(text(TextKey.UNAVAILABLE))
 
@@ -61,11 +66,48 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         listing
     }
 
+    private fun query(uri: Uri, projection: Array<String>): Cursor {
+        val deadline = SystemClock.elapsedRealtime() + 30_000L
+        while (!cancelled() && SystemClock.elapsedRealtime() < deadline) {
+            val cursor = resolver.query(uri, projection, null, null, null) ?: throw VaultException.Unavailable()
+            var complete = false
+            try {
+                val extras = cursor.extras
+                if (extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
+                if (!extras.getBoolean(DocumentsContract.EXTRA_LOADING)) {
+                    complete = true
+                    return cursor
+                }
+                waitForListing(cursor, deadline)
+            } finally {
+                if (!complete) cursor.close()
+            }
+        }
+        throw VaultException.Unavailable()
+    }
+
+    // Some providers cancel the refresh as soon as the loading cursor closes.
+    private fun waitForListing(cursor: Cursor, deadline: Long) {
+        val changed = CountDownLatch(1)
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) = changed.countDown()
+        }
+        cursor.registerContentObserver(observer)
+        try {
+            val retryAt = minOf(deadline, SystemClock.elapsedRealtime() + 2_000L)
+            while (!cancelled() && SystemClock.elapsedRealtime() < retryAt) {
+                if (changed.await(100, TimeUnit.MILLISECONDS)) break
+            }
+        } finally {
+            cursor.unregisterContentObserver(observer)
+        }
+    }
+
     private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
         Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
     private fun children(id: String, visit: (String, String, Boolean, ULong?, Long?) -> Unit) {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
-        val rows = resolver.query(uri, columns, null, null, null) ?: throw VaultException.Unavailable()
+        val rows = query(uri, columns)
         rows.use {
             while (it.moveToNext()) {
                 val name = it.getString(1)
@@ -75,8 +117,6 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
                 val modified = if (it.isNull(5)) null else java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(it.getLong(5))
                 visit(it.getString(0), name, it.getString(2) == Document.MIME_TYPE_DIR, size, modified)
             }
-            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
-                it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
         }
     }
 
@@ -89,11 +129,10 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
     private fun siblings(directory: Uri): List<Pair<String?, Uri>> {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(directory))
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME)
-        val rows = resolver.query(uri, columns, null, null, null) ?: throw VaultException.Unavailable()
+        val rows = query(uri, columns)
         return rows.use {
             val found = mutableListOf<Pair<String?, Uri>>()
             while (it.moveToNext()) found.add(it.getString(1) to document(it.getString(0)))
-            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
             found
         }
     }
@@ -122,11 +161,10 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
 
     private fun nameOf(uri: Uri): String {
         val columns = arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_FLAGS)
-        return resolver.query(uri, columns, null, null, null)?.use {
-            if (!it.moveToFirst() || it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR) ||
-                it.getInt(1) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
+        return query(uri, columns).use {
+            if (!it.moveToFirst() || it.getInt(1) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
             it.getString(0)
-        } ?: throw VaultException.Unavailable()
+        }
     }
 
     private fun requireComplete(path: String) {
