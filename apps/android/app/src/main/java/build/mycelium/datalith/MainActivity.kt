@@ -221,8 +221,8 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
             if (folder !== current || loading) return@launch
             try {
                 current.ui.tasks.flush()
-                current.refresh()
                 withContext(Dispatchers.IO) { current.catalog.refresh() }
+                current.loadTree()
                 if (folder === current) current.reloadDocuments()
             } catch (e: CancellationException) {
                 throw e

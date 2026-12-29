@@ -38,7 +38,7 @@ public final class CloudDocuments extends DocumentsProvider {
     private final Queue<String> interruptions = new ArrayDeque<>();
     private Item verifying;
     private String creation;
-    private int reads;
+    private int reads, listings;
     private File cache;
 
     @Override public boolean onCreate() {
@@ -75,7 +75,7 @@ public final class CloudDocuments extends DocumentsProvider {
         lag = cut = offline = fixedName = false;
         loading = cancelled = false;
         creation = null;
-        reads = 0;
+        reads = listings = 0;
         add("Note.md", "First", 0);
     }
 
@@ -112,6 +112,8 @@ public final class CloudDocuments extends DocumentsProvider {
                     break;
                 case "partial": add("Partial.md", "Downloading", Document.FLAG_PARTIAL); break;
                 case "slash": add("a/b.md", "Invalid name", 0); break;
+                case "arrive": add("Arrival.md", "New", 0); break;
+                case "listings": result.putInt("count", listings); break;
                 case "reads": result.putInt("count", reads); break;
                 default: return super.call(method, arg, extras);
             }
@@ -157,6 +159,7 @@ public final class CloudDocuments extends DocumentsProvider {
 
     @Override public synchronized Cursor queryChildDocuments(String parent, String[] projection, String sort) throws FileNotFoundException {
         item(parent);
+        listings++;
         if (loading) return loadingCursor(projection);
         Map<String, Item> listing = stale == null ? files : stale;
         stale = null;

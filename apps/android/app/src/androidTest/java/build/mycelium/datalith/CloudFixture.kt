@@ -42,6 +42,9 @@ abstract class CloudFixture {
 
     @After fun releaseCloud() {
         journal.finish()
-        context.contentResolver.releasePersistableUriPermission(cloudTree, ACCESS)
+        val resolver = context.contentResolver
+        if (resolver.persistedUriPermissions.any { it.uri == cloudTree }) {
+            resolver.releasePersistableUriPermission(cloudTree, ACCESS)
+        }
     }
 }
