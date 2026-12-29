@@ -65,7 +65,7 @@ struct VaultHome: View {
         FolderButton(title: "Open a Folder") { pick(.browse) }
         if current == nil { documentation.frame(maxWidth: .infinity) }
       }
-      .padding(.bottom, Tokens.fib8)
+      .padding(.bottom, Tokens.marginIos)
     }
     .foregroundStyle(Colors.text)
     .padding(.horizontal, Tokens.marginIos)
@@ -77,7 +77,7 @@ struct VaultHome: View {
 
   private var documentation: some View {
     Button { pick(.documentation) } label: {
-      HStack(spacing: Tokens.fib8) {
+      HStack(spacing: Tokens.fib13) {
         PixelIcon(.book, size: current == nil ? Tokens.iconMd : Tokens.iconLg)
         Text(current == nil ? "Open Documentation" : "Documentation")
         if current == OpenFolder.documentationID { PixelIcon(.check).foregroundStyle(Colors.accent) }
@@ -129,9 +129,9 @@ struct FolderButton: View {
       }
       .frame(maxWidth: .infinity, minHeight: Tokens.actionLg)
       .foregroundStyle(Colors.textOnAccent)
+      .glassEffect(.regular.tint(Colors.accent).interactive(), in: .capsule)
+      .contentShape(.capsule)
     }
-    .buttonStyle(.glassProminent)
-    .buttonBorderShape(.capsule)
-    .tint(Colors.accent)
+    .buttonStyle(.plain)
   }
 }
