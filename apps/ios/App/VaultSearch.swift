@@ -291,9 +291,10 @@ private extension RankedHit {
 func searchExcerpt(_ raw: String, task: Bool = false, terms: [String] = []) -> String {
   var words = raw
   if task {
-    words = words.replacing(/(?:^|\s)(?:x\s+)?(?:\([A-Z]\)\s+)?(?:\d{4}-\d\d-\d\d\s+){1,2}/, with: " · ")
+    words = words.replacing(/(?:^|\s(?=x\s|\([A-Z]\)\s))(?:x\s+)?(?:\([A-Z]\)\s+)?(?:\d{4}-\d\d-\d\d\s+){1,2}/, with: " · ")
   }
   words = words
+    .replacing(/!\[\[[^\]|]+\|\d+(?:x\d+)?\]\]/, with: "")
     .replacing(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/) { String($0.2) }
     .replacing(/!?\[([^\]]+)\]\([^)]+\)/) { String($0.1) }
     .replacing(/^…([^\[\]]*)\]\]/) { "…" + String($0.1) }

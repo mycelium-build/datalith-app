@@ -4,6 +4,7 @@ import Testing
 
 @Test func searchExcerptsKeepValuesAndCleanClippedMarkup() {
   let pairs = [
+    ("![[photo.png|300]] légende", "légende"),
     ("…Balcon]], et la suite est dans [[Hiver]].", "…Balcon, et la suite est dans Hiver."),
     ("## Au jardin Voir [[Jardin]] et [[Basilic…", "Au jardin Voir Jardin et Basilic…"),
     ("…devient lourd. ### Ce qui a marché - Tomates - Basilic", "…devient lourd. Ce qui a marché - Tomates - Basilic"),
@@ -19,6 +20,8 @@ import Testing
   #expect(searchExcerpt(values) == values)
   #expect(searchExcerpt("…téléphone (C) 2026-05-09 Prendre des tomates et du basilic +jardin", task: true)
     == "…téléphone · Prendre des tomates et du basilic +jardin")
+  let dated = "(A) Call 2026-12-01 team about 2027-01-05 launch"
+  #expect(searchExcerpt(dated, task: true) == dated)
   #expect(searchExcerpt("A | B") == "A | B")
   #expect(searchExcerpt("[Invoice](invoice-march.pdf)", terms: ["march"]).contains("march"))
 }
