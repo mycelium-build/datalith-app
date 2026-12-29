@@ -147,90 +147,140 @@ struct FilterTasks: View {
 
   var body: some View {
     NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: Tokens.fib8) {
+      Form {
+        Section {
           segments("Show", $filters.status, all: .all, values: [.incomplete, .completed]) {
-            $0 == .incomplete ? "To Do" : "Done"
+            Text($0 == .incomplete ? "To Do" : "Done")
           }
-          segments("Priority", $filters.priority, all: "", values: Array(priorities.dropFirst())) { $0 }
+          segments("Priority", $filters.priority, all: "", values: Array(priorities.dropFirst())) {
+            Text($0)
+          }
+        }
+        Section {
           tagsPicker("Project", "+", $filters.project)
           tagsPicker("Context", "@", $filters.context)
-          page("Due Date", filters.deadline.rawValue) {
-            Picker("Due Date", selection: $filters.deadline) {
-              ForEach(TaskFilters.Deadline.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
+          page("Due Date", filters.deadline.rawValue, active: filters.deadline != .all) {
+            choices($filters.deadline, all: .all, values: TaskFilters.Deadline.allCases) { $0.rawValue }
           }
-          Divider()
-          page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↑" : " ↓")) {
+        }
+        Section {
+          page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↑" : " ↓"),
+            active: filters.sort != .fileOrder || filters.reverse) {
             ForEach(sorts, id: \.self) { key in
-              Button {
-                filters.reverse = filters.sort == key && !filters.reverse
-                filters.sort = key
-              } label: {
-                SortChoice(name: sortName(key), selected: key == filters.sort, descending: filters.reverse)
-                  .foregroundStyle(key == filters.sort ? Colors.accent : Colors.text)
+              choice(sortName(key), selected: key == filters.sort, descending: filters.reverse) {
+                var next = filters
+                next.reverse = next.sort == key && !next.reverse
+                next.sort = key
+                filters = next
               }
             }
           }
-          if filters.active || filters.sort != .fileOrder || filters.reverse {
-            Button("Reset") { filters = TaskFilters() }
-          }
         }
-        .padding(Tokens.fib13)
       }
-      .toolbar(.hidden, for: .navigationBar)
+      .listSectionSpacing(.compact)
+      .contentMargins(.top, Tokens.fib8, for: .scrollContent)
+      .navigationTitle("Filter")
+      .navigationBarTitleDisplayMode(.inline)
+      .horizontalSheetBar()
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button { filters = TaskFilters() } label: {
+            HStack(spacing: Tokens.fib5) {
+              PixelIcon(.undo, size: Tokens.iconSm)
+              Text("Reset").font(.subheadline.weight(.semibold))
+            }
+            .fixedSize()
+          }
+          .buttonStyle(.glass)
+          .fixedSize()
+          .disabled(filters == TaskFilters())
+        }
+        .sharedBackgroundVisibility(.hidden)
+      }
     }
-    .tint(Colors.accent)
-    .frame(idealWidth: 336, idealHeight: 420)
-    .presentationCompactAdaptation(.popover)
+    .tint(.primary)
+    .frame(idealWidth: 364, idealHeight: 432)
   }
 
-  private func sortName(_ key: TextKey) -> String { key == .date ? "Created" : text(key: key) }
+  private func sortName(_ key: TextKey) -> String {
+    switch key {
+    case .fileOrder: "File Order"
+    case .date: "Created"
+    case .dueDate: "Due Date"
+    default: text(key: key)
+    }
+  }
 
-  private func segments<T: Hashable>(_ title: LocalizedStringKey, _ binding: Binding<T>, all: T,
-    values: [T], name: @escaping (T) -> String) -> some View {
-    VStack(alignment: .leading, spacing: Tokens.fib5) {
-      Text(title).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
-      HStack {
-        Button("All") { binding.wrappedValue = all }
-          .buttonStyle(.borderedProminent)
-          .tint(binding.wrappedValue == all ? Colors.accent : Colors.surfaceControl)
-          .foregroundStyle(binding.wrappedValue == all ? Color.white : Colors.text)
+  private func segments<T: Hashable>(_ title: LocalizedStringKey, _ binding: Binding<T>,
+    all: T, values: [T], label: @escaping (T) -> Text
+  ) -> some View {
+    LabeledContent(title) {
+      HStack(spacing: Tokens.fib8) {
+        Toggle("All", isOn: Binding(get: { binding.wrappedValue == all }, set: { _ in binding.wrappedValue = all }))
+          .labelsVisibility(.visible)
+          .toggleStyle(.button)
+          .fixedSize()
         Picker(title, selection: Binding<T?>(get: {
           binding.wrappedValue == all ? nil : binding.wrappedValue
         }, set: { binding.wrappedValue = $0 ?? all })) {
-          ForEach(values, id: \.self) { Text(name($0)).tag(Optional($0)) }
-        }.pickerStyle(.segmented)
+          ForEach(values, id: \.self) { label($0).tag(Optional($0)) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
       }
     }
+    .listRowInsets(.vertical, Tokens.fib5)
+    .listRowInsets(.horizontal, Tokens.fib13)
   }
 
   private func tagsPicker(_ title: LocalizedStringKey, _ prefix: String, _ value: Binding<String>) -> some View {
-    page(title, value.wrappedValue.isEmpty ? "All" : value.wrappedValue) {
-      Picker(title, selection: value) {
-        Text("All").tag("")
-        ForEach(tags.filter { $0.hasPrefix(prefix) }, id: \.self) { Text($0).tag($0) }
+    page(title, value.wrappedValue.isEmpty ? "All" : value.wrappedValue, active: !value.wrappedValue.isEmpty) {
+      choices(value, all: "", values: tags.filter { $0.hasPrefix(prefix) }) { $0 }
+    }
+  }
+
+  private func page<Content: View>(_ title: LocalizedStringKey, _ value: String, active: Bool,
+    @ViewBuilder content: @escaping () -> Content
+  ) -> some View {
+    NavigationLink {
+      List { content() }
+        .listSectionSpacing(.compact)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .horizontalSheetBar()
+    } label: {
+      LabeledContent(title) {
+        Text(value).lineLimit(2).multilineTextAlignment(.trailing)
+          .foregroundStyle(active ? Colors.textLink : .secondary)
+          .fontWeight(active ? .semibold : .regular)
       }
     }
   }
 
-  private func page(_ title: LocalizedStringKey, _ value: String, @ViewBuilder choices: () -> some View) -> some View {
-    NavigationLink {
-      List { choices() }.listStyle(.plain)
-        .pickerStyle(.inline)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-    } label: {
-      HStack {
-        Text(title).foregroundStyle(Colors.text)
-        Spacer()
-        Text(value).lineLimit(1)
-        PixelIcon(.chevronRight, size: Tokens.iconSm)
-      }
-      .foregroundStyle(Colors.textMuted)
-      .frame(minHeight: Tokens.rowIos)
-      .contentShape(Rectangle())
+  @ViewBuilder private func choices<T: Hashable>(_ binding: Binding<T>, all: T, values: [T],
+    name: @escaping (T) -> String
+  ) -> some View {
+    Section {
+      choice("All", selected: binding.wrappedValue == all) { binding.wrappedValue = all }
     }
-    .buttonStyle(TouchStyle())
+    Section {
+      ForEach(values.filter { $0 != all }, id: \.self) { value in
+        choice(name(value), selected: binding.wrappedValue == value) { binding.wrappedValue = value }
+      }
+    }
+  }
+
+  private func choice(_ name: String, selected: Bool, descending: Bool? = nil, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack {
+        Image(systemName: "checkmark").opacity(selected ? 1 : 0).accessibilityHidden(true)
+        Text(name).multilineTextAlignment(.leading)
+        if selected, let descending {
+          Spacer()
+          Text(descending ? "Descending ↑" : "Ascending ↓").foregroundStyle(.secondary)
+        }
+      }
+    }
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

@@ -20,6 +20,7 @@ struct FolderContents: View {
   @Namespace private var tabZoom
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var tabOrigin: CGRect?
+  @State private var taskFilters = TaskFilters()
   @State private var searching = false
   @State private var lastQuery = ""
   @State private var draft: NoteDraft?
@@ -77,6 +78,9 @@ struct FolderContents: View {
       .modifier(fileOperations(layout))
     }
     .tint(Colors.text)
+    .onChange(of: navigation.document?.entry.path) {
+      taskFilters = TaskFilters()
+    }
     .onChange(of: phase) { _, value in
       if value == .active && cell == nil { directory.refresh(navigation, excluding: draft) }
       if value == .inactive { finishCell {} }
@@ -367,7 +371,8 @@ struct FolderContents: View {
       let trailing = layout.tablet ? toolbar(layout) : nil
       if document.entry.icon == "todo" {
         TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
-          top: top, hideBars: navigation.hideBars, updated: navigation.update)
+          top: top, hideBars: navigation.hideBars, updated: navigation.update,
+          filters: taskFilters, setFilters: { taskFilters = $0 })
       } else {
         BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
           top: top, opened: navigation.tabs.opened, place: navigation.tabs.current.base, hideBars: navigation.hideBars,

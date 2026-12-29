@@ -13,7 +13,8 @@ struct TaskScreen: View {
   @Environment(\.passage) private var passage
   @State private var lit: UInt64?
   @State private var position = ScrollPosition(idType: UInt64.self)
-  @State private var filters = TaskFilters()
+  let filters: TaskFilters
+  let setFilters: (TaskFilters) -> Void
   @State private var filtering = false
   @State private var collapsed: Set<UInt64> = []
   @State private var editing: TaskRow?
@@ -119,11 +120,11 @@ struct TaskScreen: View {
   }
 
   private func reveal(_ hit: Passage) async {
-    filters = TaskFilters()
+    setFilters(TaskFilters())
     collapsed.removeAll()
     query = ""
     finding = false
-    let list = filters.list(current, collapsed: [], query: "", doneLast: doneLast)
+    let list = TaskFilters().list(current, collapsed: [], query: "", doneLast: doneLast)
     let target = hit.task(in: current, rows: list.rows)
     await Task.yield()
     guard !Task.isCancelled else { return }
@@ -147,10 +148,14 @@ struct TaskScreen: View {
 
   @ViewBuilder private var tools: some View {
     Button { filtering = true } label: {
-      FilterLabel(title: "Filter Tasks", active: filters.active || filters.sort != .fileOrder || filters.reverse)
+      FilterLabel(title: "Filter Tasks", active: filters != TaskFilters())
     }
     .popover(isPresented: $filtering) {
-      FilterTasks(filters: $filters, tags: tags)
+      let popover = layout.tablet || layout.split
+      FilterTasks(filters: Binding(get: { filters }, set: setFilters), tags: tags)
+        .presentationCompactAdaptation(popover ? .popover : .sheet)
+        .presentationDetents([.height(420)])
+        .presentationDragIndicator(popover ? .automatic : .visible)
         .onChange(of: filters) { Feedback.select() }
     }
     .accessibilityLabel("Filter Tasks")
@@ -198,18 +203,22 @@ struct TaskScreen: View {
         Text(list.progress.replacingOccurrences(of: "complete", with: "done"))
           .textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
         if filters.status != .all {
-          chip(filters.status == .completed ? "Done" : "To Do") { filters.status = .all }
+          chip(filters.status == .completed ? "Done" : "To Do", clearing: \.status)
         }
-        if !filters.priority.isEmpty { chip("Priority " + filters.priority) { filters.priority = "" } }
-        if !filters.project.isEmpty { chip(filters.project) { filters.project = "" } }
-        if !filters.context.isEmpty { chip(filters.context) { filters.context = "" } }
-        if filters.deadline != .all { chip(filters.deadline.rawValue) { filters.deadline = .all } }
+        if !filters.priority.isEmpty { chip("Priority " + filters.priority, clearing: \.priority) }
+        if !filters.project.isEmpty { chip(filters.project, clearing: \.project) }
+        if !filters.context.isEmpty { chip(filters.context, clearing: \.context) }
+        if filters.deadline != .all { chip(filters.deadline.rawValue, clearing: \.deadline) }
       }.frame(minHeight: Tokens.rowIos)
     }.scrollIndicators(.hidden)
   }
 
-  private func chip(_ title: String, remove: @escaping () -> Void) -> some View {
-    Button(action: remove) {
+  private func chip<Value>(_ title: String, clearing key: WritableKeyPath<TaskFilters, Value>) -> some View {
+    Button {
+      var next = filters
+      next[keyPath: key] = TaskFilters()[keyPath: key]
+      setFilters(next)
+    } label: {
       HStack {
         Text(title).textStyle(.uiSecondary)
         PixelIcon(.close, size: Tokens.iconSm)
@@ -224,7 +233,7 @@ struct TaskScreen: View {
 
   private func add(_ input: String, more: Bool) {
     let next = addTask(source: current, input: input)
-    filters = TaskFilters(sort: filters.sort, reverse: filters.reverse)
+    setFilters(TaskFilters(sort: filters.sort, reverse: filters.reverse))
     finding = false
     query = ""
     let line = UInt64(next.count(where: \.isNewline) - 1)
