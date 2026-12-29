@@ -111,7 +111,9 @@ private fun SaveError(editing: Editing, draft: Draft) {
     Column(Modifier.padding(horizontal = Tokens.marginAndroid)) {
         Text(if (conflict) "Changed elsewhere. Your draft is still here." else "Couldn’t save. Your draft is still here.",
             color = colors.danger, style = styles.uiSecondary)
-        if (conflict) TextButton({ asking = true }) { Text("Resolve") }
+        if (conflict) TextButton({ asking = true }, contentPadding = PaddingValues(0.dp)) {
+            Text("Resolve", color = colors.textSelected)
+        }
         else Row {
             TextButton({ scope.launch { editing.finish(copy = true) } }) { Text("Save a Copy") }
             TextButton({ scope.launch { editing.finish() } }) { Text("Try Again") }
@@ -128,7 +130,7 @@ internal fun VersionChoices(title: String, message: String, dismiss: () -> Unit,
         title = { Text("“$title” changed elsewhere") }, text = { Text(message) },
         confirmButton = { TextButton({ choose(true) }) { Text("Keep Both") } },
         dismissButton = {
-            Column {
+            Column(horizontalAlignment = Alignment.End) {
                 TextButton({ choose(false) }) { Text("Use the Other Version", color = colors.danger.readableOn(colors.surfaceControl)) }
                 TextButton(dismiss) { Text("Keep Writing") }
             }
@@ -147,11 +149,18 @@ private fun Suggestions(folder: Folder, draft: Draft, field: SourceField) {
         }
     }
     if (hits.isNotEmpty()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Tokens.fib8)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
             hits.forEach { link ->
-                TextButton(onClick = {
+                SuggestionChip(onClick = {
                     field.applyChange(folder.catalog.acceptLink(path, source, cursor, link.path))
-                }) { Text(link.detail?.let { link.label + " · " + it } ?: link.label) }
+                }, label = {
+                    Row {
+                        Text(link.label)
+                        link.detail?.let { Text(" · $it", color = colors.textMuted) }
+                    }
+                }, colors = SuggestionChipDefaults.suggestionChipColors(
+                    containerColor = colors.surfaceControl, labelColor = colors.text), border = null)
             }
         }
     }

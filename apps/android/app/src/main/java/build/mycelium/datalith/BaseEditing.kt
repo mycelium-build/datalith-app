@@ -155,7 +155,7 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
                 val current = draft.source.take(draft.start).count { it == '\n' } + 1
                 val error = issue?.takeUnless { it.line.toInt() == current }
                 AndroidView({ field.apply { post { keyboard(true); positionYaml() } } },
-                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = Tokens.fib13), update = {
+                    Modifier.weight(1f).centeredWidth(Tokens.measure).padding(horizontal = Tokens.marginAndroid), update = {
                         it.style(palette)
                         it.showYamlIssue(error?.line?.toInt(), palette)
                         it.isEnabled = !commands.bases.busy
@@ -172,8 +172,8 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
                         field.positionYaml()
                     }.padding(Tokens.fib13), color = colors.danger)
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
-                    horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = Tokens.fib8),
+                    horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
                     Surface(Modifier.weight(1f), shape = CircleShape, shadowElevation = Tokens.fib3,
                         color = colors.surfaceControl, contentColor = colors.text) { YamlBar(field) }
                     ConfirmButton("Save YAML", enabled = !commands.bases.busy) {

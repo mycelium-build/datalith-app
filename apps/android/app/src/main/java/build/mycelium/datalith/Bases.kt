@@ -127,8 +127,14 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
             if (issue == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 Text(issue.orEmpty(), Modifier.padding(Tokens.marginAndroid), color = colors.danger)
-                if (commands.folder.writable) TextButton({ yaml = true }) { Text("Edit the YAML File") }
-                if (name != null && validateBase(source) == null) TextButton({ name = null }) { Text("First view") }
+                Column(Modifier.padding(horizontal = Tokens.marginAndroid)) {
+                    if (commands.folder.writable) TextButton({ yaml = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text("Edit the YAML File", color = colors.textSelected)
+                    }
+                    if (name != null && validateBase(source) == null) TextButton({ name = null }, contentPadding = PaddingValues(0.dp)) {
+                        Text("First view", color = colors.textSelected)
+                    }
+                }
             }
         } else {
             val actions = remember(loaded) { BaseActions(loaded, commands, open, options) }
