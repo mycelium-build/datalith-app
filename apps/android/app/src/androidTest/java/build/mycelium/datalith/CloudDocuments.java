@@ -39,6 +39,7 @@ public final class CloudDocuments extends DocumentsProvider {
     private Item verifying;
     private String creation;
     private int reads, listings;
+    private boolean slowReads;
     private File cache;
 
     @Override public boolean onCreate() {
@@ -76,6 +77,7 @@ public final class CloudDocuments extends DocumentsProvider {
         loading = cancelled = false;
         creation = null;
         reads = listings = 0;
+        slowReads = false;
         add("Note.md", "First", 0);
     }
 
@@ -112,6 +114,10 @@ public final class CloudDocuments extends DocumentsProvider {
                     break;
                 case "partial": add("Partial.md", "Downloading", Document.FLAG_PARTIAL); break;
                 case "slash": add("a/b.md", "Invalid name", 0); break;
+                case "slowReads":
+                    for (int i = 0; i < 80; i++) add("Plant" + i + ".md", "Leaf", 0);
+                    slowReads = true;
+                    break;
                 case "arrive": add("Arrival.md", "New", 0); break;
                 case "listings": result.putInt("count", listings); break;
                 case "reads": result.putInt("count", reads); break;
@@ -225,6 +231,7 @@ public final class CloudDocuments extends DocumentsProvider {
             uploads.add(entry);
             verifying = entry;
         } else {
+            if (slowReads) android.os.SystemClock.sleep(25);
             reads++;
             if (verifying == entry) {
                 verifying = null;

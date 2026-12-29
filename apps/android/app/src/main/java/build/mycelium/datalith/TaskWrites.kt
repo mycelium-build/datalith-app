@@ -13,6 +13,7 @@ class TaskWrites(
     private class Write(val path: String, val before: String, val after: String, val saved: () -> Unit, val failed: (() -> Unit)?)
     private val queue = ArrayDeque<Write>()
     private var worker: Job? = null
+    internal val busy get() = worker?.isActive == true
 
     private fun publish(path: String, value: String) {
         pages().filter { it.entry.path == path }.forEach { it.text = value }
@@ -78,7 +79,7 @@ class TaskWrites(
     private fun enqueue(path: String, before: String, after: String, saved: () -> Unit, failed: (() -> Unit)? = null) {
         queue.addLast(Write(path, before, after, saved, failed))
         publish(path, after)
-        if (worker?.isActive != true) worker = scope.launch { drain() }
+        if (!busy) worker = scope.launch { drain() }
     }
 
     private suspend fun drain() {

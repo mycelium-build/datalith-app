@@ -30,10 +30,15 @@ class LibraryState(folder: Folder) {
     val aspectRatios = mutableStateMapOf<String, Float>()
 }
 
-class Folder(val provider: SafProvider?) : AutoCloseable {
+class Folder private constructor(val provider: SafProvider?, previous: Folder?) : AutoCloseable {
+    constructor(provider: SafProvider?) : this(provider, null)
+
+    // Transfer the open handles without retaining the old tabs, editor or activity.
+    internal fun transferScan() = Folder(provider, this)
+
     val writable = provider?.writable == true
     val documentation get() = provider == null
-    private val storage = provider?.let { MobileVault(it, readOnly = !writable) }
+    private val storage: MobileVault? = previous?.storage ?: provider?.let { MobileVault(it, readOnly = !writable) }
     val vault get() = checkNotNull(storage)
     val name = provider?.name ?: "Documentation"
     val ui = LibraryState(this)
@@ -62,7 +67,7 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
 
     val children by derivedStateOf { entries.groupBy { it.parent } }
     val files by derivedStateOf { entries.filterNot { it.folder }.associateBy { it.path } }
-    val catalog = try { provider?.let { vault.openCatalog(it.tree.toString()) } ?: documentationCatalog() }
+    val catalog: MobileCatalog = previous?.catalog ?: try { provider?.let { vault.openCatalog(it.tree.toString()) } ?: documentationCatalog() }
         catch (e: Exception) { storage?.close(); throw e }
 
     suspend fun refresh() {

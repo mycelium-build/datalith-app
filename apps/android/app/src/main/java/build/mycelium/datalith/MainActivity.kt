@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import build.mycelium.datalith.core.IncomingLink
+import build.mycelium.datalith.core.IndexState
 import build.mycelium.datalith.core.incomingLink
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.*
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         folders.rememberTabs()
+        if (isFinishing) folders.releaseScan()
         super.onPause()
     }
 
@@ -86,6 +88,10 @@ class MainActivity : ComponentActivity() {
 }
 
 class FolderPicker(app: Application) : AndroidViewModel(app) {
+    private companion object {
+        var scanning: Folder? = null
+    }
+
     val recents = RecentFolders(app)
     var folder by mutableStateOf<Folder?>(null)
         private set
@@ -176,20 +182,21 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         opening?.cancel()
         opening = viewModelScope.launch {
             val request = coroutineContext.job
-            var pending: Folder? = null
+            var pending = scanning.also { scanning = null }
             try {
                 withContext(Dispatchers.IO) {
                     if (grant && uri != null) recents.grant(uri)
-                    val next = Folder(uri?.let { SafProvider(getApplication(), it) { request.isCancelled } })
-                    pending = next
-                    next.loadTree()
-                    restoreTabs(next)
-                    next.loadRestoredPage(next.ui.tabs.current)
-                    next.ui.incomingPath = path
-                    if (next.documentation && path == null) {
-                        val page = next.read(next.files.getValue("Welcome.md"))
-                        next.ui.tabs.show(page, Visit.Open)
+                    val files = uri?.let { SafProvider(getApplication(), it) { request.isCancelled } }
+                    val prior = pending
+                    val next = if (prior != null && prior.canResume(files)) {
+                        prior.refresh()
+                        prior
+                    } else {
+                        prior?.close()
+                        pending = null
+                        Folder(files).also { pending = it; it.loadTree() }
                     }
+                    restorePages(next, path)
                 }
                 val next = checkNotNull(pending)
                 if (uri != null) recents.remember(uri, next.name)
@@ -207,6 +214,16 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                 pending?.close()
                 if (isActive) loading = false
             }
+        }
+    }
+
+    private suspend fun restorePages(next: Folder, path: String?) {
+        restoreTabs(next)
+        next.loadRestoredPage(next.ui.tabs.current)
+        next.ui.incomingPath = path
+        if (next.documentation && path == null) {
+            val page = next.read(next.files.getValue("Welcome.md"))
+            next.ui.tabs.show(page, Visit.Open)
         }
     }
 
@@ -240,7 +257,24 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         if (draft.canAutosave) viewModelScope.launch { draft.flush(current) }
     }
 
-    override fun onCleared() { folder?.close() }
+    private fun Folder.canResume(files: SafProvider?) =
+        files != null && provider?.tree == files.tree && writable == files.writable && name == files.name &&
+            catalog.state() == IndexState.LOADING
+
+    // Closing a UniFFI handle does not stop the scan. A competing scan waits on its index lock.
+    internal fun releaseScan() {
+        val current = folder ?: return
+        if (loading || current.documentation || current.ui.editing.draft != null || current.ui.tasks.busy) return
+        if (current.catalog.state() != IndexState.LOADING) return
+        scanning?.close()
+        scanning = current.transferScan()
+        folder = null
+    }
+
+    override fun onCleared() {
+        releaseScan()
+        folder?.close()
+    }
 }
 
 @Composable

@@ -17,13 +17,21 @@ import org.json.JSONObject
 
 /** The mutation lock covers the gap between backing up the old name and publishing its replacement. */
 class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> Boolean = { false }) : DocumentProvider {
+    internal class TreeLock { val listing = Any() }
+
     private companion object {
-        val locks = java.util.concurrent.ConcurrentHashMap<Uri, Any>()
+        val locks = java.util.concurrent.ConcurrentHashMap<Uri, TreeLock>()
     }
 
-    internal val lock = locks.computeIfAbsent(tree) { Any() }
+    internal val lock = locks.computeIfAbsent(tree) { TreeLock() }
 
-    private inline fun <T> mutating(action: () -> T) = synchronized(lock) {
+    // A long listing must not starve reads from the active index scan.
+    // Writers exclude both listings and reads, always in that order.
+    private inline fun <T> exclusive(action: () -> T) = synchronized(lock.listing) {
+        synchronized(lock, action)
+    }
+
+    private inline fun <T> mutating(action: () -> T) = exclusive {
         if (!writable) throw VaultException.ReadOnly()
         recover()
         action()
@@ -42,13 +50,13 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     val writable = resolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
 
-    init { synchronized(lock) { tryRecover() } }
+    init { exclusive { tryRecover() } }
 
     @Volatile var omitted: Set<String> = emptySet()
         private set
 
-    override fun list(): List<DocumentInfo> = synchronized(lock) {
-        tryRecover()
+    override fun list(): List<DocumentInfo> = synchronized(lock.listing) {
+        synchronized(lock) { tryRecover() }
         val files = linkedMapOf<String, Uri>()
         val listing = mutableListOf<DocumentInfo>()
         val pending = ArrayDeque<Pair<String, String>>()
@@ -66,8 +74,10 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
                 if (info.folder && !info.path.removePrefix(prefix).startsWith('.')) pending.add(child to info.path + "/")
             }
         }
-        children.clear()
-        children.putAll(files)
+        synchronized(lock) {
+            children.clear()
+            children.putAll(files)
+        }
         omitted = listing.filterNot { it.available }.mapTo(mutableSetOf()) { it.path }
         listing
     }
@@ -325,9 +335,9 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     // The editor still holds the latest draft. Leave conflict resolution to it instead
     // of creating a recovery copy of an earlier keystroke.
-    internal fun retryUpload(path: String, previous: String, attempted: String) = synchronized(lock) {
-        val op = journal.pending() ?: return@synchronized
-        if (!op.has("upload") || op.getString("path") != path) return@synchronized
+    internal fun retryUpload(path: String, previous: String, attempted: String) = exclusive {
+        val op = journal.pending() ?: return@exclusive
+        if (!op.has("upload") || op.getString("path") != path) return@exclusive
         val data = attempted.toByteArray()
         if (op.optString("old") != digest(previous.toByteArray()) || op.getString("new") != digest(data)) {
             throw VaultException.Conflict()

@@ -1,6 +1,8 @@
 package build.mycelium.datalith
 
 import android.app.Application
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.IndexState
 import build.mycelium.datalith.core.start
@@ -8,9 +10,51 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 
 class CloudRefreshTest : CloudFixture() {
+    @Before fun startCore() {
+        start(context.filesDir.path)
+    }
+
+    @After fun flushRecentFolders() {
+        // Instrumentation can exit before the removal from Recents reaches disk.
+        assertTrue(context.getSharedPreferences("folder", Application.MODE_PRIVATE).edit().commit())
+    }
+
+    @Test fun reopeningWhileIndexingReusesTheScanButChecksForNewFiles() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        check(RecentFolders(context).last == null)
+        cloud("slowReads")
+        val app = context.applicationContext as Application
+        val owner = ViewModelStore()
+        val factory = ViewModelProvider.AndroidViewModelFactory(app)
+        lateinit var first: FolderPicker
+        instrumentation.runOnMainSync {
+            first = ViewModelProvider(owner, factory)[FolderPicker::class.java]
+            first.open(cloudTree)
+        }
+        withTimeout(5000) { while (first.loading) delay(25) }
+        val original = checkNotNull(first.folder)
+        assertEquals(IndexState.LOADING, original.catalog.state())
+        instrumentation.runOnMainSync { owner.clear() }
+        cloud("arrive")
+        lateinit var second: FolderPicker
+        instrumentation.runOnMainSync { second = FolderPicker(app) }
+        try {
+            withTimeout(8000) { while (second.loading) delay(25) }
+            val reopened = checkNotNull(second.folder)
+            assertSame(original.catalog, reopened.catalog)
+            assertTrue("Arrival.md" in reopened.files)
+            withTimeout(5000) { while (reopened.catalog.state() == IndexState.LOADING) delay(25) }
+            assertEquals(IndexState.READY, reopened.catalog.state())
+        } finally {
+            instrumentation.runOnMainSync { second.remove(cloudTree) }
+        }
+    }
+
     @Test fun refreshingListsEachDirectoryOnce() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         check(RecentFolders(context).last == null)
@@ -32,7 +76,6 @@ class CloudRefreshTest : CloudFixture() {
     }
 
     @Test fun unchangedNoteIsVerifiedAfterTheForegroundRefresh() = runBlocking {
-        start(context.filesDir.path)
         Folder(open()).use { folder ->
             val catalog = folder.catalog
             catalog.setVerificationPaused(true)
