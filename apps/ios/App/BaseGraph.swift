@@ -35,7 +35,7 @@ struct BaseGraph: View {
               }.frame(minHeight: 32).contentShape(Rectangle())
             }
             .buttonStyle(TouchStyle())
-            .opacity(selection == group || !selection.isGroup ? 1 : 0.4)
+            .opacity(selection == group || !selection.isGroup ? 1 : Tokens.opacityDisabled)
             .accessibilityAddTraits(selection == group ? .isSelected : [])
           }
         }

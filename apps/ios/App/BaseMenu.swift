@@ -12,7 +12,7 @@ struct BaseViewMenu: View {
           if view.name != current.name { select(view.name) }
         } label: {
           Label { Text(view.name) } icon: {
-            if view.name == current.name { Image(systemName: "checkmark") }
+            if view.name == current.name { Icon.check.image() }
             else { view.kind.icon.image() }
           }
         }

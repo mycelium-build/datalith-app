@@ -176,7 +176,7 @@ struct FormattingPad: View {
         .contentShape(Rectangle())
     }
     .disabled(!enabled)
-    .opacity(enabled ? 1 : 0.35)
+    .opacity(enabled ? 1 : Tokens.opacityDisabled)
     .buttonRepeatBehavior(repeats ? .enabled : .disabled)
     .accessibilityLabel(label)
     .accessibilityAddTraits(active ? .isSelected : [])

@@ -206,7 +206,7 @@ struct FilterTasks: View {
   private func choice(_ name: String, selected: Bool, descending: Bool? = nil, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       HStack {
-        Image(systemName: "checkmark").opacity(selected ? 1 : 0).accessibilityHidden(true)
+        PixelIcon(.check).opacity(selected ? 1 : 0).accessibilityHidden(true)
         Text(name).multilineTextAlignment(.leading)
         if selected, let descending {
           Spacer()
