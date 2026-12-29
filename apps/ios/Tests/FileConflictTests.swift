@@ -74,3 +74,13 @@ import Testing
     #expect(choices.next(in: [pair], presenting: nil) != nil)
   }
 }
+
+@Test func gainArrivesBeforeTheConflictIsListed() async throws {
+  var reads = 0
+  let pending = try await VersionObserver.Event.gain.pending { () -> [Int] in
+    reads += 1
+    return reads == 1 ? [] : [3]
+  }
+  #expect(pending == [3])
+  #expect(reads == 2)
+}

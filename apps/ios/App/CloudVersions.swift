@@ -34,6 +34,7 @@ struct CloudVersions: View {
   @State private var deferred = false
   @State private var failure: String?
   @State private var check = 0
+  @State private var notice = VersionObserver.Event.change
   @State private var choices = ConflictChoices<NSFileVersion>()
 
   private var active: Bool { available && phase == .active && !deferred }
@@ -75,7 +76,12 @@ struct CloudVersions: View {
       defer { NSFileCoordinator.removeFilePresenter(observer) }
       check += 1
       for await event in events.stream {
-        if case .lost(let version) = event {
+        switch event {
+        case .gain: notice = .gain
+        case .change: break
+        case .resolved: notice = .resolved
+        case .lost(let version):
+          notice = event
           choices.lost(version)
           if asking && conflict?.version == version { asking = false; conflict = nil }
         }
@@ -86,10 +92,13 @@ struct CloudVersions: View {
 
   private func inspect() async {
     do {
-      let pending = try await Task.detached { [folder, entry] in
-        try folder.provider.conflicts(entry.path)
-      }.value
+      let pending = try await notice.pending {
+        try await Task.detached { [folder, entry] in
+          try folder.provider.conflicts(entry.path)
+        }.value
+      }
       guard !Task.isCancelled, active, !saving else { return }
+      notice = .change
       let next = choices.next(in: pending, presenting: asking ? conflict : nil)
       if asking {
         if let next, conflict?.sameVersion(as: next) == true { return }

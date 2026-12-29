@@ -297,6 +297,18 @@ extension FileConflict where Version == NSFileVersion {
 final class VersionObserver: NSObject, NSFilePresenter {
   enum Event {
     case change, gain, resolved, lost(NSFileVersion)
+
+    func pending<T>(_ read: () async throws -> [T]) async throws -> [T] {
+      // A gain notification can precede the version in the unresolved list.
+      let first = try await read()
+      guard case .gain = self, first.isEmpty else { return first }
+      for delay in [200, 400, 800, 1600] {
+        try await Task.sleep(for: .milliseconds(delay))
+        let list = try await read()
+        if !list.isEmpty { return list }
+      }
+      return []
+    }
   }
 
   let presentedItemURL: URL?
