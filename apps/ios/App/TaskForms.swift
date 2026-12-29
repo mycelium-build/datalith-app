@@ -216,10 +216,14 @@ struct FilterTasks: View {
   ) -> some View {
     LabeledContent(title) {
       HStack(spacing: Tokens.fib8) {
-        Toggle("All", isOn: Binding(get: { binding.wrappedValue == all }, set: { _ in binding.wrappedValue = all }))
-          .labelsVisibility(.visible)
-          .toggleStyle(.button)
-          .fixedSize()
+        Picker(title, selection: Binding<T?>(get: {
+          binding.wrappedValue == all ? all : nil
+        }, set: { _ in binding.wrappedValue = all })) {
+          Text("All").tag(Optional(all))
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
         Picker(title, selection: Binding<T?>(get: {
           binding.wrappedValue == all ? nil : binding.wrappedValue
         }, set: { binding.wrappedValue = $0 ?? all })) {
