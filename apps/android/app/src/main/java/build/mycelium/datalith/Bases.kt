@@ -168,8 +168,9 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
             if (data.info.omitted > 0u) Text("${data.info.omitted} rows omitted", style = styles.caption)
         }
     }
-    if (data.view.kind != BaseKind.GRAPH && sections.none { it.rows.isNotEmpty() }) {
-        Text("No Notes Found", Modifier.padding(Tokens.marginAndroid), color = colors.textMuted)
+    if (data.view.kind == BaseKind.KANBAN || data.view.kind == BaseKind.CARDS) {
+        Spacer(Modifier.height(Tokens.fib8))
+        if (sections.none { it.rows.isNotEmpty() }) NoRecords()
     }
     when (data.view.kind) {
         BaseKind.KANBAN -> Board(actions, sections, options, scroll)
@@ -181,6 +182,11 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         GraphAction("Find a Note") { menu = false; find.visible = true }
         if (actions.writable) GraphAction("Edit the YAML File") { menu = false; yaml() }
     }
+}
+
+@Composable
+internal fun NoRecords() {
+    Text("No Notes Found", Modifier.padding(Tokens.fib13), color = colors.textMuted)
 }
 
 @Composable

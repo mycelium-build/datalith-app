@@ -42,6 +42,7 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
     }
     val cols = data.names.indices.filter { it !in options.hidden && it != data.first }
     if (table) TableLine(actions, null, cols, horizontal)
+    if (sections.none { it.rows.isNotEmpty() }) NoRecords()
     val summaries = summaryColumns(actions.data)
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = pageBottom())) {
         sections.forEach { section ->
@@ -63,7 +64,7 @@ private fun GroupRow(section: Section, options: BaseOptions, summaries: List<Sum
     Column(Modifier.fillMaxWidth().background(colors.surfaceControl).clickable {
         if (folded) options.collapsed.remove(section.name) else options.collapsed.add(section.name)
     }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(if (folded) "chevron-right" else "chevron-down", small = true)
             Text(section.name, style = styles.uiStrong)
             Text(section.rows.size.toString(), color = colors.textMuted, style = styles.caption)
@@ -145,8 +146,9 @@ private fun TableLine(actions: BaseActions, row: BaseRecord?, columns: List<Int>
 @Composable
 private fun NumberedRow(actions: BaseActions, row: BaseRecord, columns: List<Int>, index: Int) {
     Row(Modifier.fillMaxWidth().clickable { actions.open(row.path) }.padding(Tokens.fib13)) {
-        Text(if (actions.data.info.markers == "bullets") "•" else "${index + 1}.", color = colors.textMuted)
-        Column {
+        Text(if (actions.data.info.markers == "bullets") "•" else "${index + 1}.",
+            Modifier.alignByBaseline(), color = colors.textMuted)
+        Column(Modifier.alignByBaseline()) {
             Text(row.cells[actions.data.first].text, Modifier.padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
                 style = styles.uiStrong)
             columns.forEach { index ->
@@ -274,9 +276,10 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
             find.insideColumn()
         }
     }) {
-        Row(Modifier.padding(Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+        Row(Modifier.padding(Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
+            verticalAlignment = Alignment.CenterVertically) {
             Text(section.name, Modifier.weight(1f, fill = false), style = styles.uiStrong)
-            Text(rows.size.toString(), style = styles.uiStrong)
+            Text(rows.size.toString(), style = styles.caption, color = colors.textMuted)
         }
         ListWithControls(Modifier.weight(1f).fillMaxWidth(), controlsColor = colors.surfaceSidebar, controls = {
             if (column != null && board != null && board.createReason == null && actions.writable) {

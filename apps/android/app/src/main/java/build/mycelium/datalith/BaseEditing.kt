@@ -85,7 +85,7 @@ fun CellEditor(writer: BaseWriter, edit: CellDraft) {
     LaunchedEffect(edit) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().bringIntoViewRequester(reveal).onSizeChanged {
         bounds = Rect(0f, 0f, it.width.toFloat(), it.height + with(density) { 24.dp.toPx() })
-    }.border(Tokens.focusWidth, colors.accent).padding(start = Tokens.fib8),
+    }.border(Tokens.focusWidth, colors.accent).padding(start = Tokens.fib13),
         verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.text.BasicTextField(
             edit.value,

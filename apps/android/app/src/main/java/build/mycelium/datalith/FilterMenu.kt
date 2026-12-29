@@ -33,7 +33,7 @@ private fun FilterMenu(close: () -> Unit, content: @Composable (String, (String)
 
 @Composable
 fun MenuPage(title: String, back: () -> Unit) {
-    DropdownMenuItem({ Text(title, style = styles.ui) }, back, Modifier.fillMaxWidth(),
+    DropdownMenuItem({ Text(title, color = colors.text, style = styles.ui) }, back, Modifier.fillMaxWidth(),
         leadingIcon = { PixelIcon("chevron-left", "Back", small = true) })
     HorizontalDivider()
 }
@@ -42,7 +42,7 @@ fun MenuPage(title: String, back: () -> Unit) {
 fun OptionRow(title: String, value: String, inset: Boolean = true, open: () -> Unit) {
     DropdownMenuItem({
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-            Text(title, style = styles.ui)
+            Text(title, color = colors.text, style = styles.ui)
             Text(value, Modifier.weight(1f), color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End, style = styles.uiSecondary)
         }
@@ -53,7 +53,7 @@ fun OptionRow(title: String, value: String, inset: Boolean = true, open: () -> U
 @Composable
 fun Option(label: String, checked: Boolean, reverse: Boolean? = null, enabled: Boolean = true, toggle: Boolean = false, pick: () -> Unit) {
     val tick = selectionTick()
-    DropdownMenuItem({ Text(label, style = styles.ui) }, {
+    DropdownMenuItem({ Text(label, style = styles.ui, color = if (enabled) colors.text else colors.textMuted) }, {
         if (toggle || !checked || reverse != null) tick()
         pick()
     }, Modifier.fillMaxWidth().semantics { selected = checked }, enabled = enabled, trailingIcon = {
@@ -105,8 +105,8 @@ fun BaseMenu(data: BaseData, options: BaseOptions, writable: Boolean, close: () 
                 if (data.view.kind != BaseKind.KANBAN) OptionRow("Group By", groups.getValue(options.group)) { go("Group By") }
                 OptionRow("Columns", (fields.size - options.hidden.size).toString()) { go("Columns") }
                 HorizontalDivider()
-                if (options.active) DropdownMenuItem({ Text("Reset") }, { options.reset(); find.close() }, Modifier.fillMaxWidth())
-                if (writable) DropdownMenuItem({ Text("Edit the YAML File") }, { close(); yaml() }, Modifier.fillMaxWidth())
+                if (options.active) DropdownMenuItem({ Text("Reset", style = styles.ui, color = colors.text) }, { options.reset(); find.close() }, Modifier.fillMaxWidth())
+                if (writable) DropdownMenuItem({ Text("Edit the YAML File", style = styles.ui, color = colors.text) }, { close(); yaml() }, Modifier.fillMaxWidth())
             }
         }
     }
