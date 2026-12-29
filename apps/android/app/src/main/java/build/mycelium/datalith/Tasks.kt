@@ -112,7 +112,7 @@ internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
     val writable = commands.folder.writable
     val find = LocalFind.current
     val doneLast = LocalPreferences.current.doneLast
-    val parsed = remember(source, doneLast, options, find) { derivedStateOf { options.rows(source, find.query, doneLast) } }.value
+    val parsed by remember(source, doneLast, options, find) { derivedStateOf { options.rows(source, find.query, doneLast) } }
     var target by remember { mutableStateOf<ULong?>(null) }
     LaunchedEffect(find.flash) {
         target = null
@@ -121,7 +121,7 @@ internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
         options.collapsed.clear()
         val index = passage.taskIndex(source, parsed.rows)
         target = parsed.rows.getOrNull(index)?.line
-        scroll.scrollToItem(index + 1, if (index < 0) 0 else -(scroll.layoutInfo.viewportSize.height * .35f).toInt())
+        scroll.requestScrollToItem(index + 1, if (index < 0) 0 else -(scroll.layoutInfo.viewportSize.height * .35f).toInt())
     }
     val form = editor.form
     val added = editor.added
