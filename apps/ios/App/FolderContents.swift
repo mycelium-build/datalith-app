@@ -57,6 +57,13 @@ struct FolderContents: View {
               .navigationBarTitleDisplayMode(.inline)
               .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
           }
+          .overlay(alignment: .topLeading) {
+            if layout.tablet, preview != nil {
+              panelMotion.tabletBar(layout, navigation.panel(layout)) { left, _ in
+                closeImage.offset(x: left)
+              }
+            }
+          }
           .overlay {
             if layout.titlesAboveBar {
               PanelTitles(layout: layout, panel: navigation.panel(layout), motion: panelMotion)
@@ -196,6 +203,14 @@ struct FolderContents: View {
     .task(id: navigation.requested) { await loadRequested(layout) }
   }
 
+  private var closeImage: some View {
+    Button { closingImage = true } label: { PixelIcon(.close) }
+      .buttonStyle(RoundControl(.floating))
+      .accessibilityLabel("Close")
+      .padding(.leading, Tokens.marginIos)
+      .padding(.top, Tokens.fib8)
+  }
+
   private func page(_ layout: PanelLayout) -> some View {
     let actions = actions(layout)
     return reader(layout)
@@ -213,13 +228,7 @@ struct FolderContents: View {
           ImageViewport(preview: preview, closing: closingImage) { self.preview = nil }
             .onDisappear { closingImage = false }
             .overlay(alignment: .topLeading) {
-              Button { closingImage = true } label: {
-                Image(systemName: "xmark").frame(width: 32, height: 32)
-              }
-                .accessibilityLabel("Close")
-                .buttonStyle(.glass).buttonBorderShape(.circle)
-                .padding(.leading, Tokens.marginIos)
-                .padding(.top, layout.insets.top + Tokens.fib8)
+              if !layout.tablet { closeImage.padding(.top, layout.insets.top) }
             }
             .accessibilityAction(.escape) { closingImage = true }
         } else if !layout.split && layout.stackedTabs(navigation.panel(layout)) {
