@@ -385,10 +385,19 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
         }
         if (!local) {
             journal.beginUpload(path, null, null, data)
-            val created = DocumentsContract.createDocument(resolver, directory, "application/octet-stream", name)
-                ?: throw VaultException.Unavailable()
-            if (nameOf(created) != name) throw VaultException.Conflict()
-            journal.bindUpload(created)
+            var created: Uri? = null
+            try {
+                created = DocumentsContract.createDocument(resolver, directory, "application/octet-stream", name)
+                    ?: throw VaultException.Unavailable()
+                if (nameOf(created) != name) throw VaultException.Conflict()
+                journal.bindUpload(created)
+            } catch (failure: Throwable) {
+                journal.finish()
+                created?.let { uri ->
+                    runCatching { if (bytes(uri).isEmpty()) remove(uri) }.onFailure(failure::addSuppressed)
+                }
+                throw failure
+            }
             overwrite(created, data)
             children[path] = created
             journal.finish()

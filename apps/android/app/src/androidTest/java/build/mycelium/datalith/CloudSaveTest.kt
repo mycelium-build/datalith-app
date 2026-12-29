@@ -42,6 +42,21 @@ class CloudSaveTest : CloudFixture() {
         assertNull(journal.pending())
     }
 
+    @Test fun failedCreationNeverReappearsOrDeletesAnotherWritersText() {
+        val files = open()
+        for (mode in listOf("refuse", "rename", "filled")) {
+            cloud(mode)
+            val path = "$mode.md"
+            assertTrue(runCatching { files.create(path, false, next) }.isFailure)
+            assertNull(journal.pending())
+            files.list()
+            val remote = cloud("flush")
+            assertEquals(if (mode == "refuse") null else "Existing", remote.getString(path))
+            assertEquals(if (mode == "filled") "Other" else null, remote.getString("Adjusted.md"))
+            assertFalse("Second" in remote.keySet().map { remote.getString(it) })
+        }
+    }
+
     @Test fun createUploadsToItsFinalName() {
         val files = open()
         files.create("New.md", false, next)

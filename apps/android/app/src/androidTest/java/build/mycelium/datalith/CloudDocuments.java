@@ -37,6 +37,7 @@ public final class CloudDocuments extends DocumentsProvider {
     private volatile boolean loading, cancelled;
     private final Queue<String> interruptions = new ArrayDeque<>();
     private Item verifying;
+    private String creation;
     private int reads;
     private File cache;
 
@@ -73,6 +74,7 @@ public final class CloudDocuments extends DocumentsProvider {
         stale = null;
         lag = cut = offline = fixedName = false;
         loading = cancelled = false;
+        creation = null;
         reads = 0;
         add("Note.md", "First", 0);
     }
@@ -88,6 +90,9 @@ public final class CloudDocuments extends DocumentsProvider {
                     uploads.clear();
                     server.forEach(result::putString);
                     break;
+                case "refuse":
+                case "rename":
+                case "filled": creation = method; break;
                 case "fixed": fixedName = true; break;
                 case "loading": loading = true; break;
                 case "cancelled": result.putBoolean("closed", cancelled); break;
@@ -182,7 +187,12 @@ public final class CloudDocuments extends DocumentsProvider {
 
     @Override public synchronized String createDocument(String parent, String mime, String name) {
         try {
-            return add(name, "", 0);
+            String mode = creation;
+            creation = null;
+            if ("refuse".equals(mode)) return null;
+            if (mode == null) return add(name, "", 0);
+            add(name, "Existing", 0);
+            return add("Adjusted.md", mode.equals("filled") ? "Other" : "", 0);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
