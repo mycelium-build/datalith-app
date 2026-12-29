@@ -4,6 +4,7 @@ struct FileTree: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.drawerNotice) private var notice
   let rows: [Row]
+  let bottomInset: CGFloat
   @Binding var expanded: Set<String>
   let reveal: String?
   let selected: String?
@@ -31,26 +32,26 @@ struct FileTree: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ScrollViewReader { reader in
-        ScrollView {
-          LazyVStack(spacing: 0) {
-            ForEach(rows) { row in
-              button(row)
-                .transition(reduced ? .opacity : .offset(y: -Tokens.fib8).combined(with: .opacity))
-            }
+    ScrollViewReader { reader in
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          ForEach(rows) { row in
+            button(row)
+              .transition(reduced ? .opacity : .offset(y: -Tokens.fib8).combined(with: .opacity))
           }
-          .animation(reduced ? nil : Feedback.shift, value: rows.map(\.id))
-          .padding(.horizontal, Tokens.fib8)
         }
-        .onChange(of: reveal) {
-          if let reveal {
-            withAnimation(reduced ? nil : Feedback.shift) { reader.scrollTo(reveal) }
-          }
+        .animation(reduced ? nil : Feedback.shift, value: rows.map(\.id))
+        .padding(.horizontal, Tokens.fib8)
+      }
+      .onChange(of: reveal) {
+        if let reveal {
+          withAnimation(reduced ? nil : Feedback.shift) { reader.scrollTo(reveal) }
         }
       }
-      .overlay(alignment: .bottom) { notice }
+    }
+    .safeAreaBar(edge: .bottom, spacing: 0) {
       VStack(alignment: .trailing, spacing: Tokens.fib8) {
+        notice
         CreateMenu(includeFolder: true)
         HStack {
           Button(action: openFolder) {
@@ -75,6 +76,7 @@ struct FileTree: View {
         }
       }
       .padding(Tokens.fib13)
+      .padding(.bottom, bottomInset)
     }
     .foregroundStyle(Colors.text)
   }

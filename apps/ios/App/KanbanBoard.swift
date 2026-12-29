@@ -5,6 +5,7 @@ struct KanbanBoard<Card: View>: View {
   let place: BasePlace
   let request: BaseRequest
   let width: CGFloat
+  let bottomInset: CGFloat
   let wide: Bool
   let destinations: [UInt32: [UInt32]]
   let writable: Bool
@@ -93,16 +94,22 @@ struct KanbanBoard<Card: View>: View {
       .modifier(BaseScroll(view: section.id, horizontal: false, offset: place.columns[section.id] ?? 0) {
         place.scroll(section.id, to: $0)
       })
-      if writable, let column = section.board, let target = request.boardColumn(column: column) {
-        if let reason = target.createReason {
-          Text(reason).textStyle(.caption).foregroundStyle(Colors.textMuted)
-        } else {
-          Button { create(column) } label: { Label { Text("New") } icon: { PixelIcon(.plus) } }
-            .frame(minHeight: Tokens.rowIos)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack {
+          if writable, let column = section.board, let target = request.boardColumn(column: column) {
+            if let reason = target.createReason {
+              Text(reason).textStyle(.caption).foregroundStyle(Colors.textMuted)
+            } else {
+              Button { create(column) } label: { Label { Text("New") } icon: { PixelIcon(.plus) } }
+                .buttonStyle(.glass)
+                .frame(minHeight: Tokens.rowIos)
+            }
+          }
         }
+        .padding(.bottom, bottomInset)
       }
     }
-    .padding(Tokens.fib8).frame(width: columnWidth, alignment: .leading)
+    .padding([.horizontal, .top], Tokens.fib8).frame(width: columnWidth, alignment: .leading)
     .background(Colors.surfaceSunken)
     .overlay {
       if targeted {

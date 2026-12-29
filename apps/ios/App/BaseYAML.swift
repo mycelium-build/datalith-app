@@ -24,45 +24,47 @@ struct BaseYAML: View {
 
   var body: some View {
     NavigationStack {
-      VStack(alignment: .leading, spacing: Tokens.fib8) {
-        YAMLSource(draft: draft)
-        if let issue = draft.issue, draft.showIssue {
-          Button { draft.reveal(issue) } label: {
-            Text("Line \(issue.line) · \(issue.message)")
-              .textStyle(.uiSecondary).foregroundStyle(Colors.danger)
-              .multilineTextAlignment(.leading)
-          }.buttonStyle(.glass)
-        } else if !draft.words.isEmpty {
-          ScrollView(.horizontal) {
-            HStack {
-              ForEach(draft.words, id: \.self) { word in
-                Button(word.hasSuffix(": ") ? String(word.dropLast(2)) : word) { draft.accept(word) }
-                  .buttonStyle(.glass)
+      YAMLSource(draft: draft)
+      .safeAreaBar(edge: .bottom, spacing: Tokens.fib8) {
+        VStack(alignment: .leading, spacing: Tokens.fib8) {
+          if let issue = draft.issue, draft.showIssue {
+            Button { draft.reveal(issue) } label: {
+              Text("Line \(issue.line) · \(issue.message)")
+                .textStyle(.uiSecondary).foregroundStyle(Colors.danger)
+                .multilineTextAlignment(.leading)
+            }.buttonStyle(.glass)
+          } else if !draft.words.isEmpty {
+            ScrollView(.horizontal) {
+              HStack {
+                ForEach(draft.words, id: \.self) { word in
+                  Button(word.hasSuffix(": ") ? String(word.dropLast(2)) : word) { draft.accept(word) }
+                    .buttonStyle(.glass)
+                }
               }
-            }
-          }.scrollIndicators(.hidden)
-        }
-        HStack(spacing: Tokens.fib8) {
-          HStack(spacing: 0) {
-            key(.indent, "Indent") { draft.indent(increase: true) }
-            key(.outdent, "Outdent") { draft.indent(increase: false) }
-            ForEach([":", "-"], id: \.self) { token in
-              Button { draft.punctuation(token) } label: { Text(token).textStyle(.code).frame(maxWidth: .infinity) }
-            }
-            key(.undo, "Undo") { draft.view?.undoManager?.undo() }.disabled(!draft.canUndo)
-            key(.redo, "Redo") { draft.view?.undoManager?.redo() }.disabled(!draft.canRedo)
+            }.scrollIndicators(.hidden)
           }
-          .padding(.horizontal, Tokens.fib5).frame(maxWidth: 268).glassEffect()
-          Spacer(minLength: 0)
-          Button {
-            save(.definition(entry, original, draft.text))
-          } label: { PixelIcon(.check).frame(width: Tokens.iconMd, height: Tokens.iconMd) }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .tint(Colors.accent)
-            .accessibilityLabel("Save")
-        }.padding(.bottom, Tokens.fib5)
+          HStack(spacing: Tokens.fib8) {
+            HStack(spacing: 0) {
+              key(.indent, "Indent") { draft.indent(increase: true) }
+              key(.outdent, "Outdent") { draft.indent(increase: false) }
+              ForEach([":", "-"], id: \.self) { token in
+                Button { draft.punctuation(token) } label: { Text(token).textStyle(.code).frame(maxWidth: .infinity) }
+              }
+              key(.undo, "Undo") { draft.view?.undoManager?.undo() }.disabled(!draft.canUndo)
+              key(.redo, "Redo") { draft.view?.undoManager?.redo() }.disabled(!draft.canRedo)
+            }
+            .padding(.horizontal, Tokens.fib5).frame(maxWidth: 268).glassEffect()
+            Spacer(minLength: 0)
+            Button {
+              save(.definition(entry, original, draft.text))
+            } label: { PixelIcon(.check).frame(width: Tokens.iconMd, height: Tokens.iconMd) }
+              .buttonStyle(.glassProminent)
+              .buttonBorderShape(.circle)
+              .controlSize(.large)
+              .tint(Colors.accent)
+              .accessibilityLabel("Save")
+          }.padding(.bottom, Tokens.fib5)
+        }
       }
       .padding(.horizontal, Tokens.fib13)
       .background(Colors.surface)

@@ -206,7 +206,6 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       content
     }
     .padding(.top, titleInset(side, top: margins.top))
-    .padding(.bottom, side == .files ? margins.bottom : 0)
     .contentMargins(.bottom, side == .outline ? margins.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
     .padding(.leading, side == .files ? layout.insets.leading : 0)

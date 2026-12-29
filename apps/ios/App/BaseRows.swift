@@ -13,6 +13,7 @@ struct BaseRows: View {
   let move: (BaseRecord, UInt32) -> Void
   let writable: Bool
   let width: CGFloat
+  let bottomInset: CGFloat
   let wide: Bool
   let moving: Bool
   let cellY: (CGFloat) -> Void
@@ -45,7 +46,7 @@ struct BaseRows: View {
         }
       }
     case .kanban:
-      KanbanBoard(sections: sections, place: place, request: data.request, width: width, wide: wide,
+      KanbanBoard(sections: sections, place: place, request: data.request, width: width, bottomInset: bottomInset, wide: wide,
         destinations: destinations(sections),
         writable: writable, moving: moving, card: cardBody, open: open, create: create, move: move)
     case .graph: EmptyView()

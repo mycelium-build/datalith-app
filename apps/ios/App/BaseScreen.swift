@@ -67,9 +67,14 @@ struct BaseScreen: View {
     .alert("Couldn’t Save Base", isPresented: yaml ? .constant(false) : errorAlert) {} message: { Text(failure ?? "") }
   }
 
+  private var bottom: CGFloat {
+    (cell == nil ? layout.insets.bottom : 0) + Tokens.fib13
+  }
+
   private func rows(_ size: CGSize) -> some View {
     let table = data?.view.kind == .table
     let pinned = table ? top : 0
+    let board = data?.view.kind == .kanban
     return ScrollView {
       VStack(alignment: .leading, spacing: Tokens.fib13) {
         if finding {
@@ -83,7 +88,7 @@ struct BaseScreen: View {
             finishCell { setCell(BaseCellEdit(key, in: data, scrollOffset: offset)) }
           }, endEditing: { finishCell {} }, open: open,
             create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
-            writable: !folder.readOnly, width: size.width, wide: layout.split, moving: moving,
+            writable: !folder.readOnly, width: size.width, bottomInset: bottom, wide: layout.split, moving: moving,
             cellY: { cellY = $0 })
           if data.info.omitted > 0 {
             Text("\(data.info.omitted) rows omitted").textStyle(.caption).padding(.horizontal, Tokens.marginIos)
@@ -94,8 +99,8 @@ struct BaseScreen: View {
         } else { ProgressView().frame(maxWidth: .infinity) }
       }
       .coordinateSpace(name: "baseRows")
-      .padding(.bottom, (cell == nil ? layout.insets.bottom : 0) + Tokens.fib13)
-      .frame(height: data?.view.kind == .kanban ? max(Tokens.rowIos * 5, size.height - top) : nil, alignment: .top)
+      .padding(.bottom, board ? 0 : bottom)
+      .frame(height: board ? max(Tokens.rowIos * 5, size.height - top) : nil, alignment: .top)
     }
     .contentMargins(.top, table ? 0 : top, for: .scrollContent)
     .clipped()

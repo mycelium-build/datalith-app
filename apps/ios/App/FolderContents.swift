@@ -96,7 +96,8 @@ struct FolderContents: View {
     return SidePanels(layout: layout, windowInsets: windowInsets, panel: navigation.panelSelection(layout),
       hasOutline: navigation.document?.headings != nil, motion: panelMotion) {
       FileTree(
-        rows: rows, expanded: $expanded, reveal: reveal, selected: navigation.document?.entry.path,
+        rows: rows, bottomInset: layout.split ? windowInsets.bottom : layout.insets.bottom,
+        expanded: $expanded, reveal: reveal, selected: navigation.document?.entry.path,
         pick: { navigate(.open($0), layout) },
         folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
         settings: { afterEditing(layout) { settings = true } })

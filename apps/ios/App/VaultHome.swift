@@ -58,14 +58,18 @@ struct VaultHome: View {
           }
         }
       }
-      notice
-      FolderButton(title: "Open a Folder") { pick(.browse) }
-      if current == nil { documentation.frame(maxWidth: .infinity) }
+    }
+    .safeAreaBar(edge: .bottom, spacing: Tokens.fib13) {
+      VStack(spacing: Tokens.fib13) {
+        notice
+        FolderButton(title: "Open a Folder") { pick(.browse) }
+        if current == nil { documentation.frame(maxWidth: .infinity) }
+      }
+      .padding(.bottom, Tokens.fib8)
     }
     .foregroundStyle(Colors.text)
     .padding(.horizontal, Tokens.marginIos)
     .padding(.top, Tokens.marginIos)
-    .padding(.bottom, Tokens.fib8)
     .frame(maxWidth: 570)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Colors.surface.ignoresSafeArea())
