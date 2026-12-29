@@ -47,7 +47,6 @@ struct TaskScreen: View {
     ScrollView {
       rows(list)
     }
-    .scrollEdgeEffectStyle(layout.phone ? .soft : .automatic, for: .top)
     .onAppear {
       if !folder.readOnly { draft = storedDraft.read() }
     }

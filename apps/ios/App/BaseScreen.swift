@@ -79,7 +79,6 @@ struct BaseScreen: View {
         ScrollView(.horizontal) {
           verticalRows(size, underBar: underBar)
         }
-        .scrollEdgeEffectHidden(layout.duoBar, for: .top)
         .modifier(BaseScroll(view: data.view.name, horizontal: true, offset: place.horizontal, remember: place.scrollX))
         .onScrollPhaseChange { _, phase in
           if phase == .interacting { finishCell {} }

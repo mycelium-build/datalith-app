@@ -198,14 +198,14 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   private func sidebar(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
     let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
     let margins = layout.split ? windowInsets : layout.insets
-    return VStack(alignment: .leading, spacing: 0) {
+    return content.safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
       PanelTitle(side: side, besideToggle: layout.split && side == .files && !layout.column, duo: layout.duoBar)
         .foregroundStyle(layout.titlesAboveBar ? Color.clear : Colors.text)
         .accessibilityAddTraits(.isHeader)
         .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
-      content
+        .padding(.top, titleInset(side, top: margins.top))
     }
-    .padding(.top, titleInset(side, top: margins.top))
+    .modifier(PanelTitleEdge())
     .contentMargins(.bottom, side == .outline ? margins.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
     .padding(.leading, side == .files ? layout.insets.leading : 0)
@@ -258,6 +258,19 @@ private struct PanelReader<Content: View>: View {
   let content: (PanelLayout) -> Content
 
   var body: some View { content(layout) }
+}
+
+private struct PanelTitleEdge: ViewModifier {
+  @State private var scrolled = false
+
+  func body(content: Content) -> some View {
+    content
+      .scrollEdgeEffectStyle(.hard, for: .top)
+      .scrollEdgeEffectHidden(!scrolled, for: .top)
+      .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > -$0.contentInsets.top } action: { _, value in
+        scrolled = value
+      }
+  }
 }
 
 private struct PanelTitle: View {

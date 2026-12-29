@@ -19,7 +19,7 @@ struct DatalithDuoApp: App {
         FolderScreen(start: note)
           .environment(\.closeAtEnd, !layout.phone && !layout.tablet)
       }
-      .scrollEdgeEffectStyle(.soft, for: .bottom)
+      .scrollEdgeEffectStyle(.soft, for: .vertical)
       .textStyle(.ui)
       .tint(Colors.accent)
       .preferredColorScheme(Preferences.shared.scheme)

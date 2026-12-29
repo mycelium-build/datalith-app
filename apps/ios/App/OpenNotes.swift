@@ -213,6 +213,7 @@ struct TabletTabs: View {
             }
             .padding(.horizontal, Tokens.fib2)
           }
+          .scrollEdgeEffectHidden(true, for: .vertical)
           .scrollIndicators(.hidden)
           .onScrollGeometryChange(for: [Bool].self) { geometry in
             [geometry.contentOffset.x > 1, geometry.visibleRect.maxX + 1 < geometry.contentSize.width]
