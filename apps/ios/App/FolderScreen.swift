@@ -239,8 +239,10 @@ struct FolderScreen: View {
     let request = FolderLoad(name: url.lastPathComponent)
     load(request, replacing: item, path: path) {
       let provider = try FolderProvider(root: url)
-      try await provider.download { done, total in
-        await request.progress(done, total, iCloud: provider.inICloud)
+      if !provider.local {
+        try await provider.download { done, total in
+          await request.progress(done, total, iCloud: provider.inICloud)
+        }
       }
       return try OpenFolder(root: url, provider: provider)
     }

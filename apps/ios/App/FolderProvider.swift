@@ -6,6 +6,7 @@ final class FolderProvider: DocumentProvider {
   static let documentationRoot = URL.cachesDirectory.appending(path: "Documentation")
   private let root: URL
   let inICloud: Bool
+  let local: Bool
   private let missingFolders = Mutex(false)
   var incompleteListing: Bool { missingFolders.withLock { $0 } }
   private let scoped: Bool
@@ -15,6 +16,7 @@ final class FolderProvider: DocumentProvider {
     embedded = documentation
     scoped = false
     inICloud = false
+    local = true
     root = Self.documentationRoot
   }
 
@@ -22,7 +24,8 @@ final class FolderProvider: DocumentProvider {
     embedded = nil
     scoped = root.startAccessingSecurityScopedResource()
     let home = URL(filePath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"
-    guard scoped || root.resolvingSymlinksInPath().path.hasPrefix(home) else { throw VaultError.Unavailable }
+    local = root.resolvingSymlinksInPath().path.hasPrefix(home)
+    guard scoped || local else { throw VaultError.Unavailable }
     self.root = root
     inICloud = FileManager.default.isUbiquitousItem(at: root)
   }
@@ -125,8 +128,9 @@ final class FolderProvider: DocumentProvider {
   }
 
   private func documents(in directory: URL, prefix: String) throws -> [DocumentInfo] {
-    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
-      .ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey]
+    var keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+    // Asking for download status calls File Provider for every item, even inside the app container.
+    if !local { keys.formUnion([.ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey]) }
     var found: [DocumentInfo] = []
     for child in try FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: Array(keys), options: [])
@@ -145,7 +149,7 @@ final class FolderProvider: DocumentProvider {
           let modified = values.contentModificationDate.flatMap {
             Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
           }
-          let available = values.ubiquitousItemDownloadingError == nil && !Self.needsDownload(child, values)
+          let available = local || (values.ubiquitousItemDownloadingError == nil && !Self.needsDownload(child, values))
           let size = values.fileSize.flatMap { UInt64(exactly: $0) }
           found.append(DocumentInfo(path: path, folder: false, sizeBytes: size, modifiedNs: modified,
             available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0))
@@ -250,7 +254,7 @@ final class FolderProvider: DocumentProvider {
 
   @concurrent func latestText(_ path: String) async throws -> String {
     let file = try location(path)
-    if scoped || inICloud {
+    if !local {
       // Offline and unsupported providers can still have an editable local version.
       _ = try? await FileManager.default.fetchLatestRemoteVersionOfItem(at: file)
     }
