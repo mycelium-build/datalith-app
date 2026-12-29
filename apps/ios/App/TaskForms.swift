@@ -2,6 +2,17 @@ import SwiftUI
 
 let priorities = ["", "A", "B", "C", "D", "E"]
 
+func priorityInk(_ priority: String) -> Color {
+  switch priority {
+  case "A": Colors.prioAInk
+  case "B": Colors.prioBInk
+  case "C": Colors.prioCInk
+  case "D": Colors.prioDInk
+  case "E": Colors.prioEInk
+  default: Colors.prioNone
+  }
+}
+
 struct TaskCalendar: UIViewRepresentable {
   let due: String
   let pick: (String) -> Void
@@ -196,7 +207,7 @@ struct TaskLine: View {
       .accessibilityLabel(row.done ? "Reopen Task" : "Complete Task")
       Button(action: edit) {
         HStack(alignment: .top, spacing: Tokens.fib8) {
-          if !row.priority.isEmpty { Text(row.priority).textStyle(.uiStrong).foregroundStyle(ink) }
+          if !row.priority.isEmpty { Text(row.priority).textStyle(.uiStrong).foregroundStyle(priorityInk(row.priority)) }
           VStack(alignment: .leading, spacing: Tokens.fib3) {
             Text(row.description).textStyle(.body).strikethrough(row.done)
               .foregroundStyle(row.done ? Colors.textMuted : Colors.text)
@@ -232,16 +243,5 @@ struct TaskLine: View {
         Text("created \(TaskDate.short(row.date))").textStyle(.caption).foregroundStyle(Colors.textMuted)
       }
     }.fixedSize(horizontal: true, vertical: false)
-  }
-
-  private var ink: Color {
-    switch row.priority {
-    case "A": Colors.prioAInk
-    case "B": Colors.prioBInk
-    case "C": Colors.prioCInk
-    case "D": Colors.prioDInk
-    case "E": Colors.prioEInk
-    default: Colors.prioNone
-    }
   }
 }

@@ -47,6 +47,7 @@ struct TaskScreen: View {
     ScrollView {
       rows(list)
     }
+    .scrollEdgeEffectStyle(layout.phone ? .soft : .automatic, for: .top)
     .onAppear {
       if !folder.readOnly { draft = storedDraft.read() }
     }
@@ -95,7 +96,13 @@ struct TaskScreen: View {
             edit: { draft = NewTask(editing: row, source: current) },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
             .disabled(folder.readOnly || draft != nil)
-            .background(draft?.target?.line == row.line || (glowing && inserted == task.id) ? Colors.accent.opacity(0.25) : .clear)
+            .background {
+              if draft?.target?.line == row.line {
+                Colors.selection.overlay(alignment: .leading) { Colors.accent.frame(width: Tokens.fib3) }
+              } else if glowing && inserted == task.id {
+                Colors.accent.opacity(0.25)
+              }
+            }
             .passageHighlight(lit == row.line)
             .id(task.id)
         }

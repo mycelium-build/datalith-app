@@ -43,29 +43,21 @@ struct TaskComposer: View {
     VStack(spacing: 0) {
       let bar = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
       bar {
-        HStack(spacing: Tokens.fib8) {
-          Button(action: cancel) { PixelIcon(.close).frame(width: Tokens.rowIos, height: Tokens.rowIos) }
-            .accessibilityLabel("Cancel")
-          VStack(alignment: .leading, spacing: Tokens.fib3) {
-            Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            field
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          Button { submit(more: false) } label: { PixelIcon(.check) }
-            .buttonStyle(.glassProminent).buttonBorderShape(.circle).controlSize(.large).tint(Colors.accent)
-            .accessibilityLabel("Done")
-            .disabled(option == nil && draft.title.isEmpty && !draft.editing)
+        inputRow
+        Group {
+          if let option { expanded(option) } else { options }
         }
+        .font(.subheadline)
+        .buttonStyle(.plain)
         .padding(.horizontal, Tokens.fib8)
-        .padding(.vertical, compact ? Tokens.fib3 : 0)
-        .padding(.top, compact ? 0 : Tokens.fib8)
-        if let option { expanded(option) } else { options }
+        .padding(.bottom, compact ? 0 : Tokens.fib8)
         if draft.editing && !compact {
-          Divider()
-          ScrollView(.horizontal) { actions }.scrollIndicators(.hidden)
+          Divider().padding(.horizontal, Tokens.fib13)
+          fittingRow { actions }
+            .padding(.vertical, Tokens.fib5)
         }
       }
-      .glassEffect(in: .rect(cornerRadius: Tokens.fib21))
+      .glassEffect(in: .rect(cornerRadius: compact ? Tokens.fib21 : Tokens.fib34))
       .padding(.horizontal, Tokens.fib8)
       .padding(.vertical, compact ? Tokens.fib3 : Tokens.fib8)
       if option == .due {
@@ -91,38 +83,80 @@ struct TaskComposer: View {
     .onChange(of: draft.target?.parent) { _, _ in choose(nil); focused = .text }
   }
 
-  private var actions: some View {
-    HStack(spacing: Tokens.fib21) {
-      Button(action: subtask) { Label { Text("Add a Subtask") } icon: { PixelIcon(.plus, size: Tokens.iconSm) } }
-      Button(role: .destructive, action: remove) {
-        Label { Text("Delete") } icon: { PixelIcon(.trash, size: Tokens.iconMd) }
-      }.foregroundStyle(Colors.danger)
+  private var inputRow: some View {
+    HStack(spacing: Tokens.fib8) {
+      Button(action: cancel) {
+        PixelIcon(.close).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+          .background(Colors.surfaceControl, in: .circle)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Cancel")
+      VStack(alignment: .leading, spacing: Tokens.fib3) {
+        Text(caption).font(.footnote.weight(.medium)).lineLimit(2)
+          .foregroundStyle(draft.editing ? Colors.textLink : Colors.textMuted)
+        field
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Button { submit(more: false) } label: { PixelIcon(.check) }
+        .buttonStyle(.glassProminent).buttonBorderShape(.circle).controlSize(.large).tint(Colors.accent)
+        .accessibilityLabel("Done")
+        .disabled(option == nil && draft.title.isEmpty && !draft.editing)
     }
-    .font(.subheadline.weight(.medium))
+    .padding(.horizontal, Tokens.fib8)
+    .padding(.vertical, compact ? Tokens.fib3 : Tokens.fib8)
+  }
+
+  private func fittingRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    let row = content()
+    return ViewThatFits(in: .horizontal) {
+      row
+      ScrollView(.horizontal) { row }.scrollIndicators(.hidden)
+    }
+  }
+
+  private var actions: some View {
+    HStack(spacing: Tokens.fib13) {
+      Button(action: subtask) {
+        Label { Text("Add a Subtask") } icon: { PixelIcon(.plus, size: Tokens.iconSm) }
+          .foregroundStyle(Colors.textLink)
+          .frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
+      }
+      Spacer(minLength: 0)
+      Button(role: .destructive, action: remove) {
+        Label { Text("Delete") } icon: { PixelIcon(.trash, size: Tokens.iconSm) }
+          .foregroundStyle(Colors.danger)
+          .frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .buttonStyle(.plain)
+    .font(.body.weight(.medium))
     .padding(.horizontal, Tokens.fib21)
-    .frame(minHeight: Tokens.rowIos)
   }
 
   private var options: some View {
-    ScrollView(.horizontal) {
+    fittingRow {
       HStack(spacing: Tokens.fib5) {
         ForEach(Option.allCases, id: \.self) { item in
           let value = label(item)
-          Button(value) { choose(item) }
-            .font(.subheadline)
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .tint(value == item.rawValue ? Colors.textMuted : Colors.accent)
-            .fixedSize()
-            .accessibilityLabel(item.rawValue)
-            .accessibilityValue(value == item.rawValue ? "" : value)
+          let filled = value != item.rawValue
+          let ink = item == .priority ? priorityInk(value) : Colors.textSelected
+          Button { choose(item) } label: {
+            Text(value).font(.subheadline.weight(filled ? .semibold : .regular))
+              .foregroundStyle(filled ? ink : Colors.text)
+              .frame(minWidth: Tokens.fib34, minHeight: Tokens.fib34)
+              .fixedSize()
+              .frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+          .tint(filled ? Colors.accent : Colors.textMuted)
+          .accessibilityLabel(item.rawValue)
+          .accessibilityValue(filled ? value : "")
         }
         if compact && draft.editing { actions }
       }
-      .padding(.horizontal, Tokens.fib13)
-      .frame(minHeight: Tokens.rowIos)
     }
-    .scrollIndicators(.hidden)
   }
 
   @ViewBuilder private var field: some View {
@@ -140,6 +174,11 @@ struct TaskComposer: View {
         .lineLimit(1...(compact ? 1 : 3))
         .focused($focused, equals: .text)
         .submitLabel(.next)
+        .onKeyPress(.return) {
+          guard !draft.editing else { return .ignored }
+          submit(more: true)
+          return .handled
+        }
         .onSubmit { submit(more: true) }
         .onChange(of: draft.text) { _, text in
           guard text.contains(where: \.isNewline) else { return }
@@ -162,52 +201,71 @@ struct TaskComposer: View {
   private func expanded(_ item: Option) -> some View {
     HStack(spacing: 0) {
       Button { choose(nil) } label: {
-        PixelIcon(.chevronLeft).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+        PixelIcon(.chevronLeft, size: Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+          .contentShape(Rectangle())
       }.accessibilityLabel("Back to Task")
-      ScrollView(.horizontal) {
-        HStack(spacing: Tokens.fib13) {
+      fittingRow {
+        HStack(spacing: Tokens.fib2) {
           switch item {
           case .priority:
             ForEach(priorities, id: \.self) { value in
-              Button(value.isEmpty ? "–" : value) { draft.priority = value; choose(nil) }
-                .frame(minWidth: Tokens.fib34)
+              choice(value.isEmpty ? "–" : value, selected: draft.priority == value, ink: priorityInk(value)) {
+                draft.priority = value
+              }
+              .accessibilityLabel(value.isEmpty ? "None" : value)
             }
           case .due:
-            Button("Today") { setDay(0) }
-            Button("Tomorrow") { setDay(1) }
-            Button("In 7 Days") { setDay(7) }
-            if !draft.due.isEmpty { Button("None") { draft.due = ""; choose(nil) } }
+            shortcut("Today", days: 0)
+            shortcut("Tomorrow", days: 1)
+            shortcut("In 7 Days", days: 7)
+            if !draft.due.isEmpty { choice("None", selected: false) { draft.due = "" } }
           case .project, .context:
             tagChoices(item)
           }
-        }.padding(.trailing, Tokens.fib13)
-      }.scrollIndicators(.hidden)
-    }.buttonStyle(.plain)
+        }
+      }
+    }
+    .background(Colors.surfaceControl, in: .capsule)
+    .clipShape(Capsule())
+  }
+
+  private func choice(_ label: String, selected: Bool, ink: Color? = nil, set: @escaping () -> Void) -> some View {
+    Button { set(); choose(nil) } label: {
+      Text(label).fontWeight(selected || ink != nil ? .semibold : .regular)
+        .foregroundStyle(ink ?? (selected ? Colors.textSelected : Colors.text))
+        .padding(.horizontal, Tokens.fib8)
+        .frame(minWidth: Tokens.rowIos, minHeight: Tokens.rowIos)
+        .fixedSize()
+        .frame(maxWidth: .infinity)
+        .background(selected ? Colors.accent.opacity(0.2) : .clear, in: .capsule)
+        .contentShape(Rectangle())
+    }
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
+  private func shortcut(_ label: String, days: Int) -> some View {
+    let day = TaskDate.stamp(Calendar.current.date(byAdding: .day, value: days, to: .now) ?? .now)
+    return choice(label, selected: day == draft.due) { draft.due = day }
   }
 
   private var slug: String {
     query.split(whereSeparator: \.isWhitespace).joined(separator: "-").drop { $0 == "+" || $0 == "@" }.description
   }
 
+  private func tagField(_ item: Option) -> Binding<String> {
+    item == .project ? $draft.project : $draft.context
+  }
+
   @ViewBuilder private func tagChoices(_ item: Option) -> some View {
     let value = item.prefix + slug
+    let field = tagField(item)
     if !slug.isEmpty && !tags.contains(value) {
-      Button("Create \(value)") { setTag(item, value) }.foregroundStyle(Colors.accent)
+      choice("Create \(value)", selected: false, ink: Colors.textLink) { field.wrappedValue = value }
     }
     ForEach(tags.filter { $0.hasPrefix(item.prefix) && (slug.isEmpty || $0.localizedCaseInsensitiveContains(slug)) }, id: \.self) { tag in
-      Button(tag) { setTag(item, tag) }
+      choice(tag, selected: field.wrappedValue == tag) { field.wrappedValue = tag }
     }
-    Button("None") { setTag(item, "") }
-  }
-
-  private func setDay(_ days: Int) {
-    draft.due = TaskDate.stamp(Calendar.current.date(byAdding: .day, value: days, to: .now) ?? .now)
-    choose(nil)
-  }
-
-  private func setTag(_ item: Option, _ tag: String) {
-    if item == .project { draft.project = tag } else { draft.context = tag }
-    choose(nil)
+    choice("None", selected: field.wrappedValue.isEmpty) { field.wrappedValue = "" }
   }
 
   private func choose(_ next: Option?) {
@@ -218,10 +276,18 @@ struct TaskComposer: View {
 
   private func submit(more: Bool) {
     if let option {
-      if !option.prefix.isEmpty && !slug.isEmpty { setTag(option, option.prefix + slug) }
-      else { choose(nil) }
+      if !option.prefix.isEmpty && !slug.isEmpty { tagField(option).wrappedValue = option.prefix + slug }
+      choose(nil)
     } else if draft.input != nil || draft.editing {
+      let continuing = more && !draft.editing
       save(more)
+      if continuing {
+        // Hardware Return can move focus after the submit handler finishes.
+        Task { @MainActor in
+          await Task.yield()
+          if option == nil { focused = .text }
+        }
+      }
     }
   }
 }
