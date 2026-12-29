@@ -325,7 +325,7 @@ private struct DestinationPicker: View {
       .safeAreaInset(edge: .bottom) {
         HStack {
           PixelIcon(.search)
-          TextField("Find a Folder", text: $query)
+          TextField("Find a Folder", text: $query, prompt: Text("Find a Folder").foregroundStyle(Colors.textMuted))
             .autocorrectionDisabled().textInputAutocapitalization(.never)
           if !query.isEmpty {
             Button { query = "" } label: { PixelIcon(.close, size: Tokens.iconSm) }

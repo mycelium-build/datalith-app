@@ -12,7 +12,7 @@ struct FindInView: View {
     HStack(spacing: 0) {
       PixelIcon(.search, size: Tokens.iconSm).foregroundStyle(Colors.textMuted)
         .padding(.horizontal, Tokens.fib8)
-      TextField("Find", text: $query)
+      TextField("Find", text: $query, prompt: Text("Find").foregroundStyle(Colors.textMuted))
         .focused($focused)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)

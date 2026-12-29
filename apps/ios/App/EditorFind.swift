@@ -39,7 +39,7 @@ struct EditorFind: View {
     VStack(spacing: Tokens.fib8) {
       HStack(spacing: Tokens.fib8) {
         HStack(spacing: 0) {
-          TextField("Find", text: $query)
+          TextField("Find", text: $query, prompt: Text("Find").foregroundStyle(Colors.textMuted))
             .focused($focused)
             .submitLabel(.search)
             .onSubmit { move(1); focused = true }
@@ -54,7 +54,7 @@ struct EditorFind: View {
         key(.close, "Close", enabled: true, action: close).buttonStyle(RoundControl(.inner))
       }
       HStack(spacing: Tokens.fib8) {
-        TextField("Replace with", text: $replacement)
+        TextField("Replace with", text: $replacement, prompt: Text("Replace with").foregroundStyle(Colors.textMuted))
           .padding(.horizontal, Tokens.fib13)
           .frame(height: Tokens.rowIos)
           .glassEffect()

@@ -180,7 +180,7 @@ struct VaultSearch: View {
     HStack(spacing: Tokens.fib8) {
       HStack(spacing: popover ? Tokens.fib13 : Tokens.fib8) {
         PixelIcon(.search)
-        TextField("Search the Vault", text: $query, selection: $selection)
+        TextField("Search the Vault", text: $query, selection: $selection, prompt: Text("Search the Vault").foregroundStyle(Colors.textMuted))
           .focused($focused)
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
