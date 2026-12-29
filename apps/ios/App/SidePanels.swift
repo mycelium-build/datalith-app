@@ -149,7 +149,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
           sidebar(outline, .outline, right)
             .frame(width: layout.fullWidth, alignment: .trailing)
         }
-        reader(layout.placingTabs(documentWidth: layout.size.width - occupied))
+        PanelReader(layout: layout.placingTabs(documentWidth: layout.size.width - occupied), content: reader)
           .environment(\.panelReveal, layout.duoBar ? Reveal(left, right) : .zero)
           .frame(width: layout.size.width - occupied)
           .frame(maxHeight: .infinity)
@@ -250,6 +250,14 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       withAnimation(.interpolatingSpring(settle)) { motion.swipe = nil }
     }
   }
+}
+
+// Resizing the frame needn't rebuild the document while the tab row stays put.
+private struct PanelReader<Content: View>: View {
+  let layout: PanelLayout
+  let content: (PanelLayout) -> Content
+
+  var body: some View { content(layout) }
 }
 
 private struct PanelTitle: View {
