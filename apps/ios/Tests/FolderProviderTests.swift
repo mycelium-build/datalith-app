@@ -309,3 +309,17 @@ private final class SlowNote: NSObject, NSFilePresenter {
   let saved = try provider.read(path: "Tree.md")
   try #require(saved == original + Data("Oak".utf8))
 }
+
+@Test func savingAfterACopyStillReportsAnExternalChange() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let provider = try FolderProvider(root: root)
+  let vault = MobileVault(provider: provider, readOnly: false)
+  try provider.create(path: "Tree.md", folder: false, data: Data("Changed elsewhere".utf8))
+  let writer = DraftWriter(vault: vault, path: "Tree.md", original: "Original")
+  let copy = try await writer.copy("Oak")
+  try await #require(throws: VaultError.Conflict) { try await writer.save("Oak and pine", revision: 1) }
+  #expect(try vault.readText(path: "Tree.md") == "Changed elsewhere")
+  #expect(try vault.readText(path: copy) == "Oak")
+}

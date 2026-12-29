@@ -34,9 +34,7 @@ actor DraftWriter {
   }
 
   func copy(_ source: String) throws -> String {
-    let copy = try vault.saveCopy(path: path, data: source)
-    revision = .max
-    return copy
+    try vault.saveCopy(path: path, data: source)
   }
 }
 
