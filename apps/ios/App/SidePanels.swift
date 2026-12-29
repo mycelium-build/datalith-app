@@ -187,26 +187,25 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
     Colors.border.frame(width: Tokens.borderWidth).opacity(reveal > 0 ? 1 : 0)
   }
 
-  private func besideToggle(_ side: Panel) -> Bool {
-    layout.split && side == .files && !layout.column
-  }
-
-  private func titleRise(_ side: Panel) -> CGFloat {
-    if layout.titlesAboveBar { return Tokens.fib8 }
-    return !layout.tablet && besideToggle(side) ? 58 : 0
+  private func titleInset(_ side: Panel, top: CGFloat) -> CGFloat {
+    if layout.titlesAboveBar { return max(0, top - Tokens.fib8) }
+    if layout.duoBar && side == .files { return max(0, top - 58) }
+    // The vertical toolbar removes the top safe area on the inner display.
+    if layout.split && layout.column { return max(24, top) }
+    return top
   }
 
   private func sidebar(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
     let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
     let margins = layout.split ? windowInsets : layout.insets
     return VStack(alignment: .leading, spacing: 0) {
-      PanelTitle(side: side, besideToggle: besideToggle(side))
+      PanelTitle(side: side, besideToggle: layout.split && side == .files && !layout.column, duo: layout.duoBar)
         .foregroundStyle(layout.titlesAboveBar ? Color.clear : Colors.text)
         .accessibilityAddTraits(.isHeader)
         .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
       content
     }
-    .padding(.top, max(0, margins.top - titleRise(side)))
+    .padding(.top, titleInset(side, top: margins.top))
     .padding(.bottom, side == .files ? margins.bottom : 0)
     .contentMargins(.bottom, side == .outline ? margins.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
@@ -257,13 +256,17 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
 private struct PanelTitle: View {
   let side: Panel
   let besideToggle: Bool
+  var duo = false
 
   var body: some View {
+    let inBar = duo && besideToggle
     Text(side == .files ? "Files" : "Outline")
       .textStyle(.noteTitle)
-      .padding(.leading, besideToggle ? 70 : Tokens.marginIos)
+      .padding(.leading, besideToggle ? (duo ? 82 : 70) : Tokens.marginIos)
       .padding(.trailing, Tokens.marginIos)
-      .padding(.vertical, Tokens.fib13)
+      .frame(minHeight: inBar ? 48 : nil)
+      .padding(.top, inBar ? 0 : Tokens.fib13)
+      .padding(.bottom, Tokens.fib13)
   }
 }
 
