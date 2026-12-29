@@ -221,7 +221,15 @@ struct BaseRows: View {
       ForEach(rows.enumerated(), id: \.element.path) { index, row in
         Button { open(row.path) } label: {
           HStack(alignment: .top, spacing: Tokens.fib13) {
-            Text(data.info.markers == "bullets" ? "•" : "\(index + 1).").foregroundStyle(Colors.textMuted)
+            if data.info.markers == "bullets" {
+              Text("•").foregroundStyle(Colors.textMuted)
+            } else {
+              Text("\(rows.count).").hidden()
+                .overlay(alignment: .trailing) { Text("\(index + 1).") }
+                .monospacedDigit()
+                .fixedSize()
+                .foregroundStyle(Colors.textMuted)
+            }
             VStack(alignment: .leading, spacing: Tokens.fib5) {
               Text(name(row)).textStyle(.uiStrong)
               Grid(alignment: .leading, horizontalSpacing: Tokens.fib13, verticalSpacing: Tokens.fib5) {
