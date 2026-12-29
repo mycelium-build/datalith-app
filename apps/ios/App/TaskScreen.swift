@@ -17,9 +17,7 @@ struct TaskScreen: View {
   let setFilters: (TaskFilters) -> Void
   @State private var filtering = false
   @State private var collapsed: Set<UInt64> = []
-  @State private var editing: TaskRow?
-  @State private var adding = false
-  @State private var draft = NewTask()
+  @State private var draft: NewTask?
   private var storedDraft: FileDraft<NewTask> { FileDraft(folder, entry) }
   @State private var inserted: UInt64?
   @State private var glowing = false
@@ -49,39 +47,32 @@ struct TaskScreen: View {
     ScrollView {
       rows(list)
     }
-    .overlay {
-      if adding { Color.clear.contentShape(Rectangle()).onTapGesture { adding = false } }
-    }
     .onAppear {
-      if let saved = storedDraft.read() {
-        draft = saved
-        adding = true
-      }
+      if !folder.readOnly { draft = storedDraft.read() }
     }
     .onChange(of: draft) { _, value in
-      if value == NewTask() { storedDraft.clear() } else { storedDraft.save(value) }
+      if let value { storedDraft.save(value) }
     }
+    .onChange(of: draft?.target?.line) { _, _ in revealEditor() }
     .scrollPosition($position)
     .task(id: inserted) { await showNewTask() }
     .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { _, _ in
-      if glowing, let inserted { position.scrollTo(id: inserted, anchor: .center) }
+      revealEditor()
+    }
+    .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
+      revealEditor()
     }
     .task(id: passage) {
       if let passage { await reveal(passage) }
     }
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars) { finding = true })
-    .safeAreaInset(edge: .bottom) { bottom }
+    .safeAreaBar(edge: .bottom, spacing: 0) { bottom }
     .documentTools(layout, tabletToolbar) { tools }
-    .preference(key: FileEditorBusy.self, value: editing != nil || adding || filtering || writes.pending != nil)
-    .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-      if let row = editing {
-        TaskEditSheet(row: row, source: { current }, save: edit, remove: remove)
-        .alert("Couldn’t Save Task", isPresented: errorAlert) { retry } message: { Text(failure ?? "") }
-      }
-    }
+    .preference(key: FileEditorBusy.self, value: draft != nil || filtering || writes.pending != nil)
+    .preference(key: TaskComposerPresented.self, value: draft != nil)
     .onChange(of: failure) { if failure != nil { Feedback.reject() } }
-    .alert("Couldn’t Save Task", isPresented: editing == nil ? errorAlert : .constant(false)) { retry } message: {
+    .alert("Couldn’t Save Task", isPresented: errorAlert) { retry } message: {
       Text(failure ?? "")
     }
   }
@@ -99,12 +90,12 @@ struct TaskScreen: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(list.rows.map { IdentifiedTask(row: $0, id: writes.id(for: $0.line)) }) { task in
           let row = task.row
-          TaskLine(row: row, collapsed: collapsed.contains(row.line),
+          TaskLine(row: preview(row), collapsed: collapsed.contains(row.line),
             toggle: { toggle(row) },
-            edit: { editing = row },
+            edit: { draft = NewTask(editing: row, source: current) },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
-            .disabled(folder.readOnly || adding)
-            .background(glowing && inserted == task.id ? Colors.accent.opacity(0.25) : .clear)
+            .disabled(folder.readOnly || draft != nil)
+            .background(draft?.target?.line == row.line || (glowing && inserted == task.id) ? Colors.accent.opacity(0.25) : .clear)
             .passageHighlight(lit == row.line)
             .id(task.id)
         }
@@ -117,6 +108,16 @@ struct TaskScreen: View {
     .padding(.horizontal, Tokens.marginIos)
     .padding(.bottom, layout.insets.bottom + Tokens.fib13 + (inserted == nil ? 0 : layout.size.height / 2))
     .frame(maxWidth: Tokens.measure)
+  }
+
+  private func preview(_ row: TaskRow) -> TaskRow {
+    guard let draft, draft.editing, draft.target?.line == row.line else { return row }
+    var preview = row
+    preview.description = draft.title
+    preview.priority = draft.priority
+    preview.due = draft.due
+    preview.tags = [draft.project, draft.context].filter { !$0.isEmpty }.joined(separator: " ")
+    return preview
   }
 
   private func reveal(_ hit: Passage) async {
@@ -160,17 +161,23 @@ struct TaskScreen: View {
     }
     .accessibilityLabel("Filter Tasks")
     if !folder.readOnly {
-      Button { adding.toggle() } label: { Label { Text("Add a Task") } icon: { PixelIcon(.todoPlus) } }
+      Button {
+        if draft == nil { draft = NewTask() }
+        else if draft?.input != nil || draft?.editing == true { submit(more: false) }
+        else { finish() }
+      } label: { Label { Text("Add a Task") } icon: { PixelIcon(.todoPlus) } }
         .accessibilityLabel("Add a Task")
     }
   }
 
   @ViewBuilder private var bottom: some View {
-    if adding {
-      NewTaskForm(calendarBottom: layout.phone ? layout.insets.bottom : 0, tags: tags, draft: $draft, save: add, cancel: { draft = NewTask(); adding = false })
-        .background(.regularMaterial)
+    if let draft {
+      // The glass can outlive its editor while the bar is being dismissed.
+      let value = Binding(get: { self.draft ?? draft }, set: { if self.draft != nil { self.draft = $0 } })
+      TaskComposer(calendarBottom: layout.phone ? layout.insets.bottom : 0, tags: tags, draft: value,
+        save: submit, cancel: finish, subtask: startChild, remove: remove)
         .padding(.bottom, layout.inputBottom)
-        .frame(maxWidth: Tokens.measure)
+        .frame(maxWidth: layout.fullHeight < 500 ? .infinity : 540)
     } else if !deleted.isEmpty {
       VStack(spacing: Tokens.fib5) {
         ForEach(deleted) { item in
@@ -239,8 +246,12 @@ struct TaskScreen: View {
     let line = UInt64(next.count(where: \.isNewline) - 1)
     persist(next) { addTask(source: $0, input: input) }
     inserted = writes.id(for: line)
-    adding = more
-    draft = NewTask()
+    if more { draft = NewTask() } else { finish() }
+  }
+
+  private func revealEditor() {
+    if glowing, let inserted { position.scrollTo(id: inserted, anchor: .center) }
+    else if let line = draft?.target?.line { position.scrollTo(id: writes.id(for: line), anchor: .center) }
   }
 
   private func showNewTask() async {
@@ -263,37 +274,67 @@ struct TaskScreen: View {
     }
   }
 
-  private func edit(_ fields: TaskFields, child: String) -> String? {
-    let today = TaskDate.today
-    func apply(_ source: String) -> String? {
-      guard let next = fields.apply(to: source) else { return nil }
-      guard !child.isEmpty else { return next }
-      guard let line = fields.line(in: source) else { return nil }
-      return addSubtask(source: next, line: line, today: today, description: child)
-    }
-    guard let next = apply(current) else { taskChanged(); return nil }
-    persist(next, reapply: apply)
-    return next
+  private func finish() {
+    draft = nil
+    if writes.pending == nil { storedDraft.clear() }
   }
 
-  private func remove(_ fields: TaskFields) -> Bool {
-    guard let change = fields.deletion(in: current) else { taskChanged(); return false }
+  private func submit(more: Bool) {
+    guard let draft else { return }
+    if draft.editing {
+      guard commitEdit() != nil else { return }
+      finish()
+    } else if let target = draft.target {
+      let today = TaskDate.today
+      guard let next = draft.addingChild(to: current, today: today),
+        let line = target.fields()?.line(in: current) else { taskChanged(); return }
+      persist(next) { draft.addingChild(to: $0, today: today) }
+      if more {
+        var child = NewTask()
+        child.target = .init(line: line, original: next, parent: target.parent)
+        self.draft = child
+      } else { finish() }
+      inserted = deleteTask(source: next, line: line)?.removed.last.map(writes.id)
+    } else if let input = draft.input {
+      add(input, more: more)
+    }
+  }
+
+  private func commitEdit() -> (String, UInt64)? {
+    guard let fields = draft?.editedFields(), let line = fields.line(in: current),
+      let next = fields.apply(to: current) else { taskChanged(); return nil }
+    if next != current { persist(next, reapply: fields.apply) }
+    return (next, line)
+  }
+
+  private func startChild() {
+    guard let (next, line) = commitEdit(), let draft else { return }
+    var child = NewTask()
+    child.target = .init(line: line, original: next, parent: draft.title)
+    collapsed.remove(line)
+    self.draft = child
+  }
+
+  private func remove() {
+    guard let fields = draft?.target?.fields(), let change = fields.deletion(in: current) else {
+      taskChanged()
+      return
+    }
     if deleted.count == 3 { deleted.removeFirst() }
     deleted.append(Removed(title: fields.row.description, change: change))
-    editing = nil
+    finish()
     persist(change.source) { fields.deletion(in: $0)?.source }
-    return true
   }
 
   private func taskChanged() {
-    editing = nil
     failure = "The task changed or couldn’t be found. The list has been reloaded."
   }
 
   private func persist(_ next: String, reapply: ((String) -> String?)? = nil) {
     guard !folder.readOnly else { return }
     if current.count(where: \.isNewline) != next.count(where: \.isNewline) { collapsed.removeAll() }
-    writes.submit(next, original: source, reapply: reapply, entry: entry, vault: folder.vault, updated: updated) { error in
+    writes.submit(next, original: source, reapply: reapply, entry: entry, vault: folder.vault, updated: updated,
+      saved: { if draft == nil { storedDraft.clear() } }) { error in
       if !writes.failedSave {
         deleted.removeAll()
         collapsed.removeAll()
@@ -341,7 +382,8 @@ final class TaskWrites {
   private var changes: [(String) -> String?] = []
 
   func submit(_ next: String, original: String, reapply: ((String) -> String?)? = nil,
-    entry: Entry, vault: MobileVault, updated: @escaping (OpenDocument) -> Void, failed: @escaping (Error) -> Void) {
+    entry: Entry, vault: MobileVault, updated: @escaping (OpenDocument) -> Void,
+    saved onSave: @escaping () -> Void = {}, failed: @escaping (Error) -> Void) {
     keepIdentities(from: pending ?? original, to: next)
     pending = next
     if let reapply { changes.append(reapply) }
@@ -379,7 +421,7 @@ final class TaskWrites {
           retried = false
           expected = nil
           changes.removeFirst(count)
-          if changes.isEmpty { pending = nil }
+          if changes.isEmpty { pending = nil; onSave() }
           updated(OpenDocument(entry: entry, content: .text(snapshot), headings: nil))
         }
       } catch {
@@ -403,69 +445,4 @@ final class TaskWrites {
 private struct IdentifiedTask: Identifiable {
   let row: TaskRow
   let id: UInt64
-}
-
-private struct TaskLine: View {
-  let row: TaskRow
-  let collapsed: Bool
-  let toggle: () -> Void
-  let edit: () -> Void
-  let fold: () -> Void
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 0) {
-      Button(action: toggle) {
-        CheckMark(checked: row.done).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
-      }
-      .accessibilityLabel(row.done ? "Reopen Task" : "Complete Task")
-      Button(action: edit) {
-        HStack(alignment: .top, spacing: Tokens.fib8) {
-          if !row.priority.isEmpty { Text(row.priority).textStyle(.uiStrong).foregroundStyle(ink) }
-          VStack(alignment: .leading, spacing: Tokens.fib3) {
-            Text(row.description).textStyle(.body).strikethrough(row.done)
-              .foregroundStyle(row.done ? Colors.textMuted : Colors.text)
-            if !row.tags.isEmpty { Text(row.tags).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted) }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          dates
-        }
-        .multilineTextAlignment(.leading).padding(.vertical, Tokens.fib13)
-        .frame(minHeight: Tokens.rowRecent, alignment: .top)
-        .contentShape(Rectangle())
-      }
-      if row.hasChildren {
-        Button(action: fold) {
-          PixelIcon(collapsed ? .chevronRight : .chevronDown, size: Tokens.iconSm)
-            .frame(width: Tokens.rowIos, height: Tokens.rowIos)
-        }.accessibilityLabel(collapsed ? "Show Subtasks" : "Hide Subtasks")
-      }
-    }
-    .buttonStyle(TouchStyle())
-    .overlay(alignment: .top) { Colors.hairline.frame(height: Tokens.borderWidth) }
-    .animation(UIAccessibility.isReduceMotionEnabled ? nil : Feedback.quick, value: row.done)
-    .padding(.leading, CGFloat(min(4, row.depth)) * Tokens.fib21)
-  }
-
-  private var dates: some View {
-    VStack(alignment: .trailing, spacing: Tokens.fib3) {
-      if !row.due.isEmpty {
-        Text(TaskDate.short(row.due)).textStyle(.uiSecondary)
-          .foregroundStyle(!row.done && row.due < TaskDate.today ? Colors.danger : Colors.text)
-      }
-      if !row.date.isEmpty {
-        Text("created \(TaskDate.short(row.date))").textStyle(.caption).foregroundStyle(Colors.textMuted)
-      }
-    }.fixedSize(horizontal: true, vertical: false)
-  }
-
-  private var ink: Color {
-    switch row.priority {
-    case "A": Colors.prioAInk
-    case "B": Colors.prioBInk
-    case "C": Colors.prioCInk
-    case "D": Colors.prioDInk
-    case "E": Colors.prioEInk
-    default: Colors.prioNone
-    }
-  }
 }

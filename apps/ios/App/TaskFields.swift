@@ -15,8 +15,8 @@ enum TaskDate {
 }
 
 struct TaskFields {
-  private(set) var row: TaskRow
-  private var original: String
+  let row: TaskRow
+  private let original: String
   var text: String
   var priority: String
   var due: String
@@ -27,17 +27,6 @@ struct TaskFields {
     text = taskDescription(source: source, line: row.line) ?? row.description
     priority = row.priority
     due = row.due
-  }
-
-  var changed: Bool {
-    text != taskDescription(source: original, line: row.line) || priority != row.priority || due != row.due
-  }
-
-  mutating func accept(_ source: String, line: UInt64) {
-    original = source
-    row.line = line
-    row.priority = priority
-    row.due = due
   }
 
   func line(in source: String) -> UInt64? {
@@ -115,5 +104,107 @@ struct TaskFilters: Equatable {
       dueBefore: range.before, undated: deadline == .none, doneLast: doneLast)
     return tasksCollapsed(source: source, filter: status, priority: priority, sort: sort,
       reverse: reverse, query: query, collapsed: query.isEmpty ? Array(collapsed) : [], options: options)
+  }
+}
+
+struct NewTask: Codable, Equatable {
+  var text = ""
+  var priority = ""
+  var due = ""
+  var project = ""
+  var context = ""
+  var target: Target?
+
+  struct Target: Codable, Equatable {
+    let line: UInt64
+    let original: String
+    var parent: String?
+
+    func fields() -> TaskFields? {
+      let list = tasks(source: original, filter: .all, priority: "", sort: .fileOrder, reverse: false, query: "")
+      guard let row = list.rows.first(where: { $0.line == line }) else { return nil }
+      return TaskFields(row: row, source: original)
+    }
+  }
+
+  init() {}
+
+  init(editing row: TaskRow, source: String) {
+    target = Target(line: row.line, original: source)
+    priority = row.priority
+    due = row.due
+    let parts = Self.parts(row, in: source)
+    text = parts.title
+    project = parts.project
+    context = parts.context
+  }
+
+  private static func parts(_ row: TaskRow, in source: String)
+    -> (title: String, project: String, context: String, metadata: [String]) {
+    let raw = taskDescription(source: source, line: row.line) ?? row.description
+    var project = "", context = ""
+    var metadata: [String] = []
+    let title = raw.split(whereSeparator: \.isWhitespace).filter { word in
+      if word.count > 1, word.first == "+", project.isEmpty { project = String(word); return false }
+      if word.count > 1, word.first == "@", context.isEmpty { context = String(word); return false }
+      if word.wholeMatch(of: /[a-zA-Z][\w-]*:[^\/\s]\S*/) != nil { metadata.append(String(word)); return false }
+      return true
+    }
+    return (title.joined(separator: " "), project, context, metadata)
+  }
+
+  var editing: Bool { target != nil && target?.parent == nil }
+  var title: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  private var letter: String? { title.prefixMatch(of: /^\([A-Z]\)\s/).map { String($0.output) } }
+
+  private var description: String {
+    let name = String(title.dropFirst(letter?.count ?? 0))
+    let words = name.split(whereSeparator: \.isWhitespace)
+    return [name, words.contains(where: { $0.hasPrefix("+") }) ? "" : project,
+      words.contains(where: { $0.hasPrefix("@") }) ? "" : context,
+      due.isEmpty || words.contains(where: { $0.hasPrefix("due:") }) ? "" : "due:" + due]
+      .filter { !$0.isEmpty }.joined(separator: " ")
+  }
+
+  var input: String? {
+    guard !title.isEmpty else { return nil }
+    let label = letter.map { String($0.dropLast()) } ?? (priority.isEmpty ? "" : "(\(priority))")
+    return [label, TaskDate.today, description].filter { !$0.isEmpty }.joined(separator: " ")
+  }
+
+  func editedFields() -> TaskFields? {
+    guard let target, var fields = target.fields() else { return nil }
+    let parts = Self.parts(fields.row, in: target.original)
+    if title != parts.title || project != parts.project || context != parts.context {
+      fields.text = ([title.isEmpty ? parts.title : title, project, context] + parts.metadata).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    fields.priority = priority
+    fields.due = due
+    return fields
+  }
+
+  func addingChild(to source: String, today: String) -> String? {
+    guard let line = target?.fields()?.line(in: source),
+      let last = deleteTask(source: source, line: line)?.removed.last,
+      let next = addSubtask(source: source, line: line, today: today, description: description)
+    else { return nil }
+    // The core supplies the sibling indentation and inserts immediately after the parent.
+    var result = next
+    if line < last {
+      let breaks = next.indices.filter { next[$0].isNewline }
+      let start = next.index(after: breaks[Int(line)])
+      let end = next.index(after: breaks[Int(line + 1)])
+      let child = next[start..<end]
+      if breaks.count > Int(last + 1) {
+        result.insert(contentsOf: child, at: next.index(after: breaks[Int(last + 1)]))
+      } else {
+        result += child.suffix(1) + child.dropLast()
+      }
+      result.removeSubrange(start..<end)
+    }
+    let value = letter.map { String($0.dropFirst().prefix(1)) } ?? priority
+    if value.isEmpty { return result }
+    return setTaskPriority(source: result, line: last + 1, priority: value)
   }
 }

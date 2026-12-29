@@ -21,6 +21,7 @@ struct FolderContents: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var tabOrigin: CGRect?
   @State private var taskFilters = TaskFilters()
+  @State private var composingTask = false
   @State private var searching = false
   @State private var lastQuery = ""
   @State private var draft: NoteDraft?
@@ -216,8 +217,9 @@ struct FolderContents: View {
             .padding(.top, layout.insets.top)
         }
       }
+    .onPreferenceChange(TaskComposerPresented.self) { composingTask = $0 }
     .safeAreaBar(edge: .bottom, spacing: 0) {
-      if layout.duoBar && preview == nil && draft == nil && cell == nil {
+      if layout.duoBar && preview == nil && draft == nil && cell == nil && !composingTask {
         DuoBar(toolbar: toolbar(layout))
       }
     }
@@ -225,7 +227,7 @@ struct FolderContents: View {
       if !layout.tablet || !hasViewTools { toolbar(layout) }
     }
     .toolbarVisibility(barVisibility(layout), for: .navigationBar)
-    .toolbarVisibility(draft != nil || cell != nil ? .hidden : barVisibility(layout), for: .bottomBar)
+    .toolbarVisibility(draft != nil || cell != nil || composingTask ? .hidden : barVisibility(layout), for: .bottomBar)
   }
 
   private func loadRequested(_ layout: PanelLayout) async {
@@ -282,6 +284,7 @@ struct FolderContents: View {
   private func barVisibility(_ layout: PanelLayout) -> Visibility {
     if preview != nil { return .hidden }
     if draft != nil && layout.phone { return .hidden }
+    if composingTask && layout.phone && layout.fullWidth > layout.fullHeight { return .hidden }
     return layout.phone && navigation.barsHidden ? .hidden : .automatic
   }
 

@@ -64,3 +64,28 @@ import Testing
   try await setPriority("A")
   #expect(shown == "Buy flour\nWater plants\n(A) Call Ali\n")
 }
+
+@Test func taskBarKeepsMetadataAndAppendsSiblingsInOrder() throws {
+  let source = "2026-03-12 Plant seeds +Garden @Home ref:77 due:2026-04-04\r\n  Dig\r\nNext"
+  let row = try #require(tasks(source: source, filter: .all, priority: "", sort: .fileOrder,
+    reverse: false, query: "").rows.first)
+  var draft = NewTask(editing: row, source: source)
+  #expect(draft.text == "Plant seeds" && draft.project == "+Garden" && draft.context == "@Home")
+  draft.text = "Sow peas"
+  draft.priority = "A"
+  draft.due = "2026-04-06"
+  let stored = try PropertyListEncoder().encode(draft)
+  let restored = try PropertyListDecoder().decode(NewTask.self, from: stored)
+  var result = try #require(restored.editedFields()?.apply(to: source))
+  let parent = "(A) 2026-03-12 Sow peas +Garden @Home ref:77 due:2026-04-06"
+  #expect(result == parent + "\r\n  Dig\r\nNext")
+  for name in ["Water", "Label", "Cover"] {
+    var child = NewTask()
+    child.target = .init(line: 0, original: result, parent: draft.text)
+    child.text = name
+    child.priority = "B"
+    result = try #require(child.addingChild(to: result, today: "2026-03-13"))
+  }
+  let children = ["Water", "Label", "Cover"].map { "  (B) 2026-03-13 " + $0 }
+  #expect(result == ([parent, "  Dig"] + children + ["Next"]).joined(separator: "\r\n"))
+}

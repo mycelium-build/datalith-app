@@ -1,36 +1,24 @@
 import SwiftUI
 
-struct NewTask: Codable, Equatable {
-  var text = ""
-  var priority = ""
-  var due = ""
-  var project = ""
-  var context = ""
-
-  var input: String? {
-    let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !title.isEmpty else { return nil }
-    let letter = title.prefixMatch(of: /^\([A-Z]\)\s/)
-    let name = String(title.dropFirst(letter?.output.count ?? 0))
-    let label = letter.map { String($0.output.dropLast()) } ?? (priority.isEmpty ? "" : "(\(priority))")
-    let words = name.split(whereSeparator: \.isWhitespace)
-    return [label, TaskDate.today, name,
-      words.contains(where: { $0.hasPrefix("+") }) ? "" : project,
-      words.contains(where: { $0.hasPrefix("@") }) ? "" : context,
-      due.isEmpty || words.contains(where: { $0.hasPrefix("due:") }) ? "" : "due:" + due]
-      .filter { !$0.isEmpty }.joined(separator: " ")
-  }
+struct TaskComposerPresented: PreferenceKey {
+  static let defaultValue = false
+  static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
-struct NewTaskForm: View {
+struct TaskComposer: View {
+  @Environment(\.verticalSizeClass) private var verticalSize
+  private var compact: Bool { verticalSize == .compact }
   let calendarBottom: CGFloat
   let tags: [String]
   @Binding var draft: NewTask
-  let save: (String, Bool) -> Void
+  let save: (Bool) -> Void
   let cancel: () -> Void
+  let subtask: () -> Void
+  let remove: () -> Void
   @State private var option: Option?
   @State private var query = ""
-  @Namespace private var glass
+  private enum Field { case text, tag }
+  @FocusState private var focused: Field?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private enum Option: String, CaseIterable {
@@ -45,33 +33,41 @@ struct NewTaskForm: View {
     }
   }
 
+  private var caption: String {
+    if let option { return option.rawValue }
+    if let parent = draft.target?.parent { return "Subtask of “\(parent)”" }
+    return draft.editing ? "Edit Task" : "New Task"
+  }
+
   var body: some View {
-    VStack(spacing: Tokens.fib8) {
-      GlassEffectContainer(spacing: Tokens.fib8) {
-        if let option {
-          expanded(option).glassEffect().glassEffectID(option, in: glass)
-        } else {
-          ScrollView(.horizontal) {
-            HStack(spacing: Tokens.fib8) {
-              ForEach(Option.allCases, id: \.self) { item in
-                Button(label(item)) { choose(item) }
-                  .buttonStyle(.glass)
-                  .glassEffectID(item, in: glass)
-              }
-            }
-          }.scrollIndicators(.hidden).scrollClipDisabled()
+    VStack(spacing: 0) {
+      let bar = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+      bar {
+        HStack(spacing: Tokens.fib8) {
+          Button(action: cancel) { PixelIcon(.close).frame(width: Tokens.rowIos, height: Tokens.rowIos) }
+            .accessibilityLabel("Cancel")
+          VStack(alignment: .leading, spacing: Tokens.fib3) {
+            Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            field
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Button { submit(more: false) } label: { PixelIcon(.check) }
+            .buttonStyle(.glassProminent).buttonBorderShape(.circle).controlSize(.large).tint(Colors.accent)
+            .accessibilityLabel("Done")
+            .disabled(option == nil && draft.title.isEmpty && !draft.editing)
+        }
+        .padding(.horizontal, Tokens.fib8)
+        .padding(.vertical, compact ? Tokens.fib3 : 0)
+        .padding(.top, compact ? 0 : Tokens.fib8)
+        if let option { expanded(option) } else { options }
+        if draft.editing && !compact {
+          Divider()
+          ScrollView(.horizontal) { actions }.scrollIndicators(.hidden)
         }
       }
-      HStack {
-        Button(action: cancel) {
-          PixelIcon(.close).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
-        }.accessibilityLabel("Close")
-        field.frame(maxWidth: .infinity, alignment: .leading).padding(Tokens.fib13).glassEffect()
-        Button { submit(more: false) } label: { PixelIcon(.check) }
-          .buttonStyle(.glassProminent).tint(Colors.accent)
-          .accessibilityLabel(option == nil ? "Add Task" : "Done")
-          .disabled(option == nil && draft.input == nil)
-      }
+      .glassEffect(in: .rect(cornerRadius: Tokens.fib21))
+      .padding(.horizontal, Tokens.fib8)
+      .padding(.vertical, compact ? Tokens.fib3 : Tokens.fib8)
       if option == .due {
         let calendar = TaskCalendar(due: draft.due) { day in
           draft.due = day
@@ -85,23 +81,71 @@ struct NewTaskForm: View {
         .frame(maxWidth: 420)
         .padding(.bottom, calendarBottom)
         .tint(Colors.accent)
+        .background(Colors.surface)
       }
     }
-    .padding(Tokens.fib13)
+    .task(id: option) {
+      await Task.yield()
+      if !Task.isCancelled { focused = option == .due ? nil : (option?.prefix.isEmpty == false ? .tag : .text) }
+    }
+    .onChange(of: draft.target?.parent) { _, _ in choose(nil); focused = .text }
+  }
+
+  private var actions: some View {
+    HStack(spacing: Tokens.fib21) {
+      Button(action: subtask) { Label { Text("Add a Subtask") } icon: { PixelIcon(.plus, size: Tokens.iconSm) } }
+      Button(role: .destructive, action: remove) {
+        Label { Text("Delete") } icon: { PixelIcon(.trash, size: Tokens.iconMd) }
+      }.foregroundStyle(Colors.danger)
+    }
+    .font(.subheadline.weight(.medium))
+    .padding(.horizontal, Tokens.fib21)
+    .frame(minHeight: Tokens.rowIos)
+  }
+
+  private var options: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: Tokens.fib5) {
+        ForEach(Option.allCases, id: \.self) { item in
+          let value = label(item)
+          Button(value) { choose(item) }
+            .font(.subheadline)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(value == item.rawValue ? Colors.textMuted : Colors.accent)
+            .fixedSize()
+            .accessibilityLabel(item.rawValue)
+            .accessibilityValue(value == item.rawValue ? "" : value)
+        }
+        if compact && draft.editing { actions }
+      }
+      .padding(.horizontal, Tokens.fib13)
+      .frame(minHeight: Tokens.rowIos)
+    }
+    .scrollIndicators(.hidden)
   }
 
   @ViewBuilder private var field: some View {
     if option == .due {
       Text(draft.due.isEmpty ? "Choose a day" : TaskDate.short(draft.due))
-    } else {
-      let prefix = option?.prefix ?? ""
-      let tag = !prefix.isEmpty
+    } else if let option, !option.prefix.isEmpty {
       HStack {
-        if tag { Text(prefix) }
-        TaskInput(placeholder: tag ? option?.rawValue ?? "" : "New Task",
-          text: tag ? $query : $draft.text, tag: tag) { submit(more: true) }
-          .fixedSize(horizontal: false, vertical: true)
+        Text(option.prefix)
+        TextField(option.rawValue, text: $query).focused($focused, equals: .tag)
+          .autocorrectionDisabled().textInputAutocapitalization(.never)
+          .onSubmit { submit(more: true) }
       }
+    } else {
+      TextField(caption, text: $draft.text, prompt: Text(""), axis: .vertical)
+        .lineLimit(1...(compact ? 1 : 3))
+        .focused($focused, equals: .text)
+        .submitLabel(.next)
+        .onSubmit { submit(more: true) }
+        .onChange(of: draft.text) { _, text in
+          guard text.contains(where: \.isNewline) else { return }
+          draft.text = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+          if text.last?.isNewline == true { submit(more: true) }
+        }
     }
   }
 
@@ -176,49 +220,8 @@ struct NewTaskForm: View {
     if let option {
       if !option.prefix.isEmpty && !slug.isEmpty { setTag(option, option.prefix + slug) }
       else { choose(nil) }
-    } else if let input = draft.input {
-      save(input, more)
-    }
-  }
-}
-
-// Return submits the current line without handing the keyboard back to the system.
-private struct TaskInput: UIViewRepresentable {
-  let placeholder: String
-  @Binding var text: String
-  let tag: Bool
-  let submit: () -> Void
-
-  func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-  func makeUIView(context: Context) -> UITextField {
-    let field = UITextField()
-    field.returnKeyType = .next
-    field.delegate = context.coordinator
-    field.addTarget(context.coordinator, action: #selector(Coordinator.edit), for: .editingChanged)
-    field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    DispatchQueue.main.async { field.becomeFirstResponder() }
-    return field
-  }
-
-  func updateUIView(_ field: UITextField, context: Context) {
-    context.coordinator.input = self
-    field.placeholder = placeholder
-    field.textColor = UIColor(Colors.text)
-    field.autocapitalizationType = tag ? .none : .sentences
-    field.autocorrectionType = tag ? .no : .default
-    if field.markedTextRange == nil && field.text != text { field.text = text }
-  }
-
-  final class Coordinator: NSObject, UITextFieldDelegate {
-    var input: TaskInput
-    init(_ input: TaskInput) { self.input = input }
-
-    @objc func edit(_ field: UITextField) { input.text = field.text ?? "" }
-
-    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-      input.submit()
-      return false
+    } else if draft.input != nil || draft.editing {
+      save(more)
     }
   }
 }

@@ -2,38 +2,6 @@ import SwiftUI
 
 let priorities = ["", "A", "B", "C", "D", "E"]
 
-private struct PriorityPicker: View {
-  @Binding var priority: String
-  var body: some View {
-    Picker("Priority", selection: $priority) {
-      ForEach(priorities, id: \.self) { value in
-        Text(value.isEmpty ? "–" : value).tag(value)
-      }
-    }
-  }
-}
-
-private struct DeadlinePicker: View {
-  @Binding var due: String
-  @State private var choosing = false
-
-  var body: some View {
-    Toggle("Due Date", isOn: Binding(get: { !due.isEmpty }, set: { due = $0 ? TaskDate.today : "" }))
-    if !due.isEmpty {
-      Button { choosing.toggle() } label: {
-        LabeledContent("Due") { Text(TaskDate.short(due)).foregroundStyle(Colors.accent) }
-      }
-      .onDisappear { choosing = false }
-      if choosing {
-        TaskCalendar(due: due) { day in
-          due = day
-          choosing = false
-        }
-      }
-    }
-  }
-}
-
 struct TaskCalendar: UIViewRepresentable {
   let due: String
   let pick: (String) -> Void
@@ -61,82 +29,6 @@ struct TaskCalendar: UIViewRepresentable {
     func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate day: DateComponents?) {
       if let day, let date = Calendar.current.date(from: day) { pick(TaskDate.stamp(date)) }
     }
-  }
-}
-
-struct TaskEditSheet: View {
-  @Environment(\.dismiss) private var dismiss
-  @Environment(\.scenePhase) private var phase
-  private enum Field { case title, child }
-  @State private var fields: TaskFields
-  let source: () -> String
-  @State private var adding = false
-  @State private var removing = false
-  @State private var child = ""
-  @FocusState private var focus: Field?
-  let save: (TaskFields, String) -> String?
-  let remove: (TaskFields) -> Bool
-
-  init(row: TaskRow, source: @escaping () -> String, save: @escaping (TaskFields, String) -> String?,
-       remove: @escaping (TaskFields) -> Bool) {
-    self.source = source
-    _fields = State(initialValue: TaskFields(row: row, source: source()))
-    self.save = save
-    self.remove = remove
-  }
-
-  var body: some View {
-    NavigationStack {
-      Form {
-        TextField("Task", text: $fields.text).focused($focus, equals: .title).submitLabel(.done)
-        Section {
-          LabeledContent("Priority") { PriorityPicker(priority: $fields.priority).pickerStyle(.segmented) }
-          DeadlinePicker(due: $fields.due)
-        }
-        if adding {
-          TextField("Subtask", text: $child).focused($focus, equals: .child)
-        } else {
-          Button {
-            adding = true
-            focus = .child
-          } label: { Label { Text("Add a Subtask") } icon: { PixelIcon(.plus) } }
-        }
-        Section {
-          Button(role: .destructive) {
-            removing = remove(fields)
-          } label: {
-            Label { Text("Delete").foregroundStyle(Colors.text) } icon: { PixelIcon(.trash).foregroundStyle(Colors.danger) }
-          }
-        } footer: {
-          if !fields.row.date.isEmpty {
-            Text("Created \(TaskDate.short(fields.row.date))").frame(maxWidth: .infinity)
-          }
-        }
-      }
-      .navigationTitle("Task")
-      .navigationBarTitleDisplayMode(.inline)
-      .sheetClose { dismiss() }
-      .scrollContentBackground(.hidden)
-      .background(Colors.surface)
-      .tint(Colors.accent)
-      .onChange(of: phase) { _, value in if value != .active { commit() } }
-      .onChange(of: focus) { previous, _ in if previous != nil { commit() } }
-      .onChange(of: fields.priority) { focus = nil; commit() }
-      .onChange(of: fields.due) { focus = nil; commit() }
-      .onDisappear { commit() }
-    }
-    .presentationBackground(Colors.surface)
-  }
-
-  private func commit() {
-    guard !removing else { return }
-    let current = source()
-    let title = child.trimmingCharacters(in: .whitespaces)
-    guard fields.changed || !title.isEmpty else { return }
-    guard let next = save(fields, title), let line = fields.line(in: current) else { return }
-    child = ""
-    adding = false
-    fields.accept(next, line: line)
   }
 }
 
@@ -286,5 +178,70 @@ struct FilterTasks: View {
       }
     }
     .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+}
+
+struct TaskLine: View {
+  let row: TaskRow
+  let collapsed: Bool
+  let toggle: () -> Void
+  let edit: () -> Void
+  let fold: () -> Void
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 0) {
+      Button(action: toggle) {
+        CheckMark(checked: row.done).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+      }
+      .accessibilityLabel(row.done ? "Reopen Task" : "Complete Task")
+      Button(action: edit) {
+        HStack(alignment: .top, spacing: Tokens.fib8) {
+          if !row.priority.isEmpty { Text(row.priority).textStyle(.uiStrong).foregroundStyle(ink) }
+          VStack(alignment: .leading, spacing: Tokens.fib3) {
+            Text(row.description).textStyle(.body).strikethrough(row.done)
+              .foregroundStyle(row.done ? Colors.textMuted : Colors.text)
+            if !row.tags.isEmpty { Text(row.tags).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted) }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          dates
+        }
+        .multilineTextAlignment(.leading).padding(.vertical, Tokens.fib13)
+        .frame(minHeight: Tokens.rowRecent, alignment: .top)
+        .contentShape(Rectangle())
+      }
+      if row.hasChildren {
+        Button(action: fold) {
+          PixelIcon(collapsed ? .chevronRight : .chevronDown, size: Tokens.iconSm)
+            .frame(width: Tokens.rowIos, height: Tokens.rowIos)
+        }.accessibilityLabel(collapsed ? "Show Subtasks" : "Hide Subtasks")
+      }
+    }
+    .buttonStyle(TouchStyle())
+    .overlay(alignment: .top) { Colors.hairline.frame(height: Tokens.borderWidth) }
+    .animation(UIAccessibility.isReduceMotionEnabled ? nil : Feedback.quick, value: row.done)
+    .padding(.leading, CGFloat(min(4, row.depth)) * Tokens.fib21)
+  }
+
+  private var dates: some View {
+    VStack(alignment: .trailing, spacing: Tokens.fib3) {
+      if !row.due.isEmpty {
+        Text(TaskDate.short(row.due)).textStyle(.uiSecondary)
+          .foregroundStyle(!row.done && row.due < TaskDate.today ? Colors.danger : Colors.text)
+      }
+      if !row.date.isEmpty {
+        Text("created \(TaskDate.short(row.date))").textStyle(.caption).foregroundStyle(Colors.textMuted)
+      }
+    }.fixedSize(horizontal: true, vertical: false)
+  }
+
+  private var ink: Color {
+    switch row.priority {
+    case "A": Colors.prioAInk
+    case "B": Colors.prioBInk
+    case "C": Colors.prioCInk
+    case "D": Colors.prioDInk
+    case "E": Colors.prioEInk
+    default: Colors.prioNone
+    }
   }
 }
