@@ -112,7 +112,7 @@ fun FileDialog(files: FileCommands) {
         is FileCommand.Move -> Unit
         is FileCommand.Delete -> AlertDialog(onDismissRequest = close,
             title = { Text("Delete “${dialog.entry.title}”?") },
-            confirmButton = { TextButton({ files.delete(dialog.entry, confirmed = true) }) { Text("Delete", color = colors.danger) } },
+            confirmButton = { TextButton({ files.delete(dialog.entry, confirmed = true) }) { Text("Delete", color = colors.danger.readableOn(colors.surfaceControl)) } },
             dismissButton = { TextButton(close) { Text("Cancel") } })
         null -> Unit
     }
@@ -133,7 +133,7 @@ private fun NameDialog(title: String, before: String, close: () -> Unit, submit:
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (valid) submit(name) }),
                 label = { Text("Name") }, shape = MaterialTheme.shapes.medium, colors = findColors(colors.surface))
-            if (name.isNotEmpty() && error != null) Text(error, style = styles.caption, color = colors.danger)
+            if (name.isNotEmpty() && error != null) Text(error, style = styles.caption, color = colors.danger.readableOn(colors.surfaceControl))
         }
     }, confirmButton = {
         TextButton(onClick = { submit(name) }, enabled = valid) { Text("Confirm") }

@@ -129,7 +129,7 @@ internal fun VersionChoices(title: String, message: String, dismiss: () -> Unit,
         confirmButton = { TextButton({ choose(true) }) { Text("Keep Both") } },
         dismissButton = {
             Column {
-                TextButton({ choose(false) }) { Text("Use the Other Version", color = colors.danger) }
+                TextButton({ choose(false) }) { Text("Use the Other Version", color = colors.danger.readableOn(colors.surfaceControl)) }
                 TextButton(dismiss) { Text("Keep Writing") }
             }
         })

@@ -137,7 +137,7 @@ internal fun TaskComposer(editor: TaskEditor, form: TaskForm, rows: List<TaskRow
                         form.open(null)
                     }
                 }
-                form.error?.let { Text(it, color = colors.danger, style = styles.uiSecondary) }
+                form.error?.let { Text(it, color = colors.danger.readableOn(colors.surfaceControl), style = styles.uiSecondary) }
                 if (!compact && form.editing) {
                     HorizontalDivider(color = colors.hairline)
                     TaskActions(editor, form)
@@ -153,13 +153,13 @@ private fun TaskActions(editor: TaskEditor, form: TaskForm) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(editor::subtask, enabled = !form.busy, colors = ButtonDefaults.textButtonColors(contentColor = colors.textSelected)) {
             PixelIcon("plus", small = true)
-            Spacer(Modifier.width(6.dp))
-            Text("Add a Subtask", style = styles.uiStrong)
+            Spacer(Modifier.width(Tokens.fib8))
+            Text("Add a Subtask")
         }
-        TextButton({ form.delete() }, enabled = !form.busy, colors = ButtonDefaults.textButtonColors(contentColor = colors.danger)) {
-            PixelIcon("trash", small = true)
-            Spacer(Modifier.width(6.dp))
-            Text("Delete", style = styles.uiStrong)
+        TextButton({ form.delete() }, enabled = !form.busy, colors = ButtonDefaults.textButtonColors(contentColor = colors.text)) {
+            PixelIcon("trash", tint = if (form.busy) LocalContentColor.current else colors.danger, small = true)
+            Spacer(Modifier.width(Tokens.fib8))
+            Text("Delete")
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -30,6 +31,17 @@ internal fun contrast(first: Color, second: Color): Float {
     val a = first.luminance() + .05f
     val b = second.luminance() + .05f
     return maxOf(a, b) / minOf(a, b)
+}
+
+internal fun Color.readableOn(tint: Color): Color {
+    if (contrast(this, tint) >= 4.5f) return this
+    if (this == Color(0xffff5257) && contrast(Color(0xffff5a5f), tint) >= 4.5f) return Color(0xffff5a5f)
+    val target = if (contrast(Color.Black, tint) > contrast(Color.White, tint)) Color.Black else Color.White
+    for (step in 1..9) {
+        val candidate = lerp(this, target, step / 10f)
+        if (contrast(candidate, tint) >= 4.5f) return candidate
+    }
+    return target
 }
 
 private val LocalColors = staticCompositionLocalOf { Colors(false) }

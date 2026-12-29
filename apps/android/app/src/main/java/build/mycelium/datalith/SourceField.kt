@@ -203,13 +203,15 @@ private fun highlight(text: Editable, c: Colors, yaml: Boolean, source: String, 
         if (stop > start) text.setSpan(tag, offset + start, offset + stop, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
     val raw = source.substring(offset, end)
+    val valueInk = c.prioCInk.readableOn(c.surface)
     if (yaml) {
+        val numberInk = c.prioBInk.readableOn(c.surface)
         yamlTokens.findAll(raw).forEach { token ->
             val color = when {
                 token.groups[1] != null -> c.textMuted
-                token.groups[2] != null -> c.success
+                token.groups[2] != null -> valueInk
                 token.groups[3] != null -> c.textLink
-                else -> c.warning
+                else -> numberInk
             }
             span(Ink(color.toArgb()), token.range.first, token.range.last + 1)
         }
@@ -218,7 +220,7 @@ private fun highlight(text: Editable, c: Colors, yaml: Boolean, source: String, 
     val front = if (offset == 0) source.frontEnd() else -1
     if (front > 0) {
         propertyValue.findAll(raw.take(front)).forEach {
-            span(Ink(c.success.toArgb()), it.range.first, it.range.last + 1)
+            span(Ink(valueInk.toArgb()), it.range.first, it.range.last + 1)
         }
     }
     syntax.findAll(raw).forEach {

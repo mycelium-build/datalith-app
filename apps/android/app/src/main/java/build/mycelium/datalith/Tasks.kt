@@ -8,9 +8,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -133,7 +131,7 @@ internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
             find.close()
         }
         if (added != null) {
-            flash.snapTo(.33f)
+            flash.snapTo(.18f)
             flash.animateTo(0f, tween(1600))
             editor.added = null
         }
@@ -207,7 +205,7 @@ private fun TaskLine(row: TaskRow, editor: TaskEditor, options: TaskOptions, wri
         else -> Modifier
     }
     Box(tint) {
-        TaskItem(editing?.preview(row) ?: row, writable, options, { editor.select(row) }) {
+        TaskItem(editing?.preview(row) ?: row, writable, options, row.line == editor.added, { editor.select(row) }) {
             editor.toggle(row)
         }
     }
@@ -244,7 +242,7 @@ private fun Modifier.taskBackground(editor: TaskEditor): Modifier {
 private fun Modifier.taskSelection(): Modifier {
     val accent = colors.accent
     return drawBehind {
-        drawRect(accent.copy(alpha = .11f))
+        drawRect(accent.copy(alpha = .10f))
         drawRect(accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height))
     }.semantics { selected = true }
 }
@@ -311,21 +309,11 @@ fun FilterChips(filters: Map<String, () -> Unit>) {
 @Composable
 internal fun taskChipColors(priority: String? = null): SelectableChipColors {
     val tint = colors.accent.copy(alpha = colors.tintSoft.alpha).compositeOver(colors.surface)
-    val letter = priority?.let { priorityColor(it) }
-    val ink = letter?.takeIf { contrast(it, tint) >= 4.5f } ?: readableLink(colors.textLink, tint)
+    val letter = priority?.let { priorityColor(it).readableOn(colors.surfaceControl) }
+    val ink = letter?.takeIf { contrast(it, tint) >= 4.5f } ?: colors.textSelected.readableOn(tint)
     return FilterChipDefaults.filterChipColors(
         labelColor = letter ?: colors.text, selectedContainerColor = tint, selectedLabelColor = ink,
     )
-}
-
-private fun readableLink(link: Color, tint: Color): Color {
-    if (contrast(link, tint) >= 4.5f) return link
-    val target = if (contrast(Color.Black, tint) > contrast(Color.White, tint)) Color.Black else Color.White
-    for (step in 1..9) {
-        val candidate = lerp(link, target, step / 10f)
-        if (contrast(candidate, tint) >= 4.5f) return candidate
-    }
-    return target
 }
 
 @Composable
@@ -339,7 +327,7 @@ fun priorityColor(priority: String) = when (priority) {
 }
 
 @Composable
-private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit: () -> Unit, toggle: () -> Unit) {
+private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, added: Boolean, edit: () -> Unit, toggle: () -> Unit) {
     HorizontalDivider(color = colors.hairline)
     Row(Modifier.fillMaxWidth().clickable(enabled = writable, onClick = edit)
         .padding(start = Tokens.fib21 * row.depth.toInt(), top = Tokens.fib3, bottom = Tokens.fib3)) {
@@ -354,8 +342,12 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
             if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = styles.uiSecondary)
         }
         Column(Modifier.padding(top = Tokens.fib13, start = Tokens.fib8, end = Tokens.fib8), horizontalAlignment = Alignment.End) {
-            if (row.due.isNotEmpty()) Text(shortDate(row.due), style = styles.uiSecondary,
-                color = if (!row.done && row.due < LocalDate.now().toString()) colors.danger else colors.text)
+            if (row.due.isNotEmpty()) {
+                val overdue = !row.done && row.due < LocalDate.now().toString()
+                val danger = if (added) colors.danger.readableOn(colors.accent.copy(alpha = .18f).compositeOver(colors.surface))
+                    else colors.danger
+                Text(shortDate(row.due), style = styles.uiSecondary, color = if (overdue) danger else colors.text)
+            }
             if (row.date.isNotEmpty()) Text("created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
         }
         if (row.hasChildren) {

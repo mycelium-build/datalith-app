@@ -39,7 +39,7 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = page == null)) {
         BackHandler(page != null) { page = null }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Column(Modifier.heightIn(max = maxHeight * .84f).padding(horizontal = 20.dp)) {
+            Column(Modifier.heightIn(max = maxHeight * .84f).padding(horizontal = Tokens.marginAndroid)) {
                 FilterHeader(page, options) { page = null }
                 key(page) {
                     when (page) {
@@ -63,8 +63,8 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
 
 @Composable
 private fun FilterHeader(page: FilterPage?, options: TaskOptions, back: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         if (page != null) {
             FilledTonalIconButton(back) { PixelIcon("chevron-left", "Back to filters", small = true) }
         }
@@ -72,7 +72,7 @@ private fun FilterHeader(page: FilterPage?, options: TaskOptions, back: () -> Un
         if (page == null) {
             FilledTonalButton(options::reset, enabled = options.active, contentPadding = PaddingValues(horizontal = 16.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = colors.textLink)) {
+                    contentColor = colors.textSelected.readableOn(MaterialTheme.colorScheme.primaryContainer))) {
                 PixelIcon("undo", small = true)
                 Spacer(Modifier.width(6.dp))
                 Text("Reset")
@@ -93,7 +93,7 @@ private fun FilterOverview(options: TaskOptions, projects: Boolean, contexts: Bo
             FilterGroup("Show", taskStates.values.toList(), taskStates.getValue(options.status)) { label ->
                 options.status = taskStates.entries.first { it.value == label }.key
             }
-            FilterGroup("Priority", priorities, options.priority, { priorityColor(it) }) { options.priority = it }
+            FilterGroup("Priority", priorities, options.priority, { priorityColor(it).readableOn(colors.surfaceControl) }) { options.priority = it }
         }
         itemsIndexed(links) { index, (page, value) ->
             if (index > 0) Spacer(Modifier.height(ListItemDefaults.SegmentedGap))
@@ -116,11 +116,11 @@ private fun FilterLink(page: FilterPage, value: String, active: Boolean, index: 
         colors = ListItemDefaults.segmentedColors(containerColor = colors.surfaceControl, contentColor = colors.text),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(page.title, Modifier.padding(end = 8.dp), style = styles.ui)
-                Text(value, color = if (active) colors.textLink else colors.textMuted,
+                Text(page.title, Modifier.padding(end = Tokens.fib8), style = styles.ui)
+                Text(value, color = if (active) colors.textSelected.readableOn(colors.surfaceControl) else colors.textMuted,
                     style = styles.uiSecondary, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
             }
             PixelIcon("chevron-right", small = true, tint = colors.textMuted)
@@ -200,7 +200,7 @@ private fun <T> FilterChoices(values: List<T>, current: T, label: (T) -> String,
                     Box(Modifier.width(30.dp)) { if (checked) SelectionMark() }
                     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
                         itemVerticalAlignment = Alignment.CenterVertically) {
-                        Text(label(item), Modifier.padding(end = 8.dp), style = styles.ui)
+                        Text(label(item), Modifier.padding(end = Tokens.fib8), style = styles.ui)
                         if (checked && reverse != null) Text(if (reverse) "Descending ↑" else "Ascending ↓",
                             color = colors.textMuted, style = styles.uiSecondary)
                     }
