@@ -180,6 +180,39 @@ final class FolderProvider: DocumentProvider {
     return try file.resourceValues(forKeys: keys)
   }
 
+  func observe(_ path: String, changes: AsyncStream<Void>.Continuation) throws -> VersionObserver {
+    try VersionObserver(file: location(path), changes: changes)
+  }
+
+  func conflict(_ path: String) throws -> CloudConflict? {
+    guard inICloud else { return nil }
+    let file = try location(path)
+    guard let version = NSFileVersion.unresolvedConflictVersionsOfItem(at: file)?.first else { return nil }
+    let other = try coordinatedRead(version.url) { try Data(contentsOf: $0) }
+    return try coordinatedRead(file) { url in
+      CloudConflict(version: version, current: try Data(contentsOf: url), other: other,
+        currentSource: CloudConflict.source(NSFileVersion.currentVersionOfItem(at: url)))
+    }
+  }
+
+  func resolve(_ conflict: CloudConflict, path: String, keepBoth: Bool, vault: MobileVault) throws {
+    guard inICloud else { throw VaultError.Unavailable }
+    if keepBoth && conflict.current != conflict.other {
+      // The vault allocates a free name and reads the new file back before returning.
+      let file = try location(path)
+      guard NSFileVersion.unresolvedConflictVersionsOfItem(at: file)?.contains(conflict.version) == true,
+        try read(path: path) == conflict.current else { throw VaultError.Conflict }
+      _ = try vault.saveCopyBytes(path: path, data: conflict.other)
+    }
+    try change(path, options: []) { file in
+      let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: file) ?? []
+      try conflict.resolve(replacing: !keepBoth, unresolved: versions,
+        read: { try Data(contentsOf: file) },
+        write: { try $0.write(to: file, options: .atomic) },
+        markResolved: { $0.isResolved = true })
+    }
+  }
+
   /// Waits for iCloud to bring the file down when it is not on the phone.
   private func coordinatedRead<T>(_ url: URL, _ access: (URL) throws -> T) throws -> T {
     var failure: NSError?
@@ -195,4 +228,76 @@ final class FolderProvider: DocumentProvider {
       throw error as? VaultError ?? VaultError.Unavailable
     }
   }
+}
+
+/// Only the version and the bytes shown to the reader may be resolved.
+struct FileConflict<Version: Equatable> {
+  let version: Version
+  let current: Data
+  let other: Data
+  var currentSource = ""
+
+  func matches(draft: String?) -> Bool {
+    guard let draft else { return true }
+    return current.elementsEqual(draft.utf8)
+  }
+
+  func resolve(replacing: Bool, unresolved: [Version], read: () throws -> Data,
+    write: (Data) throws -> Void, markResolved: (Version) -> Void
+  ) throws {
+    guard unresolved.contains(version), try read() == current else { throw VaultError.Conflict }
+    if replacing && current != other {
+      try write(other)
+      do {
+        guard try read() == other else { throw VaultError.Unavailable }
+      } catch {
+        // Still inside the coordinated write, restore the original if verification failed.
+        try write(current)
+        throw error
+      }
+    }
+    markResolved(version)
+  }
+
+  var passages: (String, String) {
+    let a = String(decoding: current, as: UTF8.self)
+    let b = String(decoding: other, as: UTF8.self)
+    let common = a.commonPrefix(with: b, options: .literal)
+    return (passage(a, after: common), passage(b, after: common))
+  }
+
+  private func passage(_ text: String, after prefix: String) -> String {
+    let context = prefix.suffix(18).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last
+    let start = text.index(text.startIndex, offsetBy: prefix.count - (context?.count ?? 0))
+    let rest = text[start...]
+    let lines = rest.prefix(72).split(maxSplits: 3, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    let sample = lines.prefix(3).joined(separator: "\n")
+    return (start == text.startIndex ? "" : "…") + sample + (sample.count < rest.count ? "…" : "")
+  }
+}
+
+typealias CloudConflict = FileConflict<NSFileVersion>
+
+extension FileConflict where Version == NSFileVersion {
+  static func source(_ version: NSFileVersion?) -> String {
+    let time = version?.modificationDate?.formatted(date: .omitted, time: .standard)
+    return [version?.localizedNameOfSavingComputer, time].compactMap { $0 }.joined(separator: " · ")
+  }
+}
+
+final class VersionObserver: NSObject, NSFilePresenter {
+  let presentedItemURL: URL?
+  let presentedItemOperationQueue = OperationQueue()
+  private let changes: AsyncStream<Void>.Continuation
+
+  init(file: URL, changes: AsyncStream<Void>.Continuation) {
+    presentedItemURL = file
+    self.changes = changes
+    presentedItemOperationQueue.maxConcurrentOperationCount = 1
+  }
+
+  func presentedItemDidGain(_ version: NSFileVersion) { changes.yield() }
+  func presentedItemDidLose(_ version: NSFileVersion) { changes.yield() }
+  func presentedItemDidChange() { changes.yield() }
+  func presentedItemDidResolveConflict(_ version: NSFileVersion) { changes.yield() }
 }

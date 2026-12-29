@@ -23,6 +23,7 @@ struct FolderContents: View {
   @State private var searching = false
   @State private var lastQuery = ""
   @State private var draft: NoteDraft?
+  @State private var resolvingVersion = false
   @State private var cell: BaseCellEdit?
   @State private var reveal: String?
   @State private var expanded: Set<String> = []
@@ -71,6 +72,8 @@ struct FolderContents: View {
           }
         }
       }
+      .disabled(resolvingVersion)
+      .backgroundPreferenceValue(FileEditorBusy.self) { busy in cloudVersions(layout, busy: busy) }
       .modifier(fileOperations(layout))
     }
     .tint(Colors.text)
@@ -79,6 +82,24 @@ struct FolderContents: View {
       if value == .inactive { finishCell {} }
     }
     .alert("Couldn’t Open File", isPresented: navigation.errorAlert) {}
+  }
+
+  @ViewBuilder private func cloudVersions(_ layout: PanelLayout, busy: Bool) -> some View {
+    if folder.provider.inICloud, !folder.readOnly, let entry = navigation.document?.entry, entry.readable {
+      CloudVersions(folder: folder, entry: entry, draft: $draft, saving: $resolvingVersion,
+        available: !busy && !settings && !searching && !navigation.showingTabs && cell == nil && preview == nil) { replaced in
+        guard navigation.document?.entry.path == entry.path else { return }
+        if replaced, let draft {
+          draft.useOtherVersion { path in
+            Task { await finishEditing(draft, path: path, layout: layout) }
+          }
+        } else {
+          directory.refresh(navigation, excluding: draft)
+        }
+      }
+      .id(entry.path)
+      .id(navigation.tabs.current.id)
+    }
   }
 
   private func fileOperations(_ layout: PanelLayout) -> FileOperations {

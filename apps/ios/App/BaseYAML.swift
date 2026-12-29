@@ -87,9 +87,7 @@ struct BaseYAML: View {
         }
       }
       .alert("“\(entry.title)” changed elsewhere", isPresented: $conflict) {
-        Button("Keep Both") { save(.copy(entry, draft.text)) }
-        Button("Use the Other Version", role: .destructive) { save(.reload) }
-        Button("Keep Writing", role: .cancel) {}
+        VersionChoices(keepBoth: { save(.copy(entry, draft.text)) }, useOther: { save(.reload) })
       } message: {
         Text("The file changed while you were writing. Which version do you want to keep?")
       }

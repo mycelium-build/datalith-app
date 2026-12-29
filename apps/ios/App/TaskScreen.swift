@@ -72,6 +72,7 @@ struct TaskScreen: View {
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars) { finding = true })
     .safeAreaInset(edge: .bottom) { bottom }
     .documentTools(layout, tabletToolbar) { tools }
+    .preference(key: FileEditorBusy.self, value: editing != nil || adding || filtering || writes.pending != nil)
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
         TaskEditSheet(row: row, source: { current }, save: edit, remove: remove)

@@ -53,6 +53,7 @@ struct BaseScreen: View {
         else { yaml = true }
       }
     }
+    .preference(key: FileEditorBusy.self, value: yaml || saving)
     .fullScreenCover(isPresented: $yaml) {
       BaseYAML(entry: entry, original: source, data: data, stored: storedDraft, conflict: $conflict, save: write)
         .onChange(of: source, initial: true) { _, current in

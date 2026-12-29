@@ -77,9 +77,7 @@ struct NoteEditor: View {
       conflict = error == .Conflict
     }
     .alert("“\(draft.entry.title)” changed elsewhere", isPresented: $conflict) {
-      Button("Keep Both") { finish(copy: true) }
-      Button("Use the Other Version", role: .destructive) { draft.useOtherVersion(done: finished) }
-      Button("Keep Writing", role: .cancel) {}
+      VersionChoices(keepBoth: { finish(copy: true) }, useOther: { draft.useOtherVersion(done: finished) })
     } message: {
       Text("Another device changed this note while you were writing. Which version do you want to keep?")
     }

@@ -124,12 +124,23 @@ final class NoteDraft {
     }
   }
 
+  func settleForConflict() async -> Bool {
+    guard !finishing, error == nil else { return false }
+    let version = revision
+    await pending?.value
+    guard !finishing, error == nil, !Task.isCancelled else { return false }
+    await compareWithDisk()
+    return !finishing && error == nil && revision == version && source.utf8.elementsEqual(original.utf8)
+  }
+
   func checkForChanges() {
     guard !finishing, error != .Conflict else { return }
-    Task {
-      do { try await writer.checkForChanges() }
-      catch { if !finishing { self.error = error as? VaultError ?? .Unavailable } }
-    }
+    Task { await compareWithDisk() }
+  }
+
+  private func compareWithDisk() async {
+    do { try await writer.checkForChanges() }
+    catch { if !finishing { self.error = error as? VaultError ?? .Unavailable } }
   }
 
   func reloadFailed() {
