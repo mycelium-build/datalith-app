@@ -180,18 +180,22 @@ final class FolderProvider: DocumentProvider {
     return try file.resourceValues(forKeys: keys)
   }
 
-  func observe(_ path: String, changes: AsyncStream<Void>.Continuation) throws -> VersionObserver {
+  func observe(_ path: String, changes: AsyncStream<VersionObserver.Event>.Continuation) throws -> VersionObserver {
     try VersionObserver(file: location(path), changes: changes)
   }
 
-  func conflict(_ path: String) throws -> CloudConflict? {
-    guard inICloud else { return nil }
+  func conflicts(_ path: String) throws -> [CloudConflict] {
+    guard inICloud else { return [] }
     let file = try location(path)
-    guard let version = NSFileVersion.unresolvedConflictVersionsOfItem(at: file)?.first else { return nil }
-    let other = try coordinatedRead(version.url) { try Data(contentsOf: $0) }
-    return try coordinatedRead(file) { url in
-      CloudConflict(version: version, current: try Data(contentsOf: url), other: other,
-        currentSource: CloudConflict.source(NSFileVersion.currentVersionOfItem(at: url)))
+    let pending = NSFileVersion.unresolvedConflictVersionsOfItem(at: file) ?? []
+    guard !pending.isEmpty else { return [] }
+    let (current, source) = try coordinatedRead(file) { url in
+      (try Data(contentsOf: url), CloudConflict.source(NSFileVersion.currentVersionOfItem(at: url)))
+    }
+    return try pending.map { version in
+      let other = try coordinatedRead(version.url) { try Data(contentsOf: $0) }
+      return CloudConflict(version: version, current: current, other: other,
+        currentSource: source, modified: version.modificationDate)
     }
   }
 
@@ -236,6 +240,11 @@ struct FileConflict<Version: Equatable> {
   let current: Data
   let other: Data
   var currentSource = ""
+  var modified: Date?
+
+  func sameVersion(as otherPair: Self) -> Bool {
+    version == otherPair.version && modified == otherPair.modified && other == otherPair.other
+  }
 
   func matches(draft: String?) -> Bool {
     guard let draft else { return true }
@@ -286,18 +295,22 @@ extension FileConflict where Version == NSFileVersion {
 }
 
 final class VersionObserver: NSObject, NSFilePresenter {
+  enum Event {
+    case change, gain, resolved, lost(NSFileVersion)
+  }
+
   let presentedItemURL: URL?
   let presentedItemOperationQueue = OperationQueue()
-  private let changes: AsyncStream<Void>.Continuation
+  private let changes: AsyncStream<VersionObserver.Event>.Continuation
 
-  init(file: URL, changes: AsyncStream<Void>.Continuation) {
+  init(file: URL, changes: AsyncStream<VersionObserver.Event>.Continuation) {
     presentedItemURL = file
     self.changes = changes
     presentedItemOperationQueue.maxConcurrentOperationCount = 1
   }
 
-  func presentedItemDidGain(_ version: NSFileVersion) { changes.yield() }
-  func presentedItemDidLose(_ version: NSFileVersion) { changes.yield() }
-  func presentedItemDidChange() { changes.yield() }
-  func presentedItemDidResolveConflict(_ version: NSFileVersion) { changes.yield() }
+  func presentedItemDidGain(_ version: NSFileVersion) { changes.yield(.gain) }
+  func presentedItemDidLose(_ version: NSFileVersion) { changes.yield(.lost(version)) }
+  func presentedItemDidChange() { changes.yield(.change) }
+  func presentedItemDidResolveConflict(_ version: NSFileVersion) { changes.yield(.resolved) }
 }

@@ -34,6 +34,7 @@ struct CloudVersions: View {
   @State private var deferred = false
   @State private var failure: String?
   @State private var check = 0
+  @State private var choices = ConflictChoices<NSFileVersion>()
 
   private var active: Bool { available && phase == .active && !deferred }
 
@@ -45,7 +46,7 @@ struct CloudVersions: View {
       .onChange(of: draft == nil) { check += 1 }
       .onChange(of: draft?.error) { if draft?.error == nil { check += 1 } }
       .task(id: active ? check : 0) {
-        guard active, check > 0, !asking, !saving, failure == nil else { return }
+        guard active, check > 0, !saving, failure == nil else { return }
         await inspect()
       }
       .alert("“\(entry.title)” changed elsewhere", isPresented: $asking, presenting: conflict) { pair in
@@ -64,7 +65,7 @@ struct CloudVersions: View {
   }
 
   private func observe() async {
-    let events = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let events = AsyncStream<VersionObserver.Event>.makeStream()
     do {
       let observer = try await Task.detached { [entry, folder] in
         try folder.provider.observe(entry.path, changes: events.continuation)
@@ -73,32 +74,51 @@ struct CloudVersions: View {
       NSFileCoordinator.addFilePresenter(observer)
       defer { NSFileCoordinator.removeFilePresenter(observer) }
       check += 1
-      for await _ in events.stream { check += 1 }
+      for await event in events.stream {
+        if case .lost(let version) = event {
+          choices.lost(version)
+          if asking && conflict?.version == version { asking = false; conflict = nil }
+        }
+        check += 1
+      }
     } catch { failure = error.localizedDescription }
   }
 
   private func inspect() async {
     do {
-      let pair = try await Task.detached { [folder, entry] in
-        try folder.provider.conflict(entry.path)
+      let pending = try await Task.detached { [folder, entry] in
+        try folder.provider.conflicts(entry.path)
       }.value
-      guard !Task.isCancelled, available, !deferred, let pair else { return }
-      if pair.current == pair.other {
-        choose(pair, keepBoth: true)
+      guard !Task.isCancelled, active, !saving else { return }
+      let next = choices.next(in: pending, presenting: asking ? conflict : nil)
+      if asking {
+        if let next, conflict?.sameVersion(as: next) == true { return }
+        asking = false
+        conflict = nil
+        if next != nil { check += 1 }
         return
       }
-      if let draft {
-        guard await draft.settleForConflict(), !Task.isCancelled else { return }
-        guard pair.matches(draft: draft.source) else {
-          check += 1
-          return
-        }
-      }
-      conflict = pair
-      asking = true
+      guard let pair = next else { return }
+      await present(pair)
     } catch {
       if !Task.isCancelled { failure = error.localizedDescription }
     }
+  }
+
+  private func present(_ pair: CloudConflict) async {
+    if pair.current == pair.other {
+      choose(pair, keepBoth: true)
+      return
+    }
+    if let draft {
+      guard await draft.settleForConflict(), !Task.isCancelled else { return }
+      guard pair.matches(draft: draft.source) else {
+        check += 1
+        return
+      }
+    }
+    conflict = pair
+    asking = true
   }
 
   private func choose(_ pair: CloudConflict, keepBoth: Bool) {
@@ -117,6 +137,7 @@ struct CloudVersions: View {
         try await Task.detached { [folder, entry] in
           try folder.provider.resolve(pair, path: entry.path, keepBoth: keepBoth, vault: folder.vault)
         }.value
+        choices.resolved(pair)
         if pair.current != pair.other {
           refresh(!keepBoth && pair.matches(draft: draft?.source))
         }
@@ -136,5 +157,26 @@ struct CloudVersions: View {
     let origin = CloudConflict.source(pair.version)
     return [question, [pair.currentSource, here].filter { !$0.isEmpty }.joined(separator: "\n"),
       [origin, other].filter { !$0.isEmpty }.joined(separator: "\n")].joined(separator: "\n\n")
+  }
+}
+
+struct ConflictChoices<Version: Equatable> {
+  typealias Pair = FileConflict<Version>
+  private var settled: [Pair] = []
+
+  mutating func resolved(_ pair: Pair) {
+    if pair.modified != nil { settled.append(pair) }
+  }
+
+  mutating func lost(_ version: Version) {
+    settled.removeAll { $0.version == version }
+  }
+
+  mutating func next(in pending: [Pair], presenting: Pair?) -> Pair? {
+    // A successful resolution can precede both the loss notification and the updated list.
+    settled.removeAll { previous in !pending.contains(where: previous.sameVersion) }
+    let open = pending.filter { pair in !settled.contains(where: pair.sameVersion) }
+    if let presenting, open.contains(where: presenting.sameVersion) { return presenting }
+    return open.first
   }
 }

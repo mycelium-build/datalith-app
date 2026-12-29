@@ -44,3 +44,33 @@ import Testing
   #expect(current == "…🍐\nNext\nAnother…")
   #expect(other == "…🍎\nNext\nAnother…")
 }
+
+@Test func aNewConflictCanReuseThePreviousIdentifier() {
+  var choices = ConflictChoices<Int>()
+  let first = FileConflict(version: 3, current: Data([1]), other: Data([2]), modified: .now)
+  choices.resolved(first)
+  #expect(choices.next(in: [first], presenting: nil) == nil)
+  var later = FileConflict(version: 3, current: first.current, other: Data([4]), modified: first.modified)
+  #expect(choices.next(in: [first, later], presenting: nil)?.other == later.other)
+  later = first
+  later.modified = first.modified?.addingTimeInterval(1)
+  #expect(choices.next(in: [later], presenting: nil)?.modified == later.modified)
+  later.modified = nil
+  choices.resolved(later)
+  #expect(choices.next(in: [later], presenting: nil) != nil)
+}
+
+@Test func aVersionCanDisappearBeforeOrAfterInspection() {
+  let pair = FileConflict(version: 3, current: Data([1]), other: Data([2]), modified: .now)
+  for inspectFirst in [false, true] {
+    var choices = ConflictChoices<Int>()
+    choices.resolved(pair)
+    if inspectFirst { #expect(choices.next(in: [pair], presenting: nil) == nil) }
+    choices.lost(pair.version)
+    #expect(choices.next(in: [pair], presenting: nil) != nil)
+    #expect(choices.next(in: [], presenting: pair) == nil)
+    choices.resolved(pair)
+    #expect(choices.next(in: [], presenting: nil) == nil)
+    #expect(choices.next(in: [pair], presenting: nil) != nil)
+  }
+}
