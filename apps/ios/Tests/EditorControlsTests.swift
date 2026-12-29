@@ -37,3 +37,19 @@ import UIKit
   controls.format(.moveUp)
   #expect(editor.text == "- 🍞 Bread\n- 🍎 Apples")
 }
+
+@MainActor @Test func selectionEdgesKeepTheLastCharacterWhole() throws {
+  let editor = UITextView()
+  editor.text = "a🍎b"
+  let controls = EditorControls(path: "Fruit.md", catalog: try documentationCatalog())
+  controls.connect(editor)
+  editor.selectedRange = NSRange(location: 1, length: 0)
+  controls.toggleSelection()
+  controls.move(.left, edge: .start)
+  controls.move(.right, edge: .end)
+  #expect(editor.selectedRange == NSRange(location: 0, length: 3))
+  controls.move(.right, edge: .start)
+  controls.move(.right, edge: .start)
+  controls.move(.left, edge: .end)
+  #expect(editor.selectedRange == NSRange(location: 1, length: 2))
+}

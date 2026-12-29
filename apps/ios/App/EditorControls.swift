@@ -12,6 +12,8 @@ final class EditorControls {
   private(set) var suggestions: [LinkSuggestion] = []
   private(set) var pad = false
   private(set) var selecting = false
+  private(set) var hasSelection = false
+  private(set) var canShrink = false
   private(set) var undoable = false
   private(set) var redoable = false
   private(set) var indentation = ListIndentation(canIndent: false, canOutdent: false)
@@ -53,6 +55,8 @@ final class EditorControls {
     redoable = editor.undoManager?.canRedo == true
     let range = editor.selectedRange
     guard range.location != NSNotFound else { return }
+    hasSelection = range.length > 0
+    canShrink = hasSelection && (editor.text as NSString).rangeOfComposedCharacterSequence(at: range.location).length < range.length
     let start = UInt32(range.location)
     let end = UInt32(NSMaxRange(range))
     let source = editor.text ?? ""
@@ -118,16 +122,42 @@ final class EditorControls {
     anchor = selecting ? editor?.selectedRange.location : nil
   }
 
-  func move(_ direction: UITextLayoutDirection) {
+  enum Edge { case start, end }
+
+  func move(_ direction: UITextLayoutDirection, edge: Edge? = nil) {
     guard let editor else { return }
     let range = editor.selectedRange
-    let current = anchor == NSMaxRange(range) ? range.location : NSMaxRange(range)
+    let movingStart = edge == .start || (edge == nil && anchor == NSMaxRange(range))
+    let current = movingStart ? range.location : NSMaxRange(range)
     guard let cursor = editor.position(from: editor.beginningOfDocument, offset: current),
       let next = editor.position(from: cursor, in: direction, offset: 1) else { return }
-    let offset = editor.offset(from: editor.beginningOfDocument, to: next)
-    let start = anchor ?? offset
-    editor.selectedRange = NSRange(location: min(start, offset), length: abs(start - offset))
+    var offset = editor.offset(from: editor.beginningOfDocument, to: next)
+    let fixed: Int
+    switch edge {
+    case .start:
+      fixed = NSMaxRange(range)
+      let limit = range.length == 0 ? fixed : (editor.text as NSString).rangeOfComposedCharacterSequence(at: fixed - 1).location
+      offset = min(offset, limit)
+    case .end:
+      fixed = range.location
+      let limit = range.length == 0 ? fixed : NSMaxRange((editor.text as NSString).rangeOfComposedCharacterSequence(at: fixed))
+      offset = max(offset, limit)
+    case nil:
+      fixed = anchor ?? offset
+    }
+    editor.selectedRange = NSRange(location: min(fixed, offset), length: abs(fixed - offset))
     editor.scrollRangeToVisible(NSRange(location: offset, length: 0))
+  }
+
+  func selectAll() { editor?.selectAll(nil) }
+  func copy() { editor?.copy(nil) }
+  func cut() {
+    editor?.cut(nil)
+    if selecting { toggleSelection() }
+  }
+  func paste() {
+    editor?.paste(nil)
+    if selecting { toggleSelection() }
   }
 
   func deleteLine() {

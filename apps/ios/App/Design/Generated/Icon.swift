@@ -29,6 +29,7 @@ enum Icon: String, CaseIterable {
   case columns
   case contrast
   case copy
+  case cut
   case download
   case ellipsis
   case enter
@@ -68,6 +69,7 @@ enum Icon: String, CaseIterable {
   case panelRightFilled = "panel-right-filled"
   case panelRight = "panel-right"
   case paperclip
+  case paste
   case pen
   case plus
   case quote
@@ -119,6 +121,7 @@ enum Icon: String, CaseIterable {
     .columns: "       /xxxxxxx/x  x  x/x  x  x/x  x  x/xxxxxxx/       ",
     .contrast: "  xxx  / x  xx /x   xxx/x   xxx/x   xxx/ x  xx /  xxx  ",
     .copy: "xxxxx  /x   x  /x xxxxx/x x   x/x x   x/  x   x/  xxxxx",
+    .cut: "x     x/ x   x /  x x  /   x   / xx xx /x x x x/ xx xx ",
     .download: "   x   /   x   / xsxsx /  xxx  /   x   /x     x/xxxxxxx",
     .ellipsis: "       /       /       /x  x  x/       /       /       ",
     .enter: "      x/      x/  x   x/ xs   x/xxxxxxx/ xs    /  x    ",
@@ -158,6 +161,7 @@ enum Icon: String, CaseIterable {
     .panelRightFilled: "xxxxxxx/x   xxx/x   xxx/x   xxx/x   xxx/x   xxx/xxxxxxx",
     .panelRight: "xxxxxxx/x   x x/x   x x/x   x x/x   x x/x   x x/xxxxxxx",
     .paperclip: "  xxx  / x   x / x x x / x x x / x x x / x x x /  xx x ",
+    .paste: "  xxx  /xxx xxx/x     x/x xxx x/x     x/x xxx x/xxxxxxx",
     .pen: "    x  /   x x /  x   x/ x   x /xs  x  /xssx   /xxx    ",
     .plus: "       /   x   /   x   / xxxxx /   x   /   x   /       ",
     .quote: "x      /x xxxxx/x      /x xxxx /x      /x xxxxx/x      ",
