@@ -161,8 +161,7 @@ internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
     val space = with(androidx.compose.ui.platform.LocalDensity.current) { (height / 2).toDp() }
     val bottom = if (form == null) pageBottom() else Tokens.fib8
     val insets = when {
-        form == null -> Modifier
-        form.option == Option.Date -> Modifier.navigationBarsPadding()
+        form == null || form.option == Option.Date -> Modifier
         else -> Modifier.navigationBarsPadding().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.imeAnimationTarget))
     }
     BoxWithConstraints(Modifier.fillMaxSize().listInsets().then(insets)) {
@@ -332,16 +331,16 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, adde
     Row(Modifier.fillMaxWidth().clickable(enabled = writable, onClick = edit)
         .padding(start = Tokens.fib21 * row.depth.toInt(), top = Tokens.fib3, bottom = Tokens.fib3)) {
         TaskMark(row.done, Modifier.size(Tokens.rowAndroid), enabled = writable, toggle = toggle)
-        if (row.priority.isNotEmpty()) Text(row.priority, Modifier.padding(top = Tokens.fib13, end = Tokens.fib8),
+        if (row.priority.isNotEmpty()) Text(row.priority, Modifier.alignByBaseline().padding(top = 12.dp, end = Tokens.fib8),
             color = priorityColor(row.priority), style = styles.uiStrong)
-        Column(Modifier.weight(1f).padding(vertical = Tokens.fib13)) {
+        Column(Modifier.weight(1f).alignByBaseline().padding(vertical = 12.dp)) {
             var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
             val ink = if (row.done) colors.textMuted else colors.text
             Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.description)), Modifier.strike(row.done, ink) { layout },
                 color = ink, onTextLayout = { layout = it })
             if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = styles.uiSecondary)
         }
-        Column(Modifier.padding(top = Tokens.fib13, start = Tokens.fib8, end = Tokens.fib8), horizontalAlignment = Alignment.End) {
+        Column(Modifier.alignByBaseline().padding(top = 12.dp, start = Tokens.fib8, end = Tokens.fib8), horizontalAlignment = Alignment.End) {
             if (row.due.isNotEmpty()) {
                 val overdue = !row.done && row.due < LocalDate.now().toString()
                 val danger = if (added) colors.danger.readableOn(colors.accent.copy(alpha = .18f).compositeOver(colors.surface))
@@ -366,7 +365,8 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, adde
 
 @Composable
 private fun TaskStatus(parsed: TaskList, options: TaskOptions) {
-    Text(parsed.progress.replace("complete", "done"), Modifier.padding(vertical = Tokens.fib2), colors.textMuted, style = styles.caption)
+    Text(parsed.progress.replace("complete", "done"), Modifier.padding(top = Tokens.fib2, bottom = Tokens.fib8 + Tokens.fib2),
+        colors.textMuted, style = styles.caption)
     FilterChips(options.filters)
     if (parsed.rows.isEmpty()) Text("No tasks found.", Modifier.padding(vertical = Tokens.fib13), color = colors.textMuted)
     if (parsed.parseErrors.isNotEmpty()) Text("Unreadable lines: " +

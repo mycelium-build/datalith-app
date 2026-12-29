@@ -110,14 +110,15 @@ internal fun TaskComposer(editor: TaskEditor, form: TaskForm, rows: List<TaskRow
     }
     val padding = if (compact) 1.dp else Tokens.fib8
     Column(modifier.then(if (compact) Modifier else Modifier.centeredWidth())
-        .verticalScroll(rememberScrollState()).padding(vertical = padding)) {
+        .verticalScroll(rememberScrollState()).padding(top = padding, bottom = if (option == Option.Date) 0.dp else padding)) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), shape = RoundedCornerShape(28.dp),
             color = colors.surfaceControl, contentColor = colors.text, shadowElevation = Tokens.fib3) {
             FlowRow(Modifier.padding(horizontal = Tokens.fib8, vertical = padding),
                 itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth(if (compact) .43f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    FilledTonalIconButton(form::discard, enabled = !form.busy, colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = colors.text.copy(alpha = .06f), contentColor = colors.text)) {
+                    FilledTonalIconButton(form::discard, Modifier.offset(x = (-4).dp), enabled = !form.busy,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = colors.text.copy(alpha = .06f), contentColor = colors.text)) {
                         PixelIcon("close", "Cancel")
                     }
                     TaskInput(form, focus, Modifier.weight(1f)) { editor.confirm(true) }
@@ -145,7 +146,11 @@ internal fun TaskComposer(editor: TaskEditor, form: TaskForm, rows: List<TaskRow
                 }
             }
         }
-        if (option == Option.Date) TaskCalendar(form.fields.due, form::choose)
+        if (option == Option.Date) {
+            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).navigationBarsPadding()) {
+                TaskCalendar(form.fields.due, form::choose)
+            }
+        }
     }
 }
 

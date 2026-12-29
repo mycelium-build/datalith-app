@@ -41,6 +41,7 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             Column(Modifier.heightIn(max = maxHeight * .84f).padding(horizontal = Tokens.marginAndroid).centeredWidth()) {
                 FilterHeader(page, options) { page = null }
+                Spacer(Modifier.height(Tokens.fib8))
                 key(page) {
                     when (page) {
                         FilterPage.Project -> FilterChoices(listOf("") + projects, options.project,
@@ -66,7 +67,9 @@ private fun FilterHeader(page: FilterPage?, options: TaskOptions, back: () -> Un
     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         if (page != null) {
-            FilledTonalIconButton(back) { PixelIcon("chevron-left", "Back to filters", small = true) }
+            FilledTonalIconButton(back, Modifier.offset(x = (-4).dp)) {
+                PixelIcon("chevron-left", "Back to filters", small = true)
+            }
         }
         Text(page?.title ?: "Filter", Modifier.weight(1f).semantics { heading() }, style = styles.uiSection)
         if (page == null) {
