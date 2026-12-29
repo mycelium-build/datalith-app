@@ -11,12 +11,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import build.mycelium.datalith.core.NoteAction.*
 
+private val LocalPadHeight = compositionLocalOf { Tokens.barAndroid }
+
 @Composable
-fun Gamepad(field: SourceField, draft: Draft, height: androidx.compose.ui.unit.Dp) {
+fun Gamepad(field: SourceField, draft: Draft, height: Dp) {
+    val small = height > 0.dp && height < 338.dp
+    val padding = if (small) Tokens.fib8 else Tokens.fib13
+    val gap = if (small) Tokens.fib5 else Tokens.fib8
+    val row = if (small) ((height - padding * 2 - gap * 4) / 5).coerceIn(Tokens.rowAndroid, Tokens.barAndroid)
+        else Tokens.barAndroid
+    CompositionLocalProvider(LocalPadHeight provides row) {
+        PadLayout(field, draft, height, padding, gap)
+    }
+}
+
+@Composable
+private fun PadLayout(field: SourceField, draft: Draft, height: Dp, padding: Dp, gap: Dp) {
     var selecting by remember { mutableStateOf(false) }
     val start = minOf(draft.start, draft.end).toUInt()
     val end = maxOf(draft.start, draft.end).toUInt()
@@ -25,8 +40,8 @@ fun Gamepad(field: SourceField, draft: Draft, height: androidx.compose.ui.unit.D
     Column(
         Modifier.fillMaxWidth().background(colors.surfaceSidebar, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom))
-            .then(if (height > 0.dp) Modifier.height(height) else Modifier.heightIn(max = 350.dp)).verticalScroll(rememberScrollState()).padding(Tokens.fib13),
-        verticalArrangement = Arrangement.spacedBy(Tokens.fib8),
+            .then(if (height > 0.dp) Modifier.height(height) else Modifier.heightIn(max = 350.dp)).verticalScroll(rememberScrollState()).padding(padding),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
             Box(Modifier.weight(3f)) { HeadingMenu(field, heading) }
@@ -40,7 +55,7 @@ fun Gamepad(field: SourceField, draft: Draft, height: androidx.compose.ui.unit.D
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Formatting(field, Modifier.weight(3f))
+            Formatting(field, Modifier.weight(3f), gap)
             Spacer(Modifier.weight(.8f))
             CursorPad(field, selecting, Modifier.weight(3f))
         }
@@ -77,9 +92,9 @@ private fun HeadingMenu(field: SourceField, current: NoteAction?) {
 }
 
 @Composable
-private fun Formatting(field: SourceField, modifier: Modifier) {
+private fun Formatting(field: SourceField, modifier: Modifier, gap: Dp) {
     var more by remember { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
         PadGroup {
             PadKey("list", "Bullets") { field.action(BULLET) }
             PadKey("list-ordered", "Numbered list") { field.action(NUMBER) }
@@ -130,7 +145,7 @@ private fun CursorPad(field: SourceField, selecting: Boolean, modifier: Modifier
 private fun PadGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val keyColor = if (colors.dark) colors.text.copy(alpha = .14f) else colors.surfaceBar
     Surface(modifier, color = keyColor, contentColor = colors.text, shape = RoundedCornerShape(12.dp)) {
-        Row(Modifier.heightIn(min = Tokens.barAndroid), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5,
+        Row(Modifier.heightIn(min = LocalPadHeight.current), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5,
             Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
@@ -165,7 +180,7 @@ private fun RowScope.PadKey(icon: String, label: String, repeat: Boolean = false
     val perform by rememberUpdatedState(action)
     var down by remember { mutableStateOf(false) }
     val fill = if (down) colors.selection else androidx.compose.ui.graphics.Color.Transparent
-    Box(Modifier.weight(1f).heightIn(min = Tokens.barAndroid).background(fill)
+    Box(Modifier.weight(1f).heightIn(min = LocalPadHeight.current).background(fill)
         .semantics { role = Role.Button; onClick { tick(); perform(); true } }
         .pointerInput(icon) {
             detectTapGestures(onPress = {

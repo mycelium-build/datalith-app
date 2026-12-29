@@ -8,6 +8,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.text.*
@@ -47,7 +50,8 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
         mutableStateOf(TextFieldValue(previous, TextRange(0, previous.length)))
     }
     var raised by remember { mutableStateOf(query.text.isNotEmpty()) }
-    val height by animateFloatAsState(if (raised) 1f else .5f, tween(300))
+    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
+    val height by animateFloatAsState(if (raised || shortWindow) 1f else .5f, tween(300))
     val focus = remember { FocusRequester() }
     val term = query.text.trim()
     var results by remember(folder) { mutableStateOf("" to emptyList<SearchRow>()) }
