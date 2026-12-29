@@ -47,6 +47,7 @@ enum class Deadline(val label: String) {
 }
 
 class TaskOptions {
+    var filterOpen by mutableStateOf(false)
     var status by mutableStateOf(TextKey.ALL)
     var priority by mutableStateOf("")
     var project by mutableStateOf("")
@@ -169,6 +170,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
         }
         item { Spacer(Modifier.height(maxOf(bottom, space))) }
     }
+    if (options.filterOpen) TaskFilters(options, allTasks(source)) { options.filterOpen = false }
     if (adding) NewTask(page, allTasks(source), {
         options.clearFilters()
         find.close()
@@ -186,10 +188,10 @@ private fun allTasks(source: String) = remember(source) {
 fun TaskTools(page: Page, add: () -> Unit) {
     val folder = LocalFiles.current.folder
     val options = folder.ui.tabs.current.taskOptions(page.entry.path)
-    var filter by remember { mutableStateOf(false) }
-    Box {
-        FilterButton(options.active) { filter = true }
-        if (filter) TaskFilters(options, allTasks(page.text.orEmpty())) { filter = false }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    FilterButton(options.active) {
+        focus.clearFocus()
+        options.filterOpen = true
     }
     if (folder.writable) IconButton(add) { PixelIcon("todo-plus", "Add a Task") }
 }

@@ -68,57 +68,6 @@ private fun <T> Choices(values: Map<T, String>, selected: T, reverse: Boolean? =
 }
 
 @Composable
-fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
-    val sort = mapOf(TextKey.FILE_ORDER to "File order", TextKey.PRIORITY to "Priority", TextKey.DATE to "Created",
-        TextKey.DUE_DATE to "Due Date", TextKey.DESCRIPTION to "Description", TextKey.PROJECT to "Project",
-        TextKey.CONTEXT to "Context")
-    val projects = rows.tags("+")
-    val contexts = rows.tags("@")
-    FilterMenu(close) { page, go ->
-        if (page.isNotEmpty()) MenuPage(page) { go("") }
-        when (page) {
-            "Project" -> Choices(mapOf("" to "All") + projects.associateWith { it }, options.project) { options.project = it }
-            "Context" -> Choices(mapOf("" to "All") + contexts.associateWith { it }, options.context) { options.context = it }
-            "Due Date" -> Choices(Deadline.entries.associateWith { it.label }, options.due) { options.due = it }
-            "Sort By" -> Choices(sort, options.sort, options.reverse) {
-                options.reverse = options.sort == it && !options.reverse
-                options.sort = it
-            }
-            else -> {
-                TaskSegments(options)
-                if (projects.isNotEmpty()) OptionRow("Project", options.project.ifEmpty { "All" }) { go("Project") }
-                if (contexts.isNotEmpty()) OptionRow("Context", options.context.ifEmpty { "All" }) { go("Context") }
-                OptionRow("Due Date", options.due.label) { go("Due Date") }
-                HorizontalDivider()
-                OptionRow("Sort By", sort.getValue(options.sort) + " · " + direction(options.reverse)) { go("Sort By") }
-                if (options.active) TextButton(options::reset) { Text("Reset") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TaskSegments(options: TaskOptions) {
-    val tick = selectionTick()
-    Text("Show", style = styles.uiSecondary, color = colors.textMuted)
-    val states = listOf(TextKey.ALL, TextKey.INCOMPLETE, TextKey.COMPLETED)
-    Segments(listOf("All", "To Do", "Done"), states.indexOf(options.status)) { options.status = states[it] }
-    Text("Priority", style = styles.uiSecondary, color = colors.textMuted)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        priorities.forEach { p ->
-            val active = p == options.priority
-            TextButton({ if (!active) tick(); options.priority = p }, Modifier.weight(1f),
-                contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(
-                    containerColor = if (active) colors.accent else colors.surfaceSunken,
-                    contentColor = if (active) colors.textOnAccent else priorityColor(p))) {
-                Text(p.ifEmpty { "All" })
-            }
-            if (p.isEmpty()) VerticalDivider(Modifier.padding(horizontal = 6.dp).height(24.dp))
-        }
-    }
-}
-
-@Composable
 fun BaseMenu(data: BaseData, options: BaseOptions, writable: Boolean, close: () -> Unit, yaml: () -> Unit) {
     val fields = data.names.indices.associateWith { data.names[it] }
     val sort = mapOf(-1 to "From File") + fields
