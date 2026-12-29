@@ -19,7 +19,9 @@ internal fun AppMenu(
 ) {
     DropdownMenu(expanded, onDismissRequest, modifier, offset = offset, scrollState = scrollState,
         shape = MaterialTheme.shapes.large, containerColor = colors.surfaceControl) {
-        MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = styles.ui)) { content() }
+        MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = styles.ui)) {
+            CompositionLocalProvider(LocalContentColor provides colors.text) { content() }
+        }
     }
 }
 
@@ -41,7 +43,10 @@ fun MenuPage(title: String, back: () -> Unit) {
 @Composable
 fun OptionRow(title: String, value: String, inset: Boolean = true, open: () -> Unit) {
     DropdownMenuItem({
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+        if (largeInterfaceText) Column(Modifier.padding(vertical = Tokens.fib8)) {
+            Text(title, color = colors.text, style = styles.ui)
+            Text(value, color = colors.textMuted, style = styles.uiSecondary)
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
             Text(title, color = colors.text, style = styles.ui)
             Text(value, Modifier.weight(1f), color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End, style = styles.uiSecondary)

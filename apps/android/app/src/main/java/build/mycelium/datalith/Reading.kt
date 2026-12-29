@@ -123,6 +123,7 @@ private fun PropertyIssue(reader: Reader, message: String) {
 
 @Composable
 private fun Properties(reader: Reader, properties: List<Field>) {
+    val nameWidth = if (largeInterfaceText) .45f else 1f / 3
     Column(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
         .background(colors.surfaceSunken).padding(horizontal = Tokens.fib13)) {
         properties.forEachIndexed { index, property ->
@@ -130,10 +131,10 @@ private fun Properties(reader: Reader, properties: List<Field>) {
             Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.fib5),
                 verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalGroup provides (index + 1 to 0)) {
-                    Text(highlighted(androidx.compose.ui.text.AnnotatedString(property.name)), Modifier.weight(1f), color = colors.textMuted)
+                    Text(highlighted(androidx.compose.ui.text.AnnotatedString(property.name)), Modifier.weight(nameWidth), color = colors.textMuted)
                 }
                 val tags = property.name.equals("tags", true)
-                FlowRow(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5),
+                FlowRow(Modifier.weight(1f - nameWidth), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5),
                     verticalArrangement = Arrangement.spacedBy(Tokens.fib3)) {
                     if (property.items.isEmpty()) Text("–")
                     property.items.forEachIndexed { i, part ->

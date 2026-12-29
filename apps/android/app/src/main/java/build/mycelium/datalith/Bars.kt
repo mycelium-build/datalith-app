@@ -115,7 +115,8 @@ fun BoxScope.NavigationBars(
                 var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                 IconButton(onClick = { openTabs(origin) }, Modifier.onGloballyPositioned { origin = it.boundsInWindow().center }.semantics { contentDescription = "Open notes" }) {
                     Box(Modifier.size(Tokens.iconMd).border(Tokens.focusWidth, colors.text), Alignment.Center) {
-                        Text(tabs.all.size.toString(), style = styles.caption)
+                        val size = with(LocalDensity.current) { styles.caption.fontSize.value.dp.toSp() }
+                        Text(tabs.all.size.toString(), style = styles.caption.copy(fontSize = size, lineHeight = size))
                     }
                 }
             }

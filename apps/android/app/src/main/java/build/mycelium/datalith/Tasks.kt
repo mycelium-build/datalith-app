@@ -327,10 +327,13 @@ fun priorityColor(priority: String) = when (priority) {
 
 @Composable
 private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, added: Boolean, edit: () -> Unit, toggle: () -> Unit) {
+    val stacked = largeInterfaceText
     HorizontalDivider(color = colors.hairline)
     Row(Modifier.fillMaxWidth().clickable(enabled = writable, onClick = edit)
         .padding(start = Tokens.fib21 * row.depth.toInt(), top = Tokens.fib3, bottom = Tokens.fib3)) {
-        TaskMark(row.done, Modifier.size(Tokens.rowAndroid), enabled = writable, toggle = toggle)
+        val firstLine = with(androidx.compose.ui.platform.LocalDensity.current) { styles.ui.lineHeight.toDp() }
+        val mark = Modifier.width(Tokens.rowAndroid).height(maxOf(Tokens.rowAndroid, firstLine + 24.dp))
+        TaskMark(row.done, mark, enabled = writable, toggle = toggle)
         if (row.priority.isNotEmpty()) Text(row.priority, Modifier.alignByBaseline().padding(top = 12.dp, end = Tokens.fib8),
             color = priorityColor(row.priority), style = styles.uiStrong)
         Column(Modifier.weight(1f).alignByBaseline().padding(vertical = 12.dp)) {
@@ -339,16 +342,10 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, adde
             Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.description)), Modifier.strike(row.done, ink) { layout },
                 color = ink, onTextLayout = { layout = it })
             if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = styles.uiSecondary)
+            if (stacked) TaskDates(row, added)
         }
-        Column(Modifier.alignByBaseline().padding(top = 12.dp, start = Tokens.fib8, end = Tokens.fib8), horizontalAlignment = Alignment.End) {
-            if (row.due.isNotEmpty()) {
-                val overdue = !row.done && row.due < LocalDate.now().toString()
-                val danger = if (added) colors.danger.readableOn(colors.accent.copy(alpha = .18f).compositeOver(colors.surface))
-                    else colors.danger
-                Text(shortDate(row.due), style = styles.uiSecondary, color = if (overdue) danger else colors.text)
-            }
-            if (row.date.isNotEmpty()) Text("created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
-        }
+        if (!stacked) TaskDates(row, added, Modifier.alignByBaseline()
+            .padding(top = 12.dp, start = Tokens.fib8, end = Tokens.fib8))
         if (row.hasChildren) {
             val folded = row.line in options.collapsed
             IconButton(
@@ -362,6 +359,19 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, adde
     }
 }
 
+
+@Composable
+private fun TaskDates(row: TaskRow, added: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = if (largeInterfaceText) Alignment.Start else Alignment.End) {
+        if (row.due.isNotEmpty()) {
+            val overdue = !row.done && row.due < LocalDate.now().toString()
+            val danger = if (added) colors.danger.readableOn(colors.accent.copy(alpha = .18f).compositeOver(colors.surface))
+                else colors.danger
+            Text(shortDate(row.due), style = styles.uiSecondary, color = if (overdue) danger else colors.text)
+        }
+        if (row.date.isNotEmpty()) Text("created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
+    }
+}
 
 @Composable
 private fun TaskStatus(parsed: TaskList, options: TaskOptions) {

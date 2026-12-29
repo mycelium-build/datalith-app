@@ -114,6 +114,8 @@ fun ConfirmButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     }
 }
 
+internal val largeInterfaceText: Boolean @Composable get() = LocalDensity.current.fontScale >= 1.3f
+
 @Composable
 fun PixelIcon(name: String, label: String? = null, tint: Color = LocalContentColor.current, small: Boolean = false, large: Boolean = false) {
     val rows = remember(name) { pixelIcons.getValue(if (name in pixelIcons) name else "file").split('/') }
