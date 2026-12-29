@@ -30,9 +30,22 @@ struct FileOperations: ViewModifier {
   @State private var checks: [String: String] = [:]
   @State private var notices: [FileNotice] = []
 
+  private var fileTitleWidth: CGFloat {
+    guard layout.phone || layout.duoBar, let entry = navigation.document?.entry else { return 0 }
+    let buttons: CGFloat = entry.icon == "note" ? 1 : 2
+    if layout.phone { return layout.size.width - 2 * Tokens.marginIos - buttons * Tokens.barIos }
+    // Use the resting panel, never the reader's animated width.
+    let panel = navigation.panel(layout)
+    guard panel != .files else { return 0 }
+    let statusArea: CGFloat = 221
+    let trailing = panel == .outline ? layout.width(.outline) + 10 : statusArea
+    let tools: CGFloat = editing || entry.icon == "image" ? 0 : buttons * 52 - 4 + Tokens.fib13
+    return layout.size.width - 82 - trailing - 48 - tools - Tokens.fib13
+  }
+
   func body(content: Content) -> some View {
     content
-      .environment(\.phoneWidth, layout.phone ? layout.size.width : 0)
+      .environment(\.fileTitleWidth, fileTitleWidth)
       .environment(\.fileCommands, FileCommands(readOnly: folder.readOnly, perform: perform))
       .disabled(busy)
       .overlay { if busy { ProgressView() } }

@@ -35,7 +35,16 @@ struct NoteToolbar: ToolbarContent {
       ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) { history }
     }
     if !editing { editTools }
-    if layout.duoBar { outlineToggle(.topBarPinnedTrailing) }
+    if layout.duoBar {
+      ToolbarItem(placement: .topBarPinnedTrailing) {
+        GlassIsland(size: 48) {
+          toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+            .disabled(tabs.current.document?.headings == nil)
+        }
+        .padding(.leading, Tokens.fib13)
+      }
+      .sharedBackgroundVisibility(.hidden)
+    }
     if !layout.duoBar {
       if #available(iOS 27.1, *) {
         tabCount.axisBehavior(.verticalPreferred)

@@ -24,7 +24,7 @@ struct FileCommands {
 }
 
 extension EnvironmentValues {
-  @Entry var phoneWidth: CGFloat = 0
+  @Entry var fileTitleWidth: CGFloat = 0
   @Entry var fileCommands: FileCommands?
 }
 
@@ -38,7 +38,7 @@ extension Entry {
 }
 
 struct FileTitle: View {
-  @Environment(\.phoneWidth) private var width
+  @Environment(\.fileTitleWidth) private var width
   @Environment(\.dynamicTypeSize) private var size
   let entry: Entry
   var spacing: CGFloat = Tokens.fib13
@@ -49,9 +49,7 @@ struct FileTitle: View {
     guard width > 0 else { return false }
     let font = TypeStyle.noteTitle.uiFont(at: size)
     let label = (entry.displayTitle as NSString).size(withAttributes: [.font: font])
-    let tools = entry.icon == "note" ? Tokens.barIos : 2 * Tokens.barIos
-    return label.height <= Tokens.rowIos && label.width + Tokens.iconSm + Tokens.fib8
-      + 2 * Tokens.marginIos + tools < width
+    return label.height <= Tokens.rowIos && label.width + Tokens.iconSm + Tokens.fib8 < width
   }
 
   var body: some View {
