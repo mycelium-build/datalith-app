@@ -167,9 +167,11 @@ struct TaskScreen: View {
     }
     .popover(isPresented: $filtering) {
       let popover = layout.tablet || layout.split
+      let height: CGFloat = 420
       FilterTasks(filters: Binding(get: { filters }, set: setFilters), tags: tags)
+        .frame(idealHeight: height, maxHeight: popover ? height : nil)
         .presentationCompactAdaptation(popover ? .popover : .sheet)
-        .presentationDetents([.height(420)])
+        .presentationDetents([.height(height)])
         .presentationDragIndicator(popover ? .automatic : .visible)
         .onChange(of: filters) { Feedback.select() }
     }

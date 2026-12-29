@@ -44,9 +44,12 @@ struct TaskCalendar: UIViewRepresentable {
 }
 
 struct FilterTasks: View {
+  @Environment(\.displayScale) private var scale
+  @Environment(\.colorScheme) private var scheme
   @Binding var filters: TaskFilters
   let tags: [String]
   private let sorts: [TextKey] = [.fileOrder, .priority, .date, .dueDate, .description, .project, .context]
+  private var card: Color? { scheme == .light ? Colors.surfaceControl : nil }
 
   var body: some View {
     NavigationStack {
@@ -56,9 +59,10 @@ struct FilterTasks: View {
             Text($0 == .incomplete ? "To Do" : "Done")
           }
           segments("Priority", $filters.priority, all: "", values: Array(priorities.dropFirst())) {
-            Text($0)
+            priorityLetter($0)
           }
         }
+        .listRowBackground(card)
         Section {
           tagsPicker("Project", "+", $filters.project)
           tagsPicker("Context", "@", $filters.context)
@@ -66,6 +70,7 @@ struct FilterTasks: View {
             choices($filters.deadline, all: .all, values: TaskFilters.Deadline.allCases) { $0.rawValue }
           }
         }
+        .listRowBackground(card)
         Section {
           page("Sort By", sortName(filters.sort) + (filters.reverse ? " ↑" : " ↓"),
             active: filters.sort != .fileOrder || filters.reverse) {
@@ -79,7 +84,10 @@ struct FilterTasks: View {
             }
           }
         }
+        .listRowBackground(card)
       }
+      .scrollContentBackground(.hidden)
+      .background(Colors.surface)
       .listSectionSpacing(.compact)
       .contentMargins(.top, Tokens.fib8, for: .scrollContent)
       .navigationTitle("Filter")
@@ -102,7 +110,8 @@ struct FilterTasks: View {
       }
     }
     .tint(.primary)
-    .frame(idealWidth: 364, idealHeight: 432)
+    .frame(idealWidth: 364)
+    .presentationBackground(Colors.surface)
   }
 
   private func sortName(_ key: TextKey) -> String {
@@ -114,8 +123,23 @@ struct FilterTasks: View {
     }
   }
 
-  private func segments<T: Hashable>(_ title: LocalizedStringKey, _ binding: Binding<T>,
-    all: T, values: [T], label: @escaping (T) -> Text
+  // Segmented pickers discard the foreground style of a text label.
+  private func priorityLetter(_ value: String) -> some View {
+    let letter = Text(value).font(.subheadline.weight(.semibold))
+      .foregroundStyle(priorityInk(value)).environment(\.colorScheme, scheme)
+    let renderer = ImageRenderer(content: letter)
+    renderer.scale = scale
+    return Group {
+      if let image = renderer.uiImage {
+        Image(uiImage: image.withRenderingMode(.alwaysOriginal)).accessibilityLabel(value)
+      } else {
+        Text(value)
+      }
+    }
+  }
+
+  private func segments<T: Hashable, Label: View>(_ title: LocalizedStringKey, _ binding: Binding<T>,
+    all: T, values: [T], @ViewBuilder label: @escaping (T) -> Label
   ) -> some View {
     LabeledContent(title) {
       HStack(spacing: Tokens.fib8) {
@@ -126,7 +150,7 @@ struct FilterTasks: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .fixedSize()
+        .frame(width: Tokens.rowIos)
         Picker(title, selection: Binding<T?>(get: {
           binding.wrappedValue == all ? nil : binding.wrappedValue
         }, set: { binding.wrappedValue = $0 ?? all })) {
@@ -134,10 +158,11 @@ struct FilterTasks: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        .frame(maxWidth: 5 * Tokens.fib34)
       }
     }
     .listRowInsets(.vertical, Tokens.fib5)
-    .listRowInsets(.horizontal, Tokens.fib13)
+    .listRowInsets(.horizontal, Tokens.marginIos)
   }
 
   private func tagsPicker(_ title: LocalizedStringKey, _ prefix: String, _ value: Binding<String>) -> some View {
@@ -158,10 +183,11 @@ struct FilterTasks: View {
     } label: {
       LabeledContent(title) {
         Text(value).lineLimit(2).multilineTextAlignment(.trailing)
-          .foregroundStyle(active ? Colors.textLink : .secondary)
+          .foregroundStyle(active ? Colors.textSelected : Colors.textMuted)
           .fontWeight(active ? .semibold : .regular)
       }
     }
+    .listRowInsets(.horizontal, Tokens.marginIos)
   }
 
   @ViewBuilder private func choices<T: Hashable>(_ binding: Binding<T>, all: T, values: [T],
