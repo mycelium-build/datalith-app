@@ -98,7 +98,7 @@ struct NoteToolbar: ToolbarContent {
     if layout.split {
       ToolbarItem(placement: .principal) {
         TabletBar(toolbar: self, tools: controls)
-          .frame(width: layout.size.width - (editing ? 76 : 132), height: Tokens.barIos)
+          .frame(width: layout.size.width - 76, height: Tokens.barIos)
           .buttonStyle(.plain)
       }.sharedBackgroundVisibility(.hidden)
     } else {
@@ -113,13 +113,13 @@ struct NoteToolbar: ToolbarContent {
       if !editing && hasNote {
         ToolbarItem(placement: .topBarTrailing) { pen }
       }
+      if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }
       outlineToggle(.topBarTrailing)
       if !editing { create(.topBarTrailing) }
     }
-    if !editing { ToolbarItem(placement: .topBarPinnedTrailing) { magnifier } }
   }
 
-  private var magnifier: some View {
+  fileprivate var magnifier: some View {
     Button(action: search) { Label { Text("Search the Vault") } icon: { PixelIcon(.search) } }.accessibilityLabel("Search the Vault")
   }
 
@@ -224,6 +224,7 @@ private struct TabletBar<Tools: View>: View {
         GlassIsland {
           tools
           if !toolbar.editing && toolbar.hasNote { toolbar.pen }
+          if !toolbar.editing { toolbar.magnifier }
           toolbar.toggle(.outline, "Outline", .panelRight, .panelRightFilled)
             .disabled(toolbar.tabs.current.document?.headings == nil)
         }
@@ -231,8 +232,8 @@ private struct TabletBar<Tools: View>: View {
           CreateMenu(includeFolder: false).padding(.leading, 22)
         }
       }
-      .padding(.leading, max(0, left - 52))
-      .padding(.trailing, toolbar.editing ? right - 5 : max(10, right + 9))
+      .padding(.leading, 5 + max(0, left - 52))
+      .padding(.trailing, toolbar.editing ? right - 5 : right)
     }
   }
 }
