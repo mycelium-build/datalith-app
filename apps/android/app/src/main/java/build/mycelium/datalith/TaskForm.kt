@@ -32,21 +32,21 @@ internal data class TaskFields(
     }
 }
 
-private val extension = Regex("[\\p{L}_][^:]*:(?!//)\\S+")
+private val extension = Regex("""[a-zA-Z][\w-]*:[^/\s]\S*""")
 
 private class AuthoredTask(source: String, row: TaskRow) {
-    private val description = taskDescription(source, row.line) ?: row.description
-    private val words = description.split(Regex("\\s+"))
-    private val projects = words.filter { it.startsWith('+') && it.length > 1 }
-    private val contexts = words.filter { it.startsWith('@') && it.length > 1 }
+    private val words = (taskDescription(source, row.line) ?: row.description).split(Regex("\\s+"))
+    private val project = words.indexOfFirst { it.startsWith('+') && it.length > 1 }
+    private val context = words.indexOfFirst { it.startsWith('@') && it.length > 1 }
     private val metadata = words.filter { it.matches(extension) }
-    private val text = words.filterNot { it in metadata || it in projects || it in contexts }.joinToString(" ")
-    val fields = TaskFields(text, row.priority, row.due, projects.firstOrNull()?.drop(1).orEmpty(), contexts.firstOrNull()?.drop(1).orEmpty())
+    private val text = words.filterIndexed { i, word -> i != project && i != context && word !in metadata }
+    val fields = TaskFields(text.joinToString(" "), row.priority, row.due,
+        words.getOrNull(project).orEmpty().drop(1), words.getOrNull(context).orEmpty().drop(1))
 
     fun apply(source: String, line: ULong, next: TaskFields): String? {
         var result = source
         if (next.title != fields.title || next.project != fields.project || next.context != fields.context) {
-            val body = next.copy(due = "").body(projects.drop(1) + contexts.drop(1) + metadata, editing = true)
+            val body = next.copy(due = "").body(metadata, editing = true)
             result = setTaskDescription(result, line, body) ?: return null
         }
         if (next.priority != fields.priority) result = setTaskPriority(result, line, next.priority) ?: return null

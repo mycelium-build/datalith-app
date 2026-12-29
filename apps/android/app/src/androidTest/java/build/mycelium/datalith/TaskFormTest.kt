@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TaskFormTest {
+    @Test fun onlyTheFirstProjectAndContextLeaveTheTitle() = runBlocking {
+        var disk = "Plan étape:2 file:/tmp/x +dev +urgent @desk @home cost:20\n"
+        val entry = fileTree(listOf("Sample.todotxt"), emptyList()).single()
+        val page = Page(entry, text = disk)
+        val writes = TaskWrites(this, { _, _, after -> disk = after }, { listOf(page) }, {})
+        val row = tasks(disk, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows.single()
+        val edit = TaskForm(page, row, writes) {}
+        assertEquals("Plan étape:2 file:/tmp/x +urgent @home", edit.fields.title)
+        edit.update(edit.fields.copy(title = edit.fields.title.replace(" +urgent", "")))
+        edit.save(true)
+        writes.flush()
+        assertEquals("Plan étape:2 file:/tmp/x @home +dev @desk cost:20\n", disk)
+    }
+
     @Test fun editAndAppendSiblingsKeepTheRestOfTheFile() = runBlocking {
         var disk = "(B) 2025-02-01 Buy +Garden +Extra @Home cost:20 id:42\r\n  Soil\r\nNext\r\n"
         val entry = fileTree(listOf("Sample.todotxt"), emptyList()).single()
@@ -16,7 +30,7 @@ class TaskFormTest {
         }, { listOf(page) }, {})
         fun rows() = tasks(disk, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows
         val edit = TaskForm(page, rows().first(), writes) {}
-        val update = edit.fields.copy(title = "Collect", priority = "A", due = "2026-03-04", project = "School")
+        val update = edit.fields.copy(title = edit.fields.title.replace("Buy", "Collect"), priority = "A", due = "2026-03-04", project = "School")
         edit.update(update)
         edit.save(true)
         writes.flush()
