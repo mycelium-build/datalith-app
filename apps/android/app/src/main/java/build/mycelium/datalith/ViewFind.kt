@@ -151,7 +151,7 @@ fun FindField(find: ViewFind) {
 private fun FindInput(find: ViewFind) {
     val focus = remember { FocusRequester() }
     BackHandler(enabled = find.visible) { find.close() }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13)
+    Row(Modifier.padding(horizontal = Tokens.fib13).centeredWidth()
         .background(colors.surfaceControl, androidx.compose.foundation.shape.CircleShape),
         verticalAlignment = Alignment.CenterVertically) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
@@ -170,7 +170,7 @@ private fun FindInput(find: ViewFind) {
 
 @Composable
 fun HighlightPassage(tab: Tab, find: ViewFind) {
-    val insetPx = with(LocalDensity.current) { 90.dp.roundToPx() }
+    val insetPx = with(LocalDensity.current) { barClearance.roundToPx() }
     LaunchedEffect(tab.passage, find) {
         val passage = tab.passage ?: return@LaunchedEffect
         if (passage.path != find.page?.entry?.path) return@LaunchedEffect

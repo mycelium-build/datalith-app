@@ -25,7 +25,8 @@ fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = comma
         while (items.size > 3) items.removeAt(0)
     }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
-        .padding(start = 16.dp, end = 16.dp, bottom = maxOf(commands.findHeight, barClearance)).verticalScroll(rememberScrollState()),
+        .padding(start = 16.dp, end = 16.dp, bottom = maxOf(commands.findHeight, barClearance))
+        .centeredWidth(560.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         items.takeLast(3).forEach { notice ->
             key(notice) {

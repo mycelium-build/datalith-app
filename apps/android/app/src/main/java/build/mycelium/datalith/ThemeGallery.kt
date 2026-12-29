@@ -81,7 +81,8 @@ fun ThemeGallery(prefs: Preferences) {
             reveal = null
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = gridColumns(maxWidth)
         LazyColumn(Modifier.fillMaxSize(), state = scroll) {
             item {
                 FilledTonalButton({ select.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
@@ -101,12 +102,12 @@ fun ThemeGallery(prefs: Preferences) {
                 }
             }
             item { SectionTitle("Built In") }
-            items(builtIn.filter { it.dark == dark }.chunked(2)) { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    pair.forEach { variant ->
+            items(builtIn.filter { it.dark == dark }.chunked(columns)) { group ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+                    group.forEach { variant ->
                         Box(Modifier.weight(1f)) { ThemeTile(variant, selected) { prefs.select(variant) } }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -117,7 +118,7 @@ fun ThemeGallery(prefs: Preferences) {
 @Composable
 private fun ThemeTile(theme: ThemeVariant, selected: String, choose: () -> Unit) {
     val swatch = theme.colors
-    Column(Modifier.fillMaxWidth().cardPress().clickable(onClick = choose).padding(bottom = 12.dp)) {
+    Column(Modifier.fillMaxWidth().cardPress().clickable(onClick = choose).padding(bottom = Tokens.fib13)) {
         Canvas(Modifier.fillMaxWidth().height(62.dp).border(1.dp, colors.border)) {
             drawRect(rgba(swatch.surface))
             val w = size.width

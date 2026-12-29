@@ -34,9 +34,9 @@ fun OpenNotes(tabs: NoteTabs, button: Offset, expand: (Rect) -> Unit, dismiss: (
         onDismissRequest = dismiss, sheetState = expandedSheet(),
         containerColor = colors.surfaceBar, contentColor = colors.text, scrimColor = colors.scrim,
     ) {
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val scroll = rememberLazyGridState(tabs.all.indexOf(tabs.current))
-            LazyVerticalGrid(GridCells.Fixed(2), state = scroll,
+            LazyVerticalGrid(GridCells.Fixed(gridColumns(maxWidth - Tokens.fib13 * 2)), state = scroll,
                 horizontalArrangement = Arrangement.spacedBy(Tokens.fib13),
                 contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = barClearance),
                 verticalArrangement = Arrangement.spacedBy(Tokens.fib13),

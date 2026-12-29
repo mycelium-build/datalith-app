@@ -78,7 +78,7 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                     query = it
                     folder.ui.lastSearch = it.text
                     if (it.text.isNotEmpty()) raised = true
-                }, Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8).focusRequester(focus),
+                }, Modifier.padding(horizontal = Tokens.fib13, vertical = Tokens.fib8).centeredWidth().focusRequester(focus),
                     keyboardOptions = searchKeyboard,
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
                     singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),

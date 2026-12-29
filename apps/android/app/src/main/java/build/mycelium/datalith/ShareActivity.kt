@@ -125,7 +125,7 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
             next != SheetValue.Hidden || (!edited && !saving)
         })
     ModalBottomSheet(dismiss, sheetState = sheet, containerColor = colors.surface) {
-        Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.marginAndroid)) {
+        Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.marginAndroid).centeredWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(dismiss, enabled = !saving) { PixelIcon("close", "Cancel") }
                 Text("New note", style = styles.uiSection)

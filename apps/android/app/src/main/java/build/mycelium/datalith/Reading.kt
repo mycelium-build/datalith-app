@@ -76,7 +76,7 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             tab.anchor = null
         }
     }
-    Column(Modifier.fillMaxSize().listInsets()) {
+    Column(Modifier.fillMaxSize().listInsets().centeredWidth(Tokens.measure)) {
         FindField(LocalFind.current)
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val bottom = pageBottom()

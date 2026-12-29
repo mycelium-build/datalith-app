@@ -197,17 +197,20 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
 @Composable
 fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     val summaries = summaryColumns(actions.data)
-    LazyColumn(Modifier.fillMaxSize(), state = scroll,
-        contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = pageBottom()),
-        verticalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
-        sections.forEach { section ->
-            if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
-            if (section.name !in options.collapsed) items(section.rows.chunked(2)) { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
-                    pair.forEach { row ->
-                        Box(Modifier.weight(1f)) { RecordCard(actions, row, options) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = gridColumns(maxWidth - Tokens.fib13 * 2)
+        LazyColumn(Modifier.fillMaxSize(), state = scroll,
+            contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = pageBottom()),
+            verticalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+            sections.forEach { section ->
+                if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
+                if (section.name !in options.collapsed) items(section.rows.chunked(columns)) { group ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+                        group.forEach { row ->
+                            Box(Modifier.weight(1f)) { RecordCard(actions, row, options) }
+                        }
+                        repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -227,7 +230,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, s
         }
     }
     BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard(actions) }) {
-        val width = maxWidth * .78f
+        val width = if (maxWidth >= 600.dp) 281.dp else maxWidth * .78f
         LazyRow(Modifier.fillMaxSize(), state = scroll,
             flingBehavior = rememberSnapFlingBehavior(scroll, SnapPosition.Start),
             contentPadding = PaddingValues(horizontal = Tokens.fib13),

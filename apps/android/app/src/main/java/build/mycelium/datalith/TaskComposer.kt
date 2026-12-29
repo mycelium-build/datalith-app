@@ -109,7 +109,8 @@ internal fun TaskComposer(editor: TaskEditor, form: TaskForm, rows: List<TaskRow
         }
     }
     val padding = if (compact) 1.dp else Tokens.fib8
-    Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = padding)) {
+    Column(modifier.then(if (compact) Modifier else Modifier.centeredWidth())
+        .verticalScroll(rememberScrollState()).padding(vertical = padding)) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), shape = RoundedCornerShape(28.dp),
             color = colors.surfaceControl, contentColor = colors.text, shadowElevation = Tokens.fib3) {
             FlowRow(Modifier.padding(horizontal = Tokens.fib8, vertical = padding),

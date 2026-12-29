@@ -60,7 +60,7 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
             files.notifyUser("${matches.size} $label", false)
         }
     }
-    Column(Modifier.onSizeChanged { files.findHeight = with(density) { it.height.toDp() } }.padding(horizontal = 16.dp, vertical = Tokens.fib8),
+    Column(Modifier.onSizeChanged { files.findHeight = with(density) { it.height.toDp() } }.padding(horizontal = 16.dp, vertical = Tokens.fib8).centeredWidth(),
         verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),

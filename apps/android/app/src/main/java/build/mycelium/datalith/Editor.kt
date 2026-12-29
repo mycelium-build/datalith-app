@@ -54,12 +54,12 @@ fun Editor(folder: Folder, draft: Draft) {
     val insets = if (pad || returning) WindowInsets.systemBars.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else WindowInsets.safeDrawing
     Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
-        Box(Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
+        Box(Modifier.centeredWidth(Tokens.measure).padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
             FileTitle(draft.page.entry)
         }
         AndroidView(
             factory = { field.apply { post { keyboard(true) } } },
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.marginAndroid),
+            modifier = Modifier.centeredWidth(Tokens.measure).weight(1f).padding(horizontal = Tokens.marginAndroid),
             update = { it.style(ink); it.isEnabled = !draft.finishing },
         )
         if (draft.error != null) SaveError(folder.ui.editing, draft)

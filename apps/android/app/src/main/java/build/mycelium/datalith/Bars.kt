@@ -169,6 +169,12 @@ fun Modifier.listInsets() = windowInsetsPadding(
 @Composable
 fun listBottom() = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
 
+internal fun Modifier.centeredWidth(limit: Dp = 480.dp) =
+    fillMaxWidth().wrapContentWidth().widthIn(max = limit).fillMaxWidth()
+
+internal fun gridColumns(width: Dp) =
+    ((width + Tokens.fib13) / (180.dp + Tokens.fib13)).toInt().coerceAtLeast(2)
+
 internal val barClearance = Tokens.barAndroid + Tokens.fib34
 
 @Composable

@@ -72,7 +72,7 @@ private fun BoxScope.FindNode(scene: Scene, motion: CoroutineScope, close: () ->
     }
     BackHandler(onBack = close)
     DisposableEffect(scene) { onDispose { scene.query = "" } }
-    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).imePadding()) {
+    Column(Modifier.align(Alignment.BottomCenter).padding(Tokens.fib13).centeredWidth().imePadding()) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (scene.query.isNotBlank() && scene.matches.isEmpty()) Text("No Notes Found")
             scene.matches.take(6).forEach { index ->
