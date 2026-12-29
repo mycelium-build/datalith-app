@@ -82,13 +82,17 @@ val LocalViewedImage = compositionLocalOf<ImageBitmap?> { null }
 val LocalOpenPhoto = staticCompositionLocalOf<(Photo) -> Unit> { error("No image viewer") }
 
 @Composable
-fun PhotoThumbnail(bitmap: ImageBitmap, label: String, modifier: Modifier) {
+fun PhotoThumbnail(bitmap: ImageBitmap, label: String, modifier: Modifier,
+    scale: ContentScale = ContentScale.Fit, openNote: (() -> Unit)? = null) {
     val open = LocalOpenPhoto.current
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val viewed = LocalViewedImage.current === bitmap
-    Image(bitmap, label, modifier.graphicsLayer { alpha = if (viewed) 0f else 1f }.onGloballyPositioned { bounds = it.boundsInRoot() }
-        .clickable(onClickLabel = "Open image") { open(Photo(bitmap, label, bounds)) },
-        contentScale = ContentScale.Fit)
+    val view = { open(Photo(bitmap, label, bounds)) }
+    val gesture = if (openNote == null) Modifier.clickable(onClickLabel = "Open image", onClick = view)
+        else Modifier.combinedClickable(onClickLabel = "Open note", onClick = openNote,
+            onLongClickLabel = "Open image", onLongClick = view)
+    Image(bitmap, label, modifier.graphicsLayer { alpha = if (viewed) 0f else 1f }
+        .onGloballyPositioned { bounds = it.boundsInRoot() }.then(gesture), contentScale = scale)
 }
 
 private class PhotoTransform(val bitmap: ImageBitmap) {
