@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import androidx.core.content.edit
 import build.mycelium.datalith.core.*
 import java.time.LocalDate
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class TaskFields(
@@ -214,7 +215,10 @@ internal class TaskEditor(private val page: Page, private val folder: Folder) {
         private set
     var added by mutableStateOf<ULong?>(null)
 
-    init { if (folder.writable) restore() }
+    private val key = "task/" + page.entry.path
+    private val hidden = "hidden/$key"
+
+    init { if (folder.writable) prefs?.getString(key, null)?.let { restore(JSONObject(it)) } }
 
     private fun start(row: TaskRow?, child: Boolean = false): TaskForm {
         val next = TaskForm(page, row, folder.ui.tasks, child, prefs) { form = null }
@@ -222,13 +226,11 @@ internal class TaskEditor(private val page: Page, private val folder: Folder) {
         return next
     }
 
-    private fun restore(): Boolean {
-        val raw = prefs?.getString("task/" + page.entry.path, null) ?: return false
-        val draft = JSONObject(raw)
-        val source = page.text ?: return false
+    private fun restore(draft: JSONObject) {
+        val source = page.text ?: return
         if (draft.has("result") && draft.getString("result") == digest(source.toByteArray())) {
-            prefs.edit { remove("task/" + page.entry.path) }
-            return false
+            prefs?.edit { remove(key) }
+            return
         }
         val row = if (draft.has("line")) matchingRow(source, draft) else null
         val next = start(row, row != null && draft.optBoolean("child"))
@@ -240,7 +242,6 @@ internal class TaskEditor(private val page: Page, private val folder: Folder) {
         next.update(TaskFields(draft.optString("text"), draft.optString("Priority"), draft.optString("Date"),
             draft.optString("Project"), draft.optString("Context")))
         next.open(option, draft.optString("query"))
-        return true
     }
 
     private fun matchingRow(source: String, draft: JSONObject): TaskRow? {
@@ -251,14 +252,33 @@ internal class TaskEditor(private val page: Page, private val folder: Folder) {
         return tasks(source, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows.find { it.line.toInt() == index }
     }
 
+    private fun hiddenDrafts() = JSONArray(prefs?.getString(hidden, null) ?: "[]")
+
     fun hide() {
-        if (form?.busy == false) form = null
+        if (form?.busy != false) return
+        prefs?.getString(key, null)?.let {
+            val drafts = hiddenDrafts().put(JSONObject(it))
+            prefs.edit { putString(hidden, drafts.toString()); remove(key) }
+        }
+        form = null
+    }
+
+    private fun reopen(row: TaskRow?) {
+        val drafts = hiddenDrafts()
+        val index = (drafts.length() - 1 downTo 0).firstOrNull {
+            val draft = drafts.getJSONObject(it)
+            row == null || draft.has("line") && matchingRow(page.text.orEmpty(), draft)?.line == row.line
+        }
+        if (index == null) start(row) else {
+            restore(drafts.remove(index) as JSONObject)
+            prefs?.edit { putString(hidden, drafts.toString()) }
+        }
     }
 
     fun select(row: TaskRow? = null) {
         val current = form
         if (current == null) {
-            if (!restore()) start(row)
+            reopen(row)
         } else when {
             row == null && current.row == null -> keep()
             row == null -> keep { start(null) }
