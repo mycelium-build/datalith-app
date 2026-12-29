@@ -1,257 +1,250 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package build.mycelium.datalith
 
-import androidx.core.content.edit
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.*
+import androidx.compose.foundation.text.input.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.unit.dp
-import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
-import java.time.LocalDate
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.TextRange
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import build.mycelium.datalith.core.TaskRow
+import java.time.LocalDate
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.first
 
-private enum class Option(val label: String, val prefix: String = "") {
-    Priority("Priority"), Date("Due Date"), Project("Project", "+"), Context("Context", "@")
+internal enum class Option(val label: String, val prefix: String = "") {
+    Priority("Priority"), Date("Due Date"), Project("Project", "+"), Context("Context", "@");
+
+    fun value(fields: TaskFields) = when (this) {
+        Priority -> fields.priority
+        Date -> fields.due
+        Project -> fields.project
+        Context -> fields.context
+    }
+
+    fun label(fields: TaskFields): String {
+        val value = value(fields)
+        return when {
+            value.isEmpty() -> label
+            this == Date -> shortDate(value)
+            else -> prefix + value
+        }
+    }
+
+    fun update(fields: TaskFields, value: String) = when (this) {
+        Priority -> fields.copy(priority = value)
+        Date -> fields.copy(due = value)
+        Project -> fields.copy(project = value)
+        Context -> fields.copy(context = value)
+    }
 }
 
 private fun String.slug() = trim().trimStart('+', '@').replace(Regex("\\s+"), "-")
 
-class NewTaskDraft(private val prefs: android.content.SharedPreferences, private val key: String) {
-    private var field by mutableStateOf(TextFieldValue())
-    private val values = mutableStateMapOf<Option, String>()
-    private var saving by mutableStateOf(false)
-    private var active by mutableStateOf<Option?>(null)
-    private var query by mutableStateOf("")
+private fun TaskForm.choices(option: Option, rows: List<TaskRow>): Map<String, String> {
+    val today = LocalDate.now()
+    if (option == Option.Priority) return priorities.associateWith { it.ifEmpty { "–" } }
+    if (option == Option.Date) return buildMap {
+        put(today.toString(), "Today")
+        put(today.plusDays(1).toString(), "Tomorrow")
+        put(today.plusDays(7).toString(), "In 7 Days")
+        if (fields.due.isNotEmpty()) put("", "None")
+    }
+    val typed = query.slug()
+    val tags = rows.tags(option.prefix).map { it.drop(1) }
+    return buildMap {
+        if (typed.isNotEmpty() && typed !in tags) put(typed, "Create " + option.prefix + typed)
+        tags.filter { it.contains(typed, ignoreCase = true) }.forEach { put(it, option.prefix + it) }
+        put("", "None")
+    }
+}
 
-    init {
-        prefs.getString(key, null)?.let { raw ->
-            val saved = org.json.JSONObject(raw)
-            val text = saved.optString("text")
-            field = TextFieldValue(text, TextRange(text.length))
-            Option.entries.forEach { if (saved.has(it.name)) values[it] = saved.getString(it.name) }
+private fun TaskForm.choose(value: String) {
+    val choice = option ?: return
+    update(choice.update(fields, value))
+    open(null)
+}
+
+private fun TaskEditor.confirm(enter: Boolean) {
+    val current = form ?: return
+    when {
+        current.option != null -> {
+            val name = current.query.slug()
+            if (name.isEmpty()) current.open(null) else current.choose(name)
+        }
+        !current.editing && current.fields.title.isBlank() -> if (current.child) hide()
+        else -> keep(more = enter && !current.editing)
+    }
+}
+
+@Composable
+internal fun TaskComposer(editor: TaskEditor, form: TaskForm, rows: List<TaskRow>, modifier: Modifier, compact: Boolean) {
+    val option = form.option
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val manager = LocalFocusManager.current
+    BackHandler { if (option == null) editor.hide() else form.open(null) }
+    LaunchedEffect(form, option) {
+        if (option == Option.Date) {
+            manager.clearFocus()
+            keyboard?.hide()
+        } else {
+            focus.requestFocus()
+            keyboard?.show()
         }
     }
-
-    private fun persist() {
-        val draft = org.json.JSONObject().put("text", field.text)
-        values.forEach { (option, value) -> draft.put(option.name, value) }
-        val saved = draft.toString().takeIf { field.text.isNotEmpty() || values.isNotEmpty() }
-        prefs.edit { putString(key, saved) }
-    }
-
-    private fun input(): String {
-        val text = field.text.trim()
-        val words = text.split(Regex("\\s+"))
-        return buildList {
-            val priority = values[Option.Priority].orEmpty()
-            val typedPriority = Regex("^\\([A-Z]\\) ").find(text)?.value
-            if (typedPriority != null) add(typedPriority.trim())
-            else if (priority.isNotEmpty()) add("($priority)")
-            add(LocalDate.now().toString())
-            add(text.removePrefix(typedPriority.orEmpty()))
-            for (option in listOf(Option.Project, Option.Context)) {
-                if (words.none { it.startsWith(option.prefix) }) values[option]?.let { add(option.prefix + it) }
-            }
-            if (words.none { it.startsWith("due:") }) values[Option.Date]?.let { add("due:$it") }
-        }.joinToString(" ")
-    }
-
-    private fun add(page: Page, commands: FileCommands, added: (ULong) -> Unit, close: () -> Unit) {
-        if (saving || field.text.isBlank()) return
-        val source = page.text.orEmpty()
-        val next = addTask(source, input())
-        val previous = field
-        val options = values.toMap()
-        saving = true
-        field = TextFieldValue()
-        values.clear()
-        commands.folder.ui.tasks.submit(page, source, next) { saved ->
-            saving = false
-            if (saved) {
-                persist()
-                added((next.count { it == '\n' } - 1).toULong())
-                if (field.text.isEmpty()) close()
-            } else {
-                val restored = listOf(previous.text, field.text).filter(String::isNotEmpty).joinToString(" ")
-                field = TextFieldValue(restored, TextRange(restored.length))
-                values.putAll(options)
-                persist()
-                commands.notifyUser("Couldn’t add the task. Your draft is still here.")
-            }
-        }
-    }
-
-    private fun cancel(close: () -> Unit) {
-        if (active != null) return open(null)
-        field = TextFieldValue()
-        values.clear()
-        persist()
-        close()
-    }
-
-    private fun open(option: Option?) {
-        active = option
-        query = ""
-    }
-
-    private fun choose(value: String) {
-        val option = active ?: return
-        if (value.isEmpty()) values.remove(option) else values[option] = value
-        persist()
-        open(null)
-    }
-
-    private fun label(option: Option): String {
-        val value = values[option] ?: return option.label
-        return when (option) {
-            Option.Priority -> "Priority $value"
-            Option.Date -> shortDate(value)
-            else -> option.prefix + value
-        }
-    }
-
-    private fun options(option: Option, rows: List<TaskRow>): Map<String, String> {
-        val today = LocalDate.now()
-        if (option == Option.Priority) return priorities.associateWith { it.ifEmpty { "–" } }
-        if (option == Option.Date) return buildMap {
-            put(today.toString(), "Today")
-            put(today.plusDays(1).toString(), "Tomorrow")
-            put(today.plusDays(7).toString(), "In 7 Days")
-            if (option in this@NewTaskDraft.values) put("", "Clear")
-        }
-        val typed = query.slug()
-        val tags = rows.tags(option.prefix).map { it.drop(1) }
-        return buildMap {
-            if (typed.isNotEmpty() && typed !in tags) put(typed, "Create " + option.prefix + typed)
-            tags.filter { it.contains(typed, ignoreCase = true) }.forEach { put(it, option.prefix + it) }
-            if (option in this@NewTaskDraft.values) put("", "None")
-        }
-    }
-
-    @Composable
-    fun Composer(page: Page, rows: List<TaskRow>, added: (ULong) -> Unit, close: () -> Unit) {
-        val commands = LocalFiles.current
-        val focus = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
-        val manager = LocalFocusManager.current
-        val option = active
-        val density = LocalDensity.current
-        val ime = WindowInsets.ime
-        val navigation = WindowInsets.navigationBars
-        val calendar = option == Option.Date
-        var reserved by remember { mutableStateOf(0.dp) }
-        fun activate(next: Option?) {
-            if (next == Option.Date) reserved = with(density) {
-                (ime.getBottom(this) - navigation.getBottom(this)).coerceAtLeast(0).toDp()
-            }
-            open(next)
-        }
-        fun back() = if (option == null) close() else open(null)
-        fun done(more: Boolean) {
-            when {
-                option == null -> add(page, commands, added, if (more) ({}) else close)
-                query.slug().isNotEmpty() -> choose(query.slug())
-                else -> open(null)
-            }
-        }
-        androidx.activity.compose.BackHandler(onBack = ::back)
-        LaunchedEffect(option) {
-            if (option == Option.Date) {
-                manager.clearFocus()
-                keyboard?.hide()
-            } else {
-                focus.requestFocus()
-                keyboard?.show()
-                if (reserved > 0.dp) {
-                    kotlinx.coroutines.withTimeoutOrNull(900) {
-                        snapshotFlow { ime.getBottom(density) }.first { it >= navigation.getBottom(density) + with(density) { reserved.roundToPx() } }
+    val padding = if (compact) 1.dp else Tokens.fib8
+    Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = padding)) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), shape = RoundedCornerShape(28.dp),
+            color = colors.surfaceControl, contentColor = colors.text, shadowElevation = 4.dp) {
+            FlowRow(Modifier.padding(horizontal = Tokens.fib8, vertical = padding),
+                itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth(if (compact) .43f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    FilledTonalIconButton(form::discard, enabled = !form.busy, colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colors.text.copy(alpha = .06f), contentColor = colors.text)) {
+                        PixelIcon("close", "Cancel")
                     }
-                    reserved = 0.dp
+                    TaskInput(form, focus, Modifier.weight(1f)) { editor.confirm(true) }
+                    val label = when {
+                        option != null -> "Done"
+                        form.editing -> "Save Task"
+                        form.child -> "Add Subtask"
+                        else -> "Add Task"
+                    }
+                    ConfirmButton(label, !form.busy && (form.row != null || option != null || form.fields.title.isNotBlank())) {
+                        editor.confirm(false)
+                    }
+                }
+                TaskChips(option, form.fields, { form.open(it) }, compact, {
+                    if (compact && form.editing) TaskActions(editor, form)
+                }) {
+                    if (option != null) Choices(option, form.choices(option, rows), option.value(form.fields), form::choose) {
+                        form.open(null)
+                    }
+                }
+                form.error?.let { Text(it, color = colors.danger, style = styles.uiSecondary) }
+                if (!compact && form.editing) {
+                    HorizontalDivider(color = colors.hairline)
+                    TaskActions(editor, form)
                 }
             }
         }
-        val bottom = if (calendar || reserved > 0.dp) Modifier else Modifier.imePadding()
-        Box(Modifier.fillMaxSize().navigationBarsPadding().then(bottom), contentAlignment = Alignment.BottomCenter) {
-            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close))
-            Column(Modifier.fillMaxWidth().background(colors.surface).padding(bottom = Tokens.fib8)) {
-                TaskChips(option, values.keys, ::label, ::activate) {
-                    if (option != null) Choices(options(option, rows), values[option].orEmpty(), ::choose) { open(null) }
-                }
-                Row(Modifier.padding(horizontal = Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ cancel(close) }) { PixelIcon("close", "Cancel") }
-                    val modifier = Modifier.weight(1f).focusRequester(focus)
-                    Input(option, modifier) { done(true) }
-                    ConfirmButton(if (option == null) "Add Task" else "Done",
-                        enabled = option != null || !saving && field.text.isNotBlank()) { done(false) }
-                }
-                if (calendar) {
-                    val size = Modifier.heightIn(min = reserved)
-                    Surface(size.verticalScroll(rememberScrollState())) { TaskCalendar(values[Option.Date].orEmpty(), ::choose) }
-                } else if (reserved > 0.dp) Spacer(Modifier.height(reserved))
-            }
-        }
+        if (option == Option.Date) TaskCalendar(form.fields.due, form::choose)
     }
+}
 
-    @Composable
-    private fun Input(option: Option?, modifier: Modifier, enter: () -> Unit) {
-        val actions = androidx.compose.foundation.text.KeyboardActions(onDone = { enter() })
-        val options = KeyboardOptions(imeAction = ImeAction.Done)
-        when (option) {
-            Option.Date -> TextField(values[option].orEmpty(), {}, modifier, readOnly = true,
-                singleLine = true, placeholder = { Text("Choose a day") })
-            Option.Project, Option.Context -> TextField(query, { query = it }, modifier,
-                placeholder = { Text(option.label + " name") }, prefix = { Text(option.prefix) },
-                singleLine = true, keyboardOptions = options, keyboardActions = actions)
-            else -> TextField(field, { field = it; persist() }, modifier, placeholder = { Text("New Task") },
-                singleLine = true, keyboardOptions = options, keyboardActions = actions)
+@Composable
+private fun TaskActions(editor: TaskEditor, form: TaskForm) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(editor::subtask, enabled = !form.busy, colors = ButtonDefaults.textButtonColors(contentColor = colors.textSelected)) {
+            PixelIcon("plus", small = true)
+            Spacer(Modifier.width(6.dp))
+            Text("Add a Subtask", style = styles.uiStrong)
+        }
+        TextButton({ form.delete() }, enabled = !form.busy, colors = ButtonDefaults.textButtonColors(contentColor = colors.danger)) {
+            PixelIcon("trash", small = true)
+            Spacer(Modifier.width(6.dp))
+            Text("Delete", style = styles.uiStrong)
         }
     }
 }
 
 @Composable
-fun NewTask(page: Page, rows: List<TaskRow>, added: (ULong) -> Unit, close: () -> Unit) {
-    val folder = LocalFiles.current.folder
-    val tree = folder.provider?.tree ?: return
-    val context = LocalContext.current
-    folder.ui.taskDrafts.getOrPut(page.entry.path) {
-        NewTaskDraft(context.vaultState(tree), "task/" + page.entry.path)
-    }.Composer(page, rows, added, close)
+private fun TaskInput(form: TaskForm, focus: FocusRequester, modifier: Modifier, enter: () -> Unit) {
+    val option = form.option
+    val label = when {
+        option != null -> option.label
+        form.child -> "Subtask of “" + form.row?.run { description.ifBlank { tags } } + "”"
+        form.editing -> "Edit Task"
+        else -> "New Task"
+    }
+    Column(modifier) {
+        Text(label, style = styles.caption, color = if (form.editing) colors.textSelected else colors.textMuted)
+        if (option == Option.Date) {
+            Text(shortDate(form.fields.due).ifEmpty { "Choose a day" }, style = styles.ui)
+        } else key(form, option) {
+            val tag = option?.prefix?.isNotEmpty() == true
+            val text = if (tag) form.query else form.fields.title
+            val value = remember { TextFieldState(text, TextRange(text.length)) }
+            LaunchedEffect(value) {
+                snapshotFlow { value.text.toString() }.collect { input ->
+                    if (tag) form.open(option, input) else form.update(form.fields.copy(title = input))
+                }
+            }
+            LaunchedEffect(form.busy) {
+                if (!form.busy && text.isEmpty() && value.text.isNotEmpty()) value.clearText()
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (tag) Text(option?.prefix.orEmpty(), style = styles.ui)
+                BasicTextField(value, inputTransformation = InputTransformation {
+                    if (form.busy) revertAllChanges()
+                    else for (i in 0 until length) {
+                        if (asCharSequence()[i] == '\n' || asCharSequence()[i] == '\r') replace(i, i + 1, " ")
+                    }
+                }, modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                    .semantics { contentDescription = label }
+                    .onPreviewKeyEvent {
+                        if (it.key != Key.Enter && it.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+                        if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) enter()
+                        true
+                    },
+                    textStyle = styles.ui.copy(color = colors.text), cursorBrush = SolidColor(colors.accent),
+                    lineLimits = if (tag) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), onKeyboardAction = { enter() })
+            }
+        }
+    }
 }
 
 private val stretch = CubicBezierEasing(.22f, 1.28f, .36f, 1f)
 
 @Composable
 private fun TaskChips(
-    active: Option?, selected: Set<Option>, label: (Option) -> String, open: (Option) -> Unit, choices: @Composable () -> Unit,
+    active: Option?, fields: TaskFields, open: (Option) -> Unit,
+    compact: Boolean, actions: @Composable () -> Unit, choices: @Composable () -> Unit,
 ) {
     val progress by animateFloatAsState(if (active != null) 1f else 0f, tween(if (active != null) 420 else 380, easing = stretch))
     var last by remember { mutableStateOf(Option.Priority) }
     var origin by remember { mutableStateOf(0f to 0) }
-    val chipColors = taskChipColors()
-    Box(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)) {
-        if (active == null) Row(Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-            Option.entries.forEachIndexed { index, option ->
-                var rect by remember { mutableStateOf(0f to 0) }
-                FilterChip(selected = option in selected, onClick = { last = option; origin = rect; open(option) },
-                    label = { Text(label(option), style = styles.uiSecondary, maxLines = 1) },
-                    colors = chipColors, modifier = Modifier.onGloballyPositioned {
-                        rect = it.positionInRoot().x to it.size.width
-                    }.reveal(index, 300, 70, 30))
+    val fill = colors.text.copy(alpha = .06f)
+    BoxWithConstraints(Modifier.fillMaxWidth(if (compact) .56f else 1f)) {
+        if (active == null) {
+            val measurer = rememberTextMeasurer()
+            val style = styles.uiSecondary.copy(fontSize = 14.sp)
+            val labels = Option.entries.map { it.label(fields) }
+            val total = labels.sumOf { measurer.measure(it, style).size.width }
+            val space = with(LocalDensity.current) { ((if (compact) minOf(maxWidth, 340.dp) else maxWidth) - total.toDp() - 18.dp) / 8 }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Option.entries.forEachIndexed { index, option ->
+                    var rect by remember { mutableStateOf(0f to 0) }
+                    val selected = option.value(fields).isNotEmpty()
+                    val priority = fields.priority.takeIf { selected && option == Option.Priority }
+                    FilterChip(selected = selected, onClick = { last = option; origin = rect; open(option) },
+                        label = { Text(labels[index], Modifier.clearAndSetSemantics {}, style = style, maxLines = 1) },
+                        shape = RoundedCornerShape(if (selected) 12.dp else 22.dp), border = null,
+                        contentPadding = PaddingValues(horizontal = (space - 8.dp).coerceAtLeast(0.dp)),
+                        colors = taskChipColors(priority).copy(containerColor = fill),
+                        modifier = Modifier.heightIn(min = 44.dp).onGloballyPositioned {
+                            rect = it.positionInRoot().x to it.size.width
+                        }.semantics { contentDescription = if (selected) option.label + " " + labels[index] else option.label }
+                            .reveal(index, 300, 70, 30))
+                }
+                actions()
             }
         }
         var left by remember { mutableFloatStateOf(0f) }
@@ -263,10 +256,10 @@ private fun TaskChips(
                     layout(constraints.maxWidth, content.height) {
                         content.place(((origin.first - left) * (1f - progress)).roundToInt(), 0)
                     }
-                }.height(Tokens.rowAndroid), shape = FilterChipDefaults.shape,
-                color = colors.surfaceControl, contentColor = colors.text) {
-                if (active == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(label(last), style = styles.ui, maxLines = 1)
+                }.heightIn(min = Tokens.rowAndroid), shape = RoundedCornerShape(24.dp),
+                color = fill, contentColor = colors.text) {
+                if (active == null) Box(Modifier.fillMaxWidth().height(Tokens.rowAndroid), contentAlignment = Alignment.Center) {
+                    Text(last.label(fields), style = styles.ui, maxLines = 1)
                 } else choices()
             }
         }
@@ -285,19 +278,22 @@ private fun Modifier.reveal(index: Int, duration: Int, delay: Int, step: Int): M
 }
 
 @Composable
-private fun Choices(options: Map<String, String>, selected: String, pick: (String) -> Unit, cancel: () -> Unit) {
-    val chipColors = taskChipColors()
+private fun Choices(option: Option, options: Map<String, String>, selected: String, pick: (String) -> Unit, cancel: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(cancel) { PixelIcon("chevron-left", "Back to task") }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            if (options.isEmpty()) Text("Enter a name", color = colors.textMuted)
             options.entries.forEachIndexed { i, (key, label) ->
+                val priority = option == Option.Priority
+                val chipColors = taskChipColors(key.takeIf { priority && it.isNotEmpty() })
                 TextButton({ pick(key) }, Modifier.reveal(i.coerceAtMost(7), 260, 50, 22)
-                    .defaultMinSize(minWidth = 44.dp), contentPadding = PaddingValues(horizontal = 8.dp),
+                    .semantics {
+                        this.selected = key == selected
+                        if (priority) contentDescription = "Priority " + key.ifEmpty { "None" }
+                    }.defaultMinSize(minWidth = 44.dp), contentPadding = PaddingValues(horizontal = 6.dp),
                     shape = FilterChipDefaults.shape, colors = ButtonDefaults.textButtonColors(
                         containerColor = if (key == selected) chipColors.selectedContainerColor else androidx.compose.ui.graphics.Color.Transparent,
-                        contentColor = if (key == selected) chipColors.selectedLabelColor else colors.text)) {
-                    Text(label, maxLines = 1)
+                        contentColor = if (key == selected) chipColors.selectedLabelColor else chipColors.labelColor)) {
+                    Text(label, style = styles.uiSecondary.copy(fontSize = 14.sp), maxLines = 1)
                 }
             }
         }

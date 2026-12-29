@@ -168,7 +168,9 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
     search: () -> Unit, openTabs: (Offset) -> Unit) {
     val page = tab.page
     val commands = LocalFiles.current
-    var addingTask by remember(tab, page) { mutableStateOf(false) }
+    val taskEditor = remember(tab, page, page?.pending) {
+        if (page != null && !page.pending && page.entry.icon == "todo") TaskEditor(page, folder) else null
+    }
     val density = LocalDensity.current.density
     val bars = remember(tab.scroll, density) { Bars(tab.scroll, density) }
     val find = remember(tab, page) { ViewFind(page) }
@@ -192,12 +194,12 @@ private fun PageContent(folder: Folder, tab: Tab, loading: Boolean, navigate: (E
                         folder.files[path]?.let { navigate(it, Visit.Open) }
                             ?: commands.notifyUser("The linked file is unavailable.")
                     }
-                    "todo" -> TaskPage(page, tab.scroll, addingTask) { addingTask = it }
+                    "todo" -> TaskPage(page, tab.scroll, checkNotNull(taskEditor))
                     else -> NoteScreen(folder, page, tab.scroll, navigate)
                 }
             }
             else if (page == null) EmptyTab()
-            if (!find.visible && !addingTask) NavigationBars(folder, bars, navigate, search, openTabs) { addingTask = true }
+            if (!find.visible && taskEditor?.form == null) NavigationBars(folder, bars, navigate, search, openTabs) { taskEditor?.select() }
             if (showLoading) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }

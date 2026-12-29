@@ -22,7 +22,6 @@ class LibraryState(folder: Folder) {
         if (recent.size > 20) recent.removeAt(recent.lastIndex)
     }
     val notices = mutableStateListOf<Notice>()
-    val taskDrafts = mutableMapOf<String, NewTaskDraft>()
     val tasks = TaskWrites(CoroutineScope(Dispatchers.Main.immediate),
         { path, before, after -> withContext(Dispatchers.IO) { folder.vault.save(path, before, after) } },
         { tabs.all.mapNotNull { it.page } }, { notices.add(it) },

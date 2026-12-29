@@ -2,6 +2,10 @@
 package build.mycelium.datalith
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -100,7 +104,7 @@ private fun Passage.taskIndex(source: String, rows: List<TaskRow>): Int {
 }
 
 @Composable
-fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boolean) -> Unit) {
+internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
     val source = page.text.orEmpty()
     val options = LocalFiles.current.folder.ui.tabs.current.taskOptions(page.entry.path)
     LaunchedEffect(source.lineSequence().count()) { options.collapsed.clear() }
@@ -119,64 +123,145 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
         target = parsed.rows.getOrNull(index)?.line
         scroll.scrollToItem(index + 1, if (index < 0) 0 else -(scroll.layoutInfo.viewportSize.height * .35f).toInt())
     }
-    var selected by remember { mutableStateOf<TaskRow?>(null) }
-    var added by remember { mutableStateOf<ULong?>(null) }
-    var height by remember { mutableIntStateOf(0) }
+    val form = editor.form
+    val added = editor.added
     val flash = remember { Animatable(0f) }
-    LaunchedEffect(added) {
-        val line = added ?: return@LaunchedEffect
-        withFrameNanos { }
-        val index = parsed.rows.indexOfFirst { it.line == line }
-        if (index >= 0) {
-            scroll.scrollToItem(index + 1, -height / 2)
+    LaunchedEffect(added, form?.child) {
+        if (added != null || form?.child == true) {
+            options.clearFilters()
+            options.collapsed.clear()
+            find.close()
+        }
+        if (added != null) {
             flash.snapTo(.33f)
             flash.animateTo(0f, tween(1600))
+            editor.added = null
         }
-        added = null
     }
-    val keyedRows = remember(parsed.rows) {
+    val rows = parsed.rows
+    val keyedRows = remember(rows) {
         val counts = mutableMapOf<String, Int>()
-        parsed.rows.map {
+        rows.map {
             val label = it.description + "\u0000" + it.tags
             val number = counts.getOrDefault(label, 0)
             counts[label] = number + 1
             "$number:$label" to it
         }
     }
+    val ghostAfter = remember(form, source, rows) {
+        if (form?.child == true) {
+            val parent = checkNotNull(form.line)
+            val end = childPosition(source, parent) ?: parent + 1uL
+            rows.lastOrNull { it.line in parent..<end }?.line
+        } else null
+    }
+    var height by remember { mutableIntStateOf(0) }
+    val selected = ghostAfter ?: form?.line ?: added
+    val index = rows.indexOfFirst { it.line == selected }
+    RevealTask(scroll, height, index, form, added)
     val motion = MaterialTheme.motionScheme
     val space = with(androidx.compose.ui.platform.LocalDensity.current) { (height / 2).toDp() }
-    val bottom = listBottom() + Tokens.barAndroid * 2
-    val insets = if (adding) Modifier.safeDrawingPadding().padding(bottom = 128.dp) else Modifier.listInsets()
-    LazyColumn(Modifier.fillMaxSize().then(insets).onSizeChanged { height = it.height }, state = scroll,
-        contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib8)
-    ) {
-        item {
-            FindField(find)
-            ViewTitle(page) { TaskTools(page) { setAdding(!adding) } }
-            TaskStatus(parsed, options)
-        }
-        items(keyedRows, key = { it.first }) { (_, row) ->
-            val accent = colors.accent
-            val tint = when (row.line) {
-                target -> Modifier.passageTint(find)
-                added -> Modifier.drawBehind { drawRect(accent.copy(alpha = flash.value)) }
-                else -> Modifier
-            }
-            Column(tint.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
-                TaskItem(row, writable, options, { selected = row }) {
-                    commands.folder.ui.tasks.change(page) { toggleTask(it, row.line, LocalDate.now().toString()) }
+    val bottom = if (form == null) listBottom() + Tokens.barAndroid * 2 else Tokens.fib8
+    val insets = when {
+        form == null -> Modifier
+        form.option == Option.Date -> Modifier.navigationBarsPadding()
+        else -> Modifier.navigationBarsPadding().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.imeAnimationTarget))
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().listInsets().then(insets)) {
+        val compact = maxHeight < 210.dp && maxWidth > 540.dp
+        val maxBar = if (compact) (maxHeight - 48.dp).coerceAtLeast(58.dp) else maxHeight * .8f
+        Column {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f).onSizeChanged { height = it.height }
+                .taskBackground(editor), state = scroll,
+                contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib8)
+            ) {
+                item {
+                    FindField(find)
+                    ViewTitle(page) { TaskTools(page) { editor.select() } }
+                    TaskStatus(parsed, options)
                 }
+                items(keyedRows, key = { it.first }) { (_, row) ->
+                    Column(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
+                        TaskLine(row, editor, options, writable, target, flash)
+                        if (row.line == ghostAfter && form != null && !form.busy) ChildPreview(form)
+                    }
+                }
+                item { Spacer(Modifier.height(maxOf(bottom, space))) }
             }
+            if (form != null) TaskComposer(editor, form, allTasks(source), Modifier.heightIn(max = maxBar), compact)
         }
-        item { Spacer(Modifier.height(maxOf(bottom, space))) }
     }
     if (options.filterOpen) TaskFilters(options, allTasks(source)) { options.filterOpen = false }
-    if (adding) NewTask(page, allTasks(source), {
-        options.clearFilters()
-        find.close()
-        added = it
-    }) { setAdding(false) }
-    selected?.let { EditTask(page, it) { selected = null } }
+}
+
+@Composable
+private fun TaskLine(row: TaskRow, editor: TaskEditor, options: TaskOptions, writable: Boolean,
+    target: ULong?, flash: Animatable<Float, AnimationVector1D>) {
+    val accent = colors.accent
+    val editing = editor.form?.takeIf { it.editing && it.line == row.line }
+    val tint = when {
+        editing != null -> Modifier.taskSelection()
+        row.line == target -> Modifier.passageTint(LocalFind.current)
+        row.line == editor.added -> Modifier.drawBehind { drawRect(accent.copy(alpha = flash.value)) }
+        else -> Modifier
+    }
+    Box(tint) {
+        TaskItem(editing?.preview(row) ?: row, writable, options, { editor.select(row) }) {
+            editor.toggle(row)
+        }
+    }
+}
+
+@Composable
+private fun RevealTask(scroll: LazyListState, height: Int, index: Int, form: TaskForm?, added: ULong?) {
+    LaunchedEffect(index, height, form, added) {
+        if (index < 0 || height == 0) return@LaunchedEffect
+        withFrameNanos { }
+        val visible = scroll.layoutInfo.visibleItemsInfo.find { it.index == index + 1 }
+        if (visible == null || visible.offset < 0 || visible.offset + visible.size > scroll.layoutInfo.viewportEndOffset) {
+            val offset = when {
+                visible == null -> -height / 4
+                visible.size > height -> if (form?.child == true) visible.size - height else 0
+                else -> (visible.size - height) / 2
+            }
+            scroll.scrollToItem(index + 1, offset)
+        }
+    }
+}
+
+private fun Modifier.taskBackground(editor: TaskEditor): Modifier {
+    if (editor.form == null) return this
+    return pointerInput(editor) {
+        awaitEachGesture {
+            awaitFirstDown()
+            if (waitForUpOrCancellation() != null) editor.keep()
+        }
+    }
+}
+
+@Composable
+private fun Modifier.taskSelection(): Modifier {
+    val accent = colors.accent
+    return drawBehind {
+        drawRect(accent.copy(alpha = .11f))
+        drawRect(accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height))
+    }.semantics { selected = true }
+}
+
+private fun TaskForm.preview(row: TaskRow): TaskRow {
+    val tags = fields.copy(title = "", due = "").body()
+    return row.copy(description = fields.title, tags = tags, priority = fields.priority, due = fields.due)
+}
+
+@Composable
+private fun ChildPreview(form: TaskForm) {
+    val parent = form.row ?: return
+    val indent = Tokens.fib21 * (parent.depth.toInt() + 1)
+    Row(Modifier.fillMaxWidth().padding(start = indent).taskSelection(), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(false, null, Modifier.padding(12.dp), enabled = false)
+        val title = form.fields.title
+        Text(title.ifEmpty { "Subtask" }, style = styles.ui, color = if (title.isEmpty()) colors.textMuted else colors.text)
+    }
 }
 
 @Composable
