@@ -176,12 +176,7 @@ struct FolderContents: View {
       // A presented sheet can retain its previous override when the window returns to System.
       SettingsView().preferredColorScheme(appearance)
     }
-    .sheet(isPresented: $searching) {
-      VaultSearch(folder: folder, query: $lastQuery, recents: navigation.recent.compactMap { folder.files[$0] },
-        retry: { directory.refresh(navigation, excluding: draft) }) {
-        navigate($0, layout)
-      }
-    }
+    .sheet(isPresented: layout.titlesAboveBar ? .constant(false) : $searching) { searchView(layout) }
     .sheet(isPresented: navigation.tabSheet, onDismiss: {
       withAnimation(Feedback.shift) { tabOrigin = nil }
     }) {
@@ -268,10 +263,17 @@ struct FolderContents: View {
     return false
   }
 
+  private func searchView(_ layout: PanelLayout) -> VaultSearch {
+    VaultSearch(folder: folder, query: $lastQuery, recents: navigation.recent.compactMap { folder.files[$0] },
+      popover: layout.titlesAboveBar, retry: { directory.refresh(navigation, excluding: draft) }) {
+      navigate($0, layout)
+    }
+  }
+
   private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
     NoteToolbar(layout: layout, motion: panelMotion, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
         navigate: { navigate($0, layout) }, tabZoom: tabZoom, showTabs: { finishCell(navigation.showTabs) },
-        search: { finishCell { searching = true } },
+        search: { finishCell { searching = true } }, searching: $searching, searchView: { searchView(layout) },
         edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
   }
 

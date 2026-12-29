@@ -11,6 +11,8 @@ struct NoteToolbar: ToolbarContent {
   let tabZoom: Namespace.ID
   let showTabs: () -> Void
   let search: () -> Void
+  @Binding var searching: Bool
+  let searchView: () -> VaultSearch
   let edit: () -> Void
   let editing: Bool
 
@@ -137,7 +139,8 @@ struct NoteToolbar: ToolbarContent {
   }
 
   fileprivate var magnifier: some View {
-    Button(action: search) { Label { Text("Search the Vault") } icon: { PixelIcon(.search) } }.accessibilityLabel("Search the Vault")
+    Button(action: search) { Label { Text("Search the Vault") } icon: { PixelIcon(.search) } }
+      .accessibilityLabel("Search the Vault")
   }
 
   private var tabCount: some ToolbarContent {
@@ -230,7 +233,9 @@ private struct TabletBar<Tools: View>: View {
         GlassIsland {
           tools
           if !toolbar.editing && toolbar.hasNote { toolbar.pen }
-          if !toolbar.editing { toolbar.magnifier }
+          if !toolbar.editing {
+            toolbar.magnifier.popover(isPresented: toolbar.$searching, arrowEdge: .top, content: toolbar.searchView)
+          }
           toolbar.toggle(.outline, "Outline", .panelRight, .panelRightFilled)
             .disabled(toolbar.tabs.current.document?.headings == nil)
         }

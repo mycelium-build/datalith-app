@@ -98,6 +98,7 @@ struct VaultSearch: View {
   let folder: OpenFolder
   @Binding var query: String
   let recents: [Entry]
+  let popover: Bool
   let retry: () -> Void
   let pick: (NoteTabs.Action) -> Void
   @Environment(\.dismiss) private var dismiss
@@ -121,14 +122,26 @@ struct VaultSearch: View {
   }
 
   var body: some View {
-    results
-      .safeAreaBar(edge: .bottom, spacing: 0) { field }
-      .presentationDetents(expanded ? [.large] : [.fraction(0.25)])
-      .onChange(of: query) { if !query.isEmpty { expanded = true } }
-      .presentationDragIndicator(.visible)
-      .onAppear { expanded = !query.isEmpty }
+    Group {
+      if popover {
+        VStack(spacing: Tokens.fib8) {
+          field
+          results
+        }
+        .padding(.vertical, Tokens.fib13)
+        .frame(idealWidth: Tokens.popover, idealHeight: Tokens.popover)
+      } else {
+        results
+          .scrollEdgeEffectStyle(.hard, for: .bottom)
+          .safeAreaBar(edge: .bottom, spacing: 0) { field }
+          .presentationDetents(expanded ? [.large] : [.fraction(0.25)])
+          .onChange(of: query) { if !query.isEmpty { expanded = true } }
+          .presentationDragIndicator(.visible)
+          .onAppear { expanded = !query.isEmpty }
+      }
+    }
       .task(id: Request(term: term, revision: folder.revision)) { await search(term) }
-      .presentationBackground(Colors.surfaceSidebar)
+      .presentationBackground(popover ? Colors.surface : Colors.surfaceSidebar)
       .onAppear { focused = true }
       .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
         guard let field = event.object as? UITextField, field.isFirstResponder,
@@ -156,17 +169,16 @@ struct VaultSearch: View {
       // Recents and ranked hits can have the same paths but different content.
       .id(term.isEmpty)
       .padding(.horizontal, Tokens.marginIos)
-      .padding(.top, Tokens.fib34)
+      .padding(.top, popover ? 0 : Tokens.fib34)
     }
     .scrollDismissesKeyboard(.interactively)
     .scrollPosition($position)
     .onChange(of: displayedTerm) { position.scrollTo(edge: .top) }
-    .scrollEdgeEffectStyle(.hard, for: .bottom)
   }
 
   private var field: some View {
     HStack(spacing: Tokens.fib8) {
-      HStack(spacing: Tokens.fib8) {
+      HStack(spacing: popover ? Tokens.fib13 : Tokens.fib8) {
         PixelIcon(.search)
         TextField("Search the Vault", text: $query, selection: $selection)
           .focused($focused)
@@ -181,16 +193,19 @@ struct VaultSearch: View {
           .accessibilityLabel("Clear")
         }
       }
-      .padding(.leading, Tokens.fib13)
-      .frame(height: Tokens.barIos)
-      .glassEffect()
-      Button { dismiss() } label: { PixelIcon(.close) }
-        .buttonStyle(RoundControl(.floating))
-        .accessibilityLabel("Close")
+      .padding(.leading, popover ? Tokens.fib8 : Tokens.fib13)
+      .frame(minHeight: popover ? Tokens.rowIos : Tokens.barIos)
+      .background { if popover { Capsule().fill(Colors.surfaceControl) } }
+      .glassEffect(popover ? .identity : .regular)
+      if !popover {
+        Button { dismiss() } label: { PixelIcon(.close) }
+          .buttonStyle(RoundControl(.floating))
+          .accessibilityLabel("Close")
+      }
     }
     .foregroundStyle(Colors.text)
-    .padding(.horizontal, Tokens.marginIos)
-    .padding(.vertical, Tokens.fib13)
+    .padding(.horizontal, popover ? Tokens.fib13 : Tokens.marginIos)
+    .padding(.vertical, popover ? 0 : Tokens.fib13)
   }
 
   private func search(_ text: String) async {
@@ -227,7 +242,8 @@ struct VaultSearch: View {
   }
 
   private func row(_ item: SearchRow) -> some View {
-    Button { open(item) } label: {
+    let singleLine = item.excerpt == nil && item.entry.parent.isEmpty
+    return Button { open(item) } label: {
       HStack(alignment: .top, spacing: Tokens.fib13) {
         PixelIcon(Icon(rawValue: item.entry.icon) ?? .file)
         VStack(alignment: .leading, spacing: Tokens.fib5) {
@@ -251,8 +267,9 @@ struct VaultSearch: View {
       }
       .foregroundStyle(Colors.text)
       .multilineTextAlignment(.leading)
-      .padding(.vertical, Tokens.fib13)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.vertical, popover ? Tokens.fib5 : Tokens.fib13)
+      .frame(maxWidth: .infinity, minHeight: popover ? (singleLine ? Tokens.rowIos : Tokens.rowRecent) : nil,
+        alignment: .leading)
       .contentShape(Rectangle())
     }
     .buttonStyle(TouchStyle())
