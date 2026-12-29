@@ -144,7 +144,7 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
             Row(Modifier.padding(horizontal = Tokens.marginAndroid), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { PixelIcon("close", "Close") }
                 Text("Vaults", Modifier.weight(1f), style = styles.uiSection)
-                TextButton(picker::home) { Text("Home", color = colors.text) }
+                TextButton(picker::home, contentPadding = PaddingValues(start = Tokens.fib13)) { Text("Home", color = colors.text) }
             }
             Row(Modifier.fillMaxWidth().clickable { picker.open(null) }.heightIn(min = Tokens.rowRecent).padding(horizontal = Tokens.marginAndroid),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +174,7 @@ private fun ColumnScope.RecentList(picker: FolderPicker, controls: @Composable C
     ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
         Column(Modifier.padding(horizontal = Tokens.marginAndroid), content = controls)
     }) { bottom ->
-        val end = Tokens.marginAndroid - (Tokens.rowAndroid - Tokens.iconSm) / 2
+        val end = Tokens.marginAndroid - (Tokens.rowAndroid - Tokens.iconSm * 5 / 7) / 2
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
             if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8), style = styles.uiSection) }
             items(all, key = { it.uri.toString() }) { item ->

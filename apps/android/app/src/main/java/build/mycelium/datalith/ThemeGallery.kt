@@ -119,7 +119,7 @@ fun ThemeGallery(prefs: Preferences) {
 private fun ThemeTile(theme: ThemeVariant, selected: String, choose: () -> Unit) {
     val swatch = theme.colors
     Column(Modifier.fillMaxWidth().cardPress().clickable(onClick = choose).padding(bottom = Tokens.fib13)) {
-        Canvas(Modifier.fillMaxWidth().height(62.dp).border(1.dp, colors.border)) {
+        Canvas(Modifier.fillMaxWidth().height(62.dp).border(Tokens.borderWidth, colors.border)) {
             drawRect(rgba(swatch.surface))
             val w = size.width
             val h = size.height
@@ -129,7 +129,7 @@ private fun ThemeTile(theme: ThemeVariant, selected: String, choose: () -> Unit)
                 drawRect(rgba(ink), Offset(w * .39f, h * (.15f + index * .21f)), Size(w * length, h * .07f))
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = Tokens.fib5), verticalAlignment = Alignment.CenterVertically) {
             Text(theme.name, Modifier.weight(1f), style = styles.uiSecondary)
             if (selected == theme.name) SelectionMark("Selected", colors.surface)
         }

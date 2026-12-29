@@ -35,7 +35,7 @@ fun Settings(close: () -> Unit) {
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surface) {
         BackHandler { back() }
         Column(Modifier.fillMaxSize()) {
-            val inset = Tokens.marginAndroid - (Tokens.rowAndroid - Tokens.iconMd) / 2
+            val inset = Tokens.marginAndroid - (Tokens.rowAndroid - Tokens.iconMd * 5 / 7) / 2
             Row(Modifier.padding(start = inset, end = Tokens.marginAndroid).heightIn(min = Tokens.barAndroid),
                 horizontalArrangement = Arrangement.spacedBy(Tokens.fib13), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(::back) {
@@ -173,10 +173,10 @@ private fun About() {
     val opener = LocalUriHandler.current
     var license by remember { mutableStateOf<LicenseDocument?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        Brand()
+        Brand(Modifier.padding(top = Tokens.fib21, bottom = Tokens.fib13).offset(x = -Tokens.fib21))
         Text("Datalith " + details.appVersion, style = styles.uiSection)
         Text(details.description, Modifier.padding(vertical = Tokens.fib13))
-        Text(details.copyright, style = styles.caption)
+        Text(details.copyright, Modifier.padding(bottom = Tokens.fib21), style = styles.caption)
         mapOf("Documentation" to details.docsUrl, "Privacy" to details.privacyUrl,
             "Terms of Use" to details.termsUrl, "Source" to details.sourceUrl).forEach { (label, url) ->
             SettingsRow(label, "arrow-up-right") { runCatching { opener.openUri(url) } }
@@ -187,8 +187,21 @@ private fun About() {
     }
     license?.let { document ->
         ModalBottomSheet({ license = null }, sheetState = expandedSheet(), containerColor = colors.surface) {
-            val lines = remember(document) { licenseText(document).lines() }
-            LazyColumn(contentPadding = PaddingValues(horizontal = Tokens.marginAndroid, vertical = Tokens.fib13)) { items(lines) { Text(it, style = styles.uiSecondary) } }
+            val paragraphs = remember(document) { licenseText(document).split("\n\n") }
+            LazyColumn(contentPadding = PaddingValues(horizontal = Tokens.marginAndroid, vertical = Tokens.fib13),
+                verticalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+                items(paragraphs) { block ->
+                    Text(remember(block) { licenseParagraph(block) }, style = styles.uiSecondary)
+                }
+            }
         }
     }
+}
+
+private fun licenseParagraph(block: String): String {
+    val structured = block.lineSequence().any {
+        it.startsWith('|') || it.startsWith("- ") || it.startsWith('#') ||
+            it.startsWith("    ") || it.count { c -> c == ':' } >= 2
+    }
+    return if (structured) block else block.replace('\n', ' ')
 }
