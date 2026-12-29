@@ -39,8 +39,8 @@ struct FileOperations: ViewModifier {
     guard panel != .files else { return 0 }
     let statusArea: CGFloat = 221
     let trailing = panel == .outline ? layout.width(.outline) + 10 : statusArea
-    let tools: CGFloat = editing || entry.icon == "image" ? 0 : buttons * 52 - 4 + Tokens.fib13
-    return layout.size.width - 82 - trailing - 48 - tools - Tokens.fib13
+    let tools: CGFloat = editing || entry.icon == "image" ? 0 : buttons * Tokens.barIos + (buttons - 1) * Tokens.fib2 + Tokens.fib13
+    return layout.size.width - 82 - trailing - Tokens.barIos - tools - Tokens.fib13
   }
 
   func body(content: Content) -> some View {
@@ -257,9 +257,7 @@ private struct NamePrompt: View {
           .padding(Tokens.fib13)
           .background(Colors.surfaceControl, in: .capsule)
         Button(action: confirm) { PixelIcon(.check) }
-          .buttonStyle(.glassProminent)
-          .buttonBorderShape(.circle)
-          .tint(Colors.accent)
+          .buttonStyle(RoundControl(.inner, prominent: true))
           .accessibilityLabel("Confirm")
           .disabled(invalidNameText(name: name) != nil)
       }

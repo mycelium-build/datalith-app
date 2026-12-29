@@ -57,11 +57,8 @@ struct BaseYAML: View {
             Spacer(minLength: 0)
             Button {
               save(.definition(entry, original, draft.text))
-            } label: { PixelIcon(.check).frame(width: Tokens.iconMd, height: Tokens.iconMd) }
-              .buttonStyle(.glassProminent)
-              .buttonBorderShape(.circle)
-              .controlSize(.large)
-              .tint(Colors.accent)
+            } label: { PixelIcon(.check) }
+              .buttonStyle(RoundControl(.floating, prominent: true))
               .accessibilityLabel("Save")
           }.padding(.bottom, Tokens.fib5)
         }

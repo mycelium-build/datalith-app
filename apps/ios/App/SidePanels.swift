@@ -271,7 +271,7 @@ private struct PanelTitle: View {
       .textStyle(.noteTitle)
       .padding(.leading, besideToggle ? (duo ? 82 : 70) : Tokens.marginIos)
       .padding(.trailing, Tokens.marginIos)
-      .frame(minHeight: inBar ? 48 : nil)
+      .frame(minHeight: inBar ? Tokens.barIos : nil)
       .padding(.top, inBar ? 0 : Tokens.fib13)
       .padding(.bottom, Tokens.fib13)
   }

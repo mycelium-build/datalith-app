@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension Tokens {
+  static let popover: CGFloat = 480
+}
+
 extension EnvironmentValues {
   @Entry var closeAtEnd = false
 }

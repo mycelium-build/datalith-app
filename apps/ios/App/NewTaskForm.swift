@@ -99,7 +99,7 @@ struct TaskComposer: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       Button { submit(more: false) } label: { PixelIcon(.check) }
-        .buttonStyle(.glassProminent).buttonBorderShape(.circle).controlSize(.large).tint(Colors.accent)
+        .buttonStyle(RoundControl(.inner, prominent: true))
         .accessibilityLabel("Done")
         .disabled(option == nil && draft.title.isEmpty && !draft.editing)
     }

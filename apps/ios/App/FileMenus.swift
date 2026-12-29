@@ -120,9 +120,9 @@ struct FileMenu: View {
 
 struct CreateMenu: View {
   // The regular glass button adds 7 points on each side of its label.
-  static let labelSize: CGFloat = Tokens.barIos - 14
   let includeFolder: Bool
   var compactMenu = false
+  var tabletBar = false
   @Environment(\.fileCommands) private var commands
 
   var body: some View {
@@ -133,16 +133,11 @@ struct CreateMenu: View {
         if compactMenu {
           Label { Text("Create") } icon: { Icon.plus.image() }
         } else {
-          PixelIcon(.plus).foregroundStyle(Colors.textOnAccent)
-            .frame(width: Self.labelSize, height: Self.labelSize)
+          PixelIcon(.plus)
         }
       }
       .menuStyle(.button)
-      .buttonStyle(.glassProminent)
-      .buttonBorderShape(.circle)
-      .buttonSizing(.flexible)
-      .frame(width: Tokens.barIos, height: Tokens.barIos)
-      .tint(Colors.accent)
+      .buttonStyle(RoundControl(tabletBar ? .tabletBar : .floating, prominent: true))
       .accessibilityLabel("Create")
       .disabled(commands.readOnly)
     }

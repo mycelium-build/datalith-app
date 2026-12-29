@@ -43,7 +43,7 @@ struct NoteToolbar: ToolbarContent {
     if !editing { editTools }
     if layout.duoBar {
       ToolbarItem(placement: .topBarPinnedTrailing) {
-        GlassIsland(size: 48) {
+        GlassIsland(placement: .floating) {
           toggle(.outline, "Outline", .panelRight, .panelRightFilled)
             .disabled(tabs.current.document?.headings == nil)
         }
@@ -82,8 +82,7 @@ struct NoteToolbar: ToolbarContent {
   @ToolbarContentBuilder private func create(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
     ToolbarSpacer(.fixed, placement: placement)
     ToolbarItem(placement: placement) {
-      CreateMenu(includeFolder: false, compactMenu: layout.tablet && layout.size.width < 440)
-        .frame(height: CreateMenu.labelSize)
+      CreateMenu(includeFolder: false, compactMenu: layout.tablet && layout.size.width < 440, tabletBar: layout.tablet)
     }.sharedBackgroundVisibility(.hidden)
   }
 
@@ -191,28 +190,17 @@ private struct EditNoteButton: View {
 }
 
 private struct GlassIsland<Content: View>: View {
-  var size: CGFloat = Tokens.rowIos
+  var placement: RoundControl.Placement = .tabletBar
   @ViewBuilder let content: Content
 
   var body: some View {
-    HStack(spacing: 52 - size) { content }
+    HStack(spacing: placement == .tabletBar ? Tokens.fib8 : Tokens.fib2) { content }
       .labelStyle(.iconOnly)
       .menuStyle(.button)
-      .buttonStyle(IslandButton(size: size))
+      .buttonStyle(RoundControl(placement, grouped: true))
+      .frame(height: placement.diameter)
       .glassEffect(.regular.interactive(), in: .capsule)
-  }
-
-  private struct IslandButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    let size: CGFloat
-
-    func makeBody(configuration: Configuration) -> some View {
-      configuration.label
-        .frame(width: size, height: size)
-        .contentShape(Rectangle())
-        .opacity(enabled ? 1 : 0.3)
-        .background(configuration.isPressed ? Colors.text.opacity(0.1) : .clear, in: Circle())
-    }
+      .frame(minHeight: Tokens.rowIos)
   }
 }
 
@@ -247,7 +235,7 @@ private struct TabletBar<Tools: View>: View {
             .disabled(toolbar.tabs.current.document?.headings == nil)
         }
         if !toolbar.editing {
-          CreateMenu(includeFolder: false).padding(.leading, 22)
+          CreateMenu(includeFolder: false, tabletBar: true).padding(.leading, Tokens.fib21)
         }
       }
       .padding(.leading, 5 + max(0, left - 52))
@@ -286,9 +274,9 @@ struct DuoBar: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      GlassIsland(size: 48) { toolbar.history }
+      GlassIsland(placement: .floating) { toolbar.history }
       Spacer(minLength: 0)
-      GlassIsland(size: 48) { toolbar.tabButtons }
+      GlassIsland(placement: .floating) { toolbar.tabButtons }
       CreateMenu(includeFolder: false).padding(.leading, 23)
     }
     .padding(.leading, 20 + 22 * reveal.first)

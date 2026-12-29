@@ -51,15 +51,15 @@ struct EditorFind: View {
           key(.chevronUp, "Previous Match") { move(-1) }
           key(.chevronDown, "Next Match") { move(1) }
         }.glassEffect()
-        key(.close, "Close", enabled: true, action: close).glassEffect()
+        key(.close, "Close", enabled: true, action: close).buttonStyle(RoundControl(.inner))
       }
       HStack(spacing: Tokens.fib8) {
         TextField("Replace with", text: $replacement)
           .padding(.horizontal, Tokens.fib13)
           .frame(height: Tokens.rowIos)
           .glassEffect()
-        key(.replace, "Replace") { replace() }.glassEffect()
-        key(.replaceAll, "Replace All") { replaceAll() }.glassEffect()
+        key(.replace, "Replace") { replace() }.buttonStyle(RoundControl(.inner))
+        key(.replaceAll, "Replace All") { replaceAll() }.buttonStyle(RoundControl(.inner))
       }
     }
     .textStyle(.ui)

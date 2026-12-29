@@ -58,3 +58,44 @@ struct Motion<Value: VectorArithmetic, Content: View>: View, Animatable {
 
   var body: some View { content(animatableData) }
 }
+
+struct RoundControl: ButtonStyle {
+  enum Placement {
+    case floating, inner, tabletBar
+
+    var diameter: CGFloat {
+      switch self {
+      case .floating: Tokens.barIos
+      case .inner: Tokens.rowIos
+      case .tabletBar: Tokens.barIpad
+      }
+    }
+  }
+
+  @Environment(\.isEnabled) private var enabled
+  let placement: Placement
+  let prominent: Bool
+  let grouped: Bool
+
+  init(_ placement: Placement, prominent: Bool = false, grouped: Bool = false) {
+    self.placement = placement
+    self.prominent = prominent
+    self.grouped = grouped
+  }
+
+  func makeBody(configuration: Configuration) -> some View {
+    let diameter = placement.diameter
+    let label = configuration.label.frame(width: diameter, height: diameter)
+    Group {
+      if grouped {
+        label.background(configuration.isPressed ? Colors.text.opacity(0.1) : .clear, in: Circle())
+      } else {
+        label.foregroundStyle(prominent ? Colors.textOnAccent : Colors.text)
+          .glassEffect(.regular.tint(prominent ? Colors.accent : nil).interactive(), in: .circle)
+      }
+    }
+    .opacity(enabled ? 1 : Tokens.opacityDisabled)
+    .frame(minWidth: Tokens.rowIos, minHeight: Tokens.rowIos)
+    .contentShape(Rectangle())
+  }
+}

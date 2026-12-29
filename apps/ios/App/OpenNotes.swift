@@ -22,11 +22,8 @@ struct OpenNotes: View {
     .safeAreaBar(edge: .bottom, alignment: .trailing, spacing: Tokens.fib8) {
       Button(action: add) {
         PixelIcon(.plus)
-          .frame(width: Tokens.fib34, height: Tokens.fib34)
       }
-      .buttonBorderShape(.circle)
-      .buttonStyle(.glassProminent)
-      .tint(Colors.accent)
+      .buttonStyle(RoundControl(.floating, prominent: true))
       .accessibilityLabel("New Tab")
       .padding(Tokens.fib13)
     }
@@ -214,7 +211,7 @@ struct TabletTabs: View {
                 tabView(tab, index: index).frame(width: width).id(tab.id)
               }
             }
-            .padding(Tokens.fib2)
+            .padding(.horizontal, Tokens.fib2)
           }
           .scrollIndicators(.hidden)
           .onScrollGeometryChange(for: [Bool].self) { geometry in
@@ -233,12 +230,13 @@ struct TabletTabs: View {
           .onChange(of: tabs.current.id, initial: true) { _, id in reader.scrollTo(id) }
           .onChange(of: proxy.size.width) { reader.scrollTo(tabs.current.id) }
         }
-        .background(Colors.surfaceControl, in: Capsule())
-      }.frame(height: Tokens.fib34)
+        .background { Capsule().fill(Colors.surfaceControl).frame(height: Tokens.barIpad) }
+      }.frame(height: Tokens.rowIos)
       Button(action: actions.add) {
         PixelIcon(.plus, size: Tokens.iconSm)
-          .frame(width: Tokens.fib34, height: Tokens.fib34)
+          .frame(width: Tokens.barIpad, height: Tokens.barIpad)
           .background(Colors.surfaceControl, in: Circle())
+          .frame(width: Tokens.rowIos, height: Tokens.rowIos)
           .contentShape(Rectangle())
       }
       .buttonStyle(TouchStyle())
@@ -257,17 +255,20 @@ struct TabletTabs: View {
     return Button { actions.select(index) } label: {
       Text(title).textStyle(.uiSecondary).lineLimit(1).truncationMode(.middle)
         .padding(.horizontal, Tokens.fib34)
-        .frame(maxWidth: .infinity, minHeight: Tokens.fib34 - 4)
+        .frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
         .contentShape(Capsule())
     }
     .buttonStyle(TouchStyle())
     .foregroundStyle(active ? Colors.text : Colors.textMuted)
-    .background(active ? Colors.surfaceBar : .clear, in: Capsule())
+    .background {
+      if active { Capsule().fill(Colors.surfaceBar).frame(height: Tokens.barIpad - 2 * Tokens.fib2) }
+    }
     .accessibilityAddTraits(active ? .isSelected : [])
     .overlay(alignment: .leading) {
       if active {
         Button { actions.close(index) } label: {
-          PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.fib34, height: Tokens.fib34 - 4)
+          PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Close \(title)")
         .buttonStyle(.plain)

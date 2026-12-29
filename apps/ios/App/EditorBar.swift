@@ -26,12 +26,9 @@ struct EditorBar: View {
         .glassEffect()
         Spacer(minLength: 0)
         Button(action: done) {
-          PixelIcon(.check).frame(width: Tokens.iconMd, height: Tokens.iconMd)
+          PixelIcon(.check)
         }
-        .buttonStyle(.glassProminent)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .tint(Colors.accent)
+        .buttonStyle(RoundControl(.floating, prominent: true))
         .accessibilityLabel("Done")
       }
     }
