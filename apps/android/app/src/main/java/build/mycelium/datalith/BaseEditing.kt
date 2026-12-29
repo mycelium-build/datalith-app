@@ -64,7 +64,7 @@ fun CellSession(writer: BaseWriter, edit: CellDraft) {
     BackHandler { writer.finishCell() }
     edit.issue?.let { problem ->
         Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
-            Text(problem, Modifier.weight(1f), color = colors.danger)
+            Text(problem, Modifier.weight(1f), color = colors.danger.readableOn(colors.surface))
             IconButton({ writer.cell = null }, enabled = !writer.busy) { PixelIcon("close", "Cancel") }
         }
         if (!WindowInsets.isImeVisible) Spacer(Modifier.height(pageBottom()))
@@ -170,7 +170,7 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
                     Text("Line ${error.line} · ${error.message}", Modifier.clickable {
                         field.setSelection(yamlLineEnd(draft.source, error.line.toInt() - 1))
                         field.positionYaml()
-                    }.padding(Tokens.fib13), color = colors.danger)
+                    }.padding(Tokens.fib13), color = colors.danger.readableOn(colors.surface))
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = Tokens.fib8),
                     horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {

@@ -118,7 +118,7 @@ private fun PropertyIssue(reader: Reader, message: String) {
     Text(label, Modifier.fillMaxWidth().clickable {
         if (!reader.folder.writable) files.readOnly()
         else reader.folder.ui.editing.begin(reader.page, yamlLineEnd(source, (issue?.line?.toInt() ?: 1) - 1))
-    }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8), color = colors.danger)
+    }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8), color = colors.danger.readableOn(colors.surface))
 }
 
 @Composable
@@ -127,7 +127,7 @@ private fun Properties(reader: Reader, properties: List<Field>) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
         .background(colors.surfaceSunken).padding(horizontal = Tokens.fib13)) {
         properties.forEachIndexed { index, property ->
-            if (index > 0) HorizontalDivider(color = colors.hairline)
+            if (index > 0) HorizontalDivider()
             Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.fib5),
                 verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalGroup provides (index + 1 to 0)) {

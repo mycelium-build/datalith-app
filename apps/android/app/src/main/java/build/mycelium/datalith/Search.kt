@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -113,7 +114,7 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                             Box(Modifier.padding(horizontal = Tokens.marginAndroid)) {
                                 when {
                                     loading -> LinearProgressIndicator()
-                                    error != null -> Text(error.orEmpty(), color = colors.danger)
+                                    error != null -> Text(error.orEmpty(), color = colors.danger.readableOn(colors.surfaceBar))
                                     else -> Text("No Results")
                                 }
                             }
@@ -139,7 +140,7 @@ private fun NameResult(entry: Entry, term: String, open: () -> Unit) {
 @Composable
 private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
     val tint = colors.highlight
-    val ink = colors.text
+    val ink = colors.text.readableOn(tint.compositeOver(colors.surfaceBar))
     val snippet = remember(hit, tint, ink) {
         val raw = buildAnnotatedString {
             append(hit.snippet)
@@ -171,7 +172,8 @@ private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
 @Composable
 private fun matchedName(name: String, term: String): AnnotatedString {
     val tint = colors.highlight
-    return remember(name, term, tint) {
+    val ink = colors.text.readableOn(tint.compositeOver(colors.surfaceBar))
+    return remember(name, term, tint, ink) {
         fun fold(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD)
             .filter { it.category != CharCategory.NON_SPACING_MARK }
         val offsets = mutableListOf<Int>()
@@ -184,7 +186,7 @@ private fun matchedName(name: String, term: String): AnnotatedString {
             append(name)
             fold(term).split(" ").filter { it.isNotBlank() }.forEach { word ->
                 TextMatches(word).find(plain).forEach {
-                    addStyle(SpanStyle(background = tint), offsets[it.first], offsets[it.last] + 1)
+                    addStyle(SpanStyle(background = tint, color = ink), offsets[it.first], offsets[it.last] + 1)
                 }
             }
         }

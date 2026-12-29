@@ -130,7 +130,7 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
                 IconButton(dismiss, enabled = !saving) { PixelIcon("close", "Cancel") }
                 Text("New note", style = styles.uiSection)
             }
-            if (error) Text("Couldn’t read the shared item. Files can be up to 20 MB.", color = colors.danger)
+            if (error) Text("Couldn’t read the shared item. Files can be up to 20 MB.", color = colors.danger.readableOn(colors.surface))
             else if (content == null) LinearProgressIndicator()
             if (saved) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -187,7 +187,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         Text("Title", style = styles.ui)
         TextField(title, { title = it; changed(it != item.title) }, Modifier.fillMaxWidth(), singleLine = true,
             shape = MaterialTheme.shapes.medium, colors = findColors())
-        if (titleIssue != null) Text(titleIssue, color = colors.danger, style = styles.caption)
+        if (titleIssue != null) Text(titleIssue, color = colors.danger.readableOn(colors.surface), style = styles.caption)
         SharedPreview(item)
         HorizontalDivider()
         ShareDestination(recent.all, tree, { tree = it; parent = "" }, { choose.launch(null) })
@@ -195,7 +195,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         if (children.isNotEmpty()) FolderChoice(children, parent) { parent = it }
         HorizontalDivider()
         RejectFeedback(problem)
-        problem?.let { Text(it, color = colors.danger) }
+        problem?.let { Text(it, color = colors.danger.readableOn(colors.surface)) }
     }
     Button({
         val selected = tree ?: return@Button

@@ -45,7 +45,7 @@ fun Settings(close: () -> Unit) {
                 Text(role?.title ?: page.title, style = styles.uiSection)
             }
             prefs.error?.let { problem ->
-                Text(problem, Modifier.padding(horizontal = Tokens.marginAndroid).clickable { prefs.error = null }.padding(vertical = Tokens.fib13), color = colors.danger)
+                Text(problem, Modifier.padding(horizontal = Tokens.marginAndroid).clickable { prefs.error = null }.padding(vertical = Tokens.fib13), color = colors.danger.readableOn(colors.surface))
             }
             val positions = rememberSaveableStateHolder()
             AnimatedContent(page to role, modifier = Modifier.padding(horizontal = Tokens.marginAndroid).fillMaxSize(), transitionSpec = {

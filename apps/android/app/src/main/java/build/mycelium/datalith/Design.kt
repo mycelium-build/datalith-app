@@ -79,7 +79,7 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         surfaceContainer = c.surfaceControl, surfaceContainerHigh = c.surfaceControl,
         surfaceContainerHighest = c.surfaceControl, surfaceContainerLowest = c.surface,
         surfaceContainerLow = c.surfaceSidebar, surfaceVariant = c.surfaceSunken,
-        onSurfaceVariant = c.textMuted, outline = outline, outlineVariant = c.hairline,
+        onSurfaceVariant = c.textMuted, outline = outline, outlineVariant = c.text.copy(alpha = .12f),
         secondaryContainer = c.selection, onSecondaryContainer = c.textSelected,
         error = c.danger, onError = c.textOnAccent, scrim = c.scrim,
     )

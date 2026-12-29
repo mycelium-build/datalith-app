@@ -110,7 +110,7 @@ private fun SaveError(editing: Editing, draft: Draft) {
     var asking by remember(conflict) { mutableStateOf(conflict) }
     Column(Modifier.padding(horizontal = Tokens.marginAndroid)) {
         Text(if (conflict) "Changed elsewhere. Your draft is still here." else "Couldn’t save. Your draft is still here.",
-            color = colors.danger, style = styles.uiSecondary)
+            color = colors.danger.readableOn(colors.surface), style = styles.uiSecondary)
         if (conflict) TextButton({ asking = true }, contentPadding = PaddingValues(0.dp)) {
             Text("Resolve", color = colors.textSelected)
         }

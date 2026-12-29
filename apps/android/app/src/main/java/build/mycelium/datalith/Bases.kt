@@ -126,7 +126,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
             Box(Modifier.padding(horizontal = Tokens.marginAndroid)) { FileTitle(page.entry) }
             if (issue == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
-                Text(issue.orEmpty(), Modifier.padding(Tokens.marginAndroid), color = colors.danger)
+                Text(issue.orEmpty(), Modifier.padding(Tokens.marginAndroid), color = colors.danger.readableOn(colors.surface))
                 Column(Modifier.padding(horizontal = Tokens.marginAndroid)) {
                     if (commands.folder.writable) TextButton({ yaml = true }, contentPadding = PaddingValues(0.dp)) {
                         Text("Edit the YAML File", color = colors.textSelected)
