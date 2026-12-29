@@ -103,7 +103,10 @@ struct FolderScreen: View {
       if let progress = load.cloud {
         Text("Downloading from iCloud").foregroundStyle(Colors.textMuted)
         ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
-        Text("\(progress.done) of \(progress.total) files").textStyle(.uiSecondary)
+        Group {
+          if progress.total == 0 { Text("0 files") }
+          else { Text("\(progress.done) of \(progress.total) files") }
+        }.textStyle(.uiSecondary)
       } else {
         ProgressView()
       }

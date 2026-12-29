@@ -75,3 +75,19 @@ import Testing
   #expect(restored.source == "Mine too")
   #expect(restored.error == .Conflict)
 }
+
+@Test func downloadReportsProgressBeforeTheLastFile() async throws {
+  let manager = FileManager.default
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try manager.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? manager.removeItem(at: root) }
+  for name in ["First.md", "Second.md"] { try Data([1]).write(to: root.appending(path: name)) }
+  let provider = try FolderProvider(root: root)
+  let reports = AsyncStream<(Int, Int)>.makeStream()
+  try await provider.download { done, total in reports.continuation.yield((done, total)) }
+  reports.continuation.finish()
+  var updates: [(Int, Int)] = []
+  for await update in reports.stream { updates.append(update) }
+  #expect(updates.first?.0 == 0)
+  #expect(updates.last?.0 == 2 && updates.last?.1 == 2)
+}

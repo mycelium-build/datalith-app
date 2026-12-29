@@ -144,6 +144,7 @@ final class FolderProvider: DocumentProvider {
   }
 
   func download(progress: @Sendable (Int, Int) async -> Void) async throws {
+    await progress(0, 0)
     let manager = FileManager.default
     let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey,
       .ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey]
@@ -156,21 +157,43 @@ final class FolderProvider: DocumentProvider {
       let values = try file.resourceValues(forKeys: keys)
       if values.isDirectory == true || values.isSymbolicLink == true { continue }
       total += 1
-      if values.ubiquitousItemDownloadingStatus == .notDownloaded {
-        try manager.startDownloadingUbiquitousItem(at: file)
-        pending.append(file)
+      if values.ubiquitousItemDownloadingStatus == .notDownloaded { pending.append(file) }
+    }
+    await progress(total - pending.count, total)
+    guard !pending.isEmpty else { return }
+
+    // Request a bounded number at a time. iCloud handles the transfers themselves.
+    try await withThrowingTaskGroup(of: Void.self) { requests in
+      var nextUpdate = ContinuousClock.now.advanced(by: .milliseconds(300))
+      for (index, file) in pending.enumerated() {
+        try Task.checkCancellation()
+        if index >= 8 { _ = try await requests.next() }
+        requests.addTask {
+          try Task.checkCancellation()
+          try FileManager.default.startDownloadingUbiquitousItem(at: file)
+        }
+        if .now >= nextUpdate {
+          pending = try Self.stillDownloading(pending, keys: keys)
+          await progress(total - pending.count, total)
+          nextUpdate = .now.advanced(by: .milliseconds(300))
+        }
       }
+      try await requests.waitForAll()
     }
     while !pending.isEmpty {
+      pending = try Self.stillDownloading(pending, keys: keys)
       await progress(total - pending.count, total)
-      try await Task.sleep(for: .milliseconds(300))
-      pending = try pending.filter { file in
-        let values = try Self.refreshedValues(for: file, keys: keys)
-        if let failure = values.ubiquitousItemDownloadingError { throw failure }
-        return values.ubiquitousItemDownloadingStatus == .notDownloaded
-      }
+      if !pending.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
     }
-    await progress(total, total)
+  }
+
+  private static func stillDownloading(_ pending: [URL], keys: Set<URLResourceKey>) throws -> [URL] {
+    try pending.filter { file in
+      try Task.checkCancellation()
+      let values = try refreshedValues(for: file, keys: keys)
+      if let failure = values.ubiquitousItemDownloadingError { throw failure }
+      return values.ubiquitousItemDownloadingStatus == .notDownloaded
+    }
   }
 
   static func refreshedValues(for file: URL, keys: Set<URLResourceKey>) throws -> URLResourceValues {
