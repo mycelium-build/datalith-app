@@ -47,10 +47,26 @@ final class FolderIndex {
     current = folder
   }
 
-  func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?, retryDownloads: Bool = false) {
+  func observe(_ navigation: ReaderNavigation, busy: () -> Bool = { false }, draft: () -> NoteDraft?) async {
+    guard !current.readOnly else { return }
+    let watcher = FolderWatcher(root: current.root)
+    NSFileCoordinator.addFilePresenter(watcher)
+    defer { NSFileCoordinator.removeFilePresenter(watcher) }
+    for await _ in watcher.changes.stream {
+      repeat {
+        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+      } while busy() || current.catalog.state() == .loading
+      refresh(navigation, excluding: draft(), watching: true)
+    }
+  }
+
+  func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?,
+    retryDownloads: Bool = false, watching: Bool = false) {
     refreshing?.cancel()
     var opened = navigation.tabs.opened
     if let draft { opened.remove(draft.entry.path) }
+    // The iCloud file presenter checks for conflicts before updating the selected document.
+    if watching, current.provider.inICloud, let entry = navigation.document?.entry { opened.remove(entry.path) }
     refreshing = Task { [current, opened] in
       let result = await Task.detached {
         var next = FileChange.Result(folder: current)
@@ -64,5 +80,25 @@ final class FolderIndex {
       for document in result.documents.values { navigation.update(document) }
       draft?.checkForChanges()
     }
+  }
+}
+
+private final class FolderWatcher: NSObject, NSFilePresenter {
+  let presentedItemURL: URL?
+  let presentedItemOperationQueue = OperationQueue()
+  let changes = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+  init(root: URL) {
+    presentedItemURL = root
+    presentedItemOperationQueue.maxConcurrentOperationCount = 1
+  }
+
+  func presentedItemDidChange() { changes.continuation.yield() }
+  func presentedSubitemDidAppear(at url: URL) { changes.continuation.yield() }
+  func presentedSubitemDidChange(at url: URL) { changes.continuation.yield() }
+  func presentedSubitem(at oldURL: URL, didMoveTo newURL: URL) { changes.continuation.yield() }
+  func accommodatePresentedSubitemDeletion(at url: URL, completionHandler: @escaping @Sendable (Error?) -> Void) {
+    completionHandler(nil)
+    changes.continuation.yield()
   }
 }

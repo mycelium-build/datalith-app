@@ -18,6 +18,12 @@ struct OpenDocument {
     }
   }
 
+  @MainActor func beginEditing(in folder: OpenFolder, cursor: Int, canStart: @MainActor () -> Bool = { true }) async -> NoteDraft? {
+    guard source != nil, let latest = try? await folder.provider.latestText(entry.path),
+      !Task.isCancelled, canStart() else { return nil }
+    return NoteDraft(entry: entry, source: latest, cursor: cursor, folder: folder)
+  }
+
   var pendingText: String? {
     guard case .note(let note) = content, note.waitingForIndex else { return nil }
     return note.text

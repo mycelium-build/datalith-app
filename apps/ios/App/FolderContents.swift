@@ -25,6 +25,8 @@ struct FolderContents: View {
   @State private var searching = false
   @State private var lastQuery = ""
   @State private var draft: NoteDraft?
+  @State private var editRequest: Task<Void, Never>?
+  @State private var fileBusy = false
   @State private var resolvingVersion = false
   @State private var cell: BaseCellEdit?
   @State private var reveal: String?
@@ -81,6 +83,13 @@ struct FolderContents: View {
     .tint(Colors.text)
     .onChange(of: navigation.document?.entry.path) {
       taskFilters = TaskFilters()
+    }
+    .onPreferenceChange(FileEditorBusy.self) { fileBusy = $0 }
+    .onDisappear { editRequest?.cancel() }
+    .task(id: phase) {
+      if phase == .active {
+        await directory.observe(navigation, busy: { fileBusy || cell != nil || resolvingVersion }) { draft }
+      }
     }
     .onChange(of: phase) { _, value in
       if value == .active && cell == nil { directory.refresh(navigation, excluding: draft) }
@@ -327,9 +336,20 @@ struct FolderContents: View {
   }
 
   private func beginEditing(_ cursor: Int) {
-    guard let document = navigation.document, let source = document.source else { return }
-    navigation.beforeEditing()
-    draft = NoteDraft(entry: document.entry, source: source.text, cursor: cursor, folder: folder)
+    guard let document = navigation.document, document.source != nil, draft == nil else { return }
+    let tab = navigation.tabs.current.id
+    editRequest?.cancel()
+    editRequest = Task {
+      @MainActor func current() -> Bool {
+        !Task.isCancelled && navigation.tabs.current.id == tab && navigation.document?.entry == document.entry
+          && navigation.requested == nil && draft == nil
+      }
+      let next = await document.beginEditing(in: folder, cursor: cursor, canStart: current)
+      guard current() else { return }
+      guard let next else { navigation.fileMissing(); return }
+      navigation.beforeEditing()
+      draft = next
+    }
   }
 
   @discardableResult private func finishEditing(_ draft: NoteDraft, path: String, layout: PanelLayout) async -> Bool {

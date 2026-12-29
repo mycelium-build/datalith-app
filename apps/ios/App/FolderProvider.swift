@@ -247,6 +247,16 @@ final class FolderProvider: DocumentProvider {
     return try file.resourceValues(forKeys: keys)
   }
 
+  @concurrent func latestText(_ path: String) async throws -> String {
+    let file = try location(path)
+    if scoped || inICloud {
+      // Offline and unsupported providers can still have an editable local version.
+      _ = try? await FileManager.default.fetchLatestRemoteVersionOfItem(at: file)
+    }
+    try Task.checkCancellation()
+    return try coordinatedRead(file) { try String(contentsOf: $0, encoding: .utf8) }
+  }
+
   func observe(_ path: String, changes: AsyncStream<VersionObserver.Event>.Continuation) throws -> VersionObserver {
     try VersionObserver(file: location(path), changes: changes)
   }

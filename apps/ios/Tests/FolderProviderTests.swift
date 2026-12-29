@@ -152,3 +152,57 @@ private final class SlowNote: NSObject, NSFilePresenter {
   #expect(!folder.searchIncomplete)
   #expect(try folder.catalog.search(query: "Wintermarker").count == 1)
 }
+
+@MainActor @Test func activeFolderReceivesCoordinatedChanges() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let directory = FolderIndex(folder)
+  let outside = try FolderProvider(root: root)
+  let navigation = ReaderNavigation()
+  let observer = Task { await directory.observe(navigation) { nil } }
+  defer { observer.cancel() }
+  try await Task.sleep(for: .milliseconds(100))
+  try await Task.detached {
+    try outside.create(path: "New.md", folder: false, data: Data("Wintermarker".utf8))
+  }.value
+  for _ in 0..<100 where directory.current.files["New.md"] == nil {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  #expect(directory.current.files["New.md"] != nil)
+  #expect(try folder.catalog.search(query: "Wintermarker").count == 1)
+  try await Task.detached { try outside.rename(from: "New.md", to: "Moved.md") }.value
+  for _ in 0..<100 where directory.current.files["Moved.md"] == nil {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  #expect(directory.current.files["New.md"] == nil)
+  #expect(directory.current.files["Moved.md"] != nil)
+  try await Task.detached { try outside.delete(path: "Moved.md", expected: Data("Wintermarker".utf8)) }.value
+  for _ in 0..<100 where directory.current.files["Moved.md"] != nil {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  #expect(directory.current.files["Moved.md"] == nil)
+  #expect(try folder.catalog.search(query: "Wintermarker").isEmpty)
+}
+
+@MainActor @Test func editingStartsFromTheNewFileAndKeepsAStoredDraft() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let file = root.appending(path: "Trees.md")
+  try Data("Birch".utf8).write(to: file)
+  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let entry = try #require(folder.files["Trees.md"])
+  let doc = try OpenDocument(entry: entry, folder: folder)
+  try Data("Oak".utf8).write(to: file, options: .atomic)
+  let draft = try #require(await doc.beginEditing(in: folder, cursor: 5))
+  #expect(draft.source == "Oak")
+  #expect(draft.cursor == 3)
+  let stored = FileDraft<StoredText>(folder, entry)
+  defer { stored.clear() }
+  stored.save(StoredText(original: "Birch", text: "Draft"))
+  let restored = try #require(await doc.beginEditing(in: folder, cursor: 0))
+  #expect(restored.source == "Draft")
+  #expect(restored.error == .Conflict)
+}
