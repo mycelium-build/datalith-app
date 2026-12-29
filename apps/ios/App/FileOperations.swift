@@ -74,11 +74,17 @@ struct FileOperations: ViewModifier {
   @ViewBuilder private func dialog(_ item: Prompt) -> some View {
     switch item {
     case .name(let parent, let kind, let entry):
-      NamePrompt(kind: kind, entry: entry) { name in
+      let form = NamePrompt(kind: kind, entry: entry) { name in
         if let entry { execute(.rename(entry, name)) }
         else { execute(.create(parent, kind, name)) }
       }
-      .presentationDetents([.height(195), .medium])
+      .presentationBackground(Colors.surface)
+      if layout.tablet {
+        form.frame(idealWidth: Tokens.popover, maxWidth: Tokens.popover, maxHeight: .infinity, alignment: .top)
+          .presentationSizing(.fitted)
+      } else {
+        form.presentationDetents([.height(195), .medium])
+      }
     case .move(let entry):
       DestinationPicker(folder: folder, entry: entry) {
         execute(.move(entry, $0))
@@ -248,19 +254,23 @@ private struct NamePrompt: View {
 
   var body: some View {
     VStack(spacing: Tokens.fib13) {
-      Text(title).textStyle(.uiStrong)
-      HStack {
-        TextField("Name", text: $name)
-          .focused($focused)
-          .autocorrectionDisabled()
-          .onSubmit(confirm)
-          .padding(Tokens.fib13)
-          .background(Colors.surfaceControl, in: .capsule)
+      HStack(spacing: Tokens.fib8) {
+        Button { dismiss() } label: { PixelIcon(.close) }
+          .buttonStyle(RoundControl(.inner))
+          .accessibilityLabel("Cancel")
+        Text(title).textStyle(.uiStrong).frame(maxWidth: .infinity)
         Button(action: confirm) { PixelIcon(.check) }
           .buttonStyle(RoundControl(.inner, prominent: true))
           .accessibilityLabel("Confirm")
           .disabled(invalidNameText(name: name) != nil)
       }
+      TextField("Name", text: $name)
+        .focused($focused)
+        .autocorrectionDisabled()
+        .onSubmit(confirm)
+        .padding(.horizontal, Tokens.fib13)
+        .frame(minHeight: Tokens.rowIos)
+        .background(Colors.surfaceControl, in: .capsule)
       if !name.isEmpty, let reason = invalidNameText(name: name) {
         Text(reason).textStyle(.uiSecondary).foregroundStyle(Colors.danger)
       }
