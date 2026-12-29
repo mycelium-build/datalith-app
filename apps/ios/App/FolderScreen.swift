@@ -101,7 +101,7 @@ struct FolderScreen: View {
     VStack(spacing: Tokens.fib21) {
       Text(load.name).textStyle(.noteTitle)
       if let progress = load.cloud {
-        Text("Downloading from iCloud").foregroundStyle(Colors.textMuted)
+        Text(progress.iCloud ? "Downloading from iCloud" : "Downloading files").foregroundStyle(Colors.textMuted)
         ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
         Group {
           if progress.total == 0 { Text("0 files") }
@@ -239,10 +239,8 @@ struct FolderScreen: View {
     let request = FolderLoad(name: url.lastPathComponent)
     load(request, replacing: item, path: path) {
       let provider = try FolderProvider(root: url)
-      if provider.inICloud {
-        try await provider.download { done, total in
-          await request.progress(done, total)
-        }
+      try await provider.download { done, total in
+        await request.progress(done, total, iCloud: provider.inICloud)
       }
       return try OpenFolder(root: url, provider: provider)
     }
@@ -298,11 +296,13 @@ struct FolderScreen: View {
   func revealProgress() { showProgress = true }
   let name: String
   private(set) var task: Task<OpenFolder, Error>?
-  private(set) var cloud: (done: Int, total: Int)?
+  private(set) var cloud: (done: Int, total: Int, iCloud: Bool)?
 
   init(name: String) { self.name = name }
 
-  func progress(_ done: Int, _ total: Int) { cloud = (done, total) }
+  func progress(_ done: Int, _ total: Int, iCloud: Bool) {
+    if iCloud || done < total || cloud != nil { cloud = (done, total, iCloud) }
+  }
 
   func run(_ operation: @escaping @Sendable () async throws -> OpenFolder) -> Task<OpenFolder, Error> {
     let next = Task.detached(operation: operation)

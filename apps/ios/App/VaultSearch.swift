@@ -41,6 +41,20 @@ private extension MatchRange {
   var bounds: NSRange { NSRange(location: Int(start), length: Int(end - start)) }
 }
 
+extension OpenFolder {
+  @concurrent func prepareSearch(retry: Bool = true) async throws {
+    while catalog.state() == .loading {
+      try await Task.sleep(for: .milliseconds(150))
+    }
+    // A provider can still be servicing a coordinated read when the catalog times out.
+    if retry, !catalog.skippedFiles().isEmpty {
+      try Task.checkCancellation()
+      try catalog.refresh()
+      try await prepareSearch(retry: false)
+    }
+  }
+}
+
 private struct SearchRow: Identifiable {
   let entry: Entry
   var hit: RankedHit?
@@ -77,6 +91,7 @@ struct VaultSearch: View {
   @State private var position = ScrollPosition()
   @State private var rows: [SearchRow] = []
   @State private var loading = false
+  @State private var prepared: UUID?
   @State private var failure: String?
   private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -163,9 +178,9 @@ struct VaultSearch: View {
       rows = names.map { SearchRow(entry: $0) }
     }
     do {
-      while folder.catalog.state() == .loading {
-        try await Task.sleep(for: .milliseconds(150))
-      }
+      try await folder.prepareSearch(retry: prepared != folder.revision)
+      try Task.checkCancellation()
+      prepared = folder.revision
       let ranked = try await SearchRow.ranked(names, query: text, folder: folder, highlight: Colors.highlight)
       guard !Task.isCancelled else { return }
       displayedTerm = text

@@ -91,3 +91,39 @@ import Testing
   #expect(updates.first?.0 == 0)
   #expect(updates.last?.0 == 2 && updates.last?.1 == 2)
 }
+
+// Hold an actual coordinated read longer than the catalog's two-second batch timeout.
+private final class SlowNote: NSObject, NSFilePresenter {
+  let presentedItemURL: URL?
+  let presentedItemOperationQueue = OperationQueue()
+  private var delayed = false
+  init(_ file: URL) {
+    presentedItemURL = file
+    presentedItemOperationQueue.maxConcurrentOperationCount = 1
+  }
+
+  func relinquishPresentedItem(toReader reader: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+    if !delayed {
+      delayed = true
+      Thread.sleep(forTimeInterval: 2.7)
+    }
+    reader(nil)
+  }
+}
+
+@Test func coordinatedReadFinishesBeforeSearchIsDeclaredComplete() async throws {
+  let manager = FileManager.default
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try manager.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? manager.removeItem(at: root) }
+  let file = root.appending(path: "Slow.md")
+  try Data("Wintermarker".utf8).write(to: file)
+  let presenter = SlowNote(file)
+  NSFileCoordinator.addFilePresenter(presenter)
+  defer { NSFileCoordinator.removeFilePresenter(presenter) }
+  let provider = try FolderProvider(root: root)
+  let folder = try OpenFolder(root: root, provider: provider)
+  try await folder.prepareSearch()
+  #expect(folder.catalog.skippedFiles().isEmpty)
+  #expect(try folder.catalog.search(query: "Wintermarker").count == 1)
+}

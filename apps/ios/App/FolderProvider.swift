@@ -143,6 +143,25 @@ final class FolderProvider: DocumentProvider {
     return found
   }
 
+  private static func needsDownload(_ url: URL, _ values: URLResourceValues) -> Bool {
+    if let status = values.ubiquitousItemDownloadingStatus { return status == .notDownloaded }
+    var info = stat()
+    return stat(url.path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
+  }
+
+  private func requestDownload(_ file: URL) throws {
+    if inICloud {
+      do { return try FileManager.default.startDownloadingUbiquitousItem(at: file) }
+      catch { try Task.checkCancellation() }
+    }
+    // A coordinated read asks Files to materialize the item without loading a whole attachment.
+    try coordinatedRead(file) { url in
+      let handle = try FileHandle(forReadingFrom: url)
+      defer { try? handle.close() }
+      _ = try handle.read(upToCount: 1)
+    }
+  }
+
   func download(progress: @Sendable (Int, Int) async -> Void) async throws {
     await progress(0, 0)
     let manager = FileManager.default
@@ -157,12 +176,12 @@ final class FolderProvider: DocumentProvider {
       let values = try file.resourceValues(forKeys: keys)
       if values.isDirectory == true || values.isSymbolicLink == true { continue }
       total += 1
-      if values.ubiquitousItemDownloadingStatus == .notDownloaded { pending.append(file) }
+      if Self.needsDownload(file, values) { pending.append(file) }
     }
     await progress(total - pending.count, total)
     guard !pending.isEmpty else { return }
 
-    // Request a bounded number at a time. iCloud handles the transfers themselves.
+    // Bound concurrent requests even when the provider handles transfers synchronously.
     try await withThrowingTaskGroup(of: Void.self) { requests in
       var nextUpdate = ContinuousClock.now.advanced(by: .milliseconds(300))
       for (index, file) in pending.enumerated() {
@@ -170,7 +189,7 @@ final class FolderProvider: DocumentProvider {
         if index >= 8 { _ = try await requests.next() }
         requests.addTask {
           try Task.checkCancellation()
-          try FileManager.default.startDownloadingUbiquitousItem(at: file)
+          try self.requestDownload(file)
         }
         if .now >= nextUpdate {
           pending = try Self.stillDownloading(pending, keys: keys)
@@ -192,7 +211,7 @@ final class FolderProvider: DocumentProvider {
       try Task.checkCancellation()
       let values = try refreshedValues(for: file, keys: keys)
       if let failure = values.ubiquitousItemDownloadingError { throw failure }
-      return values.ubiquitousItemDownloadingStatus == .notDownloaded
+      return needsDownload(file, values)
     }
   }
 
@@ -240,7 +259,7 @@ final class FolderProvider: DocumentProvider {
     }
   }
 
-  /// Waits for iCloud to bring the file down when it is not on the phone.
+  /// A file provider can download the file during coordination.
   private func coordinatedRead<T>(_ url: URL, _ access: (URL) throws -> T) throws -> T {
     var failure: NSError?
     var result: Result<T, Error> = .failure(VaultError.Unavailable)
