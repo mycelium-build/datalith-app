@@ -49,7 +49,7 @@ extension OpenFolder {
     try Task.checkCancellation()
     let skipped = catalog.skippedFiles()
     try await publish()
-    if await downloads?.incomplete == true { return }
+    if await downloads?.needsIndex == true { return }
     try await provider.followDownloads(skipped) {
       try Task.checkCancellation()
       try catalog.refresh()
@@ -64,7 +64,7 @@ extension OpenFolder {
       try await Task.sleep(for: .milliseconds(150))
     }
     // A provider can still be servicing a coordinated read when the catalog times out.
-    if retry, searchIncomplete, await downloads?.incomplete != true {
+    if retry, searchIncomplete, await downloads?.needsIndex != true {
       try Task.checkCancellation()
       try catalog.refresh()
       try await prepareSearch(retry: false)
@@ -125,9 +125,9 @@ struct VaultSearch: View {
   @ViewBuilder private var searchStatus: some View {
     if loading { ProgressView().frame(maxWidth: .infinity) }
     else if let failure { Text(failure).foregroundStyle(Colors.danger) }
-    if folder.searchIncomplete || folder.downloads?.incomplete == true {
+    if folder.searchIncomplete || folder.downloads?.needsIndex == true {
       Text("Some files weren’t searched.").foregroundStyle(Colors.textMuted)
-      if folder.downloads?.running != true { Button("Try Again", action: retry) }
+      if !loading && folder.downloads?.busy != true { Button("Try Again", action: retry) }
     } else if !loading && failure == nil && rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
   }
 

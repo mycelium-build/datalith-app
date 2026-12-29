@@ -77,7 +77,7 @@ import Testing
   #expect(restored.error == .Conflict)
 }
 
-@Test func downloadReportsProgressBeforeTheLastFile() async throws {
+@MainActor @Test func downloadReportsProgressBeforeTheLastFile() async throws {
   let manager = FileManager.default
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
   try manager.createDirectory(at: root, withIntermediateDirectories: false)
@@ -92,11 +92,15 @@ import Testing
       return counts[name, default: 0] <= (name == "First.md" ? 1 : 2)
     }
   }
-  let reports = AsyncStream<(Int, Int)>.makeStream()
-  try await provider.download { done, total in reports.continuation.yield((done, total)) }
-  reports.continuation.finish()
-  var updates: [(Int, Int)] = []
-  for await update in reports.stream { updates.append(update) }
+  let total = try provider.list().count
+  let queue = CloudDownloads(paths: provider.unavailableFiles, total: total, batch: provider.downloads)
+  var updates = [(queue.done, queue.total)]
+  queue.start()
+  defer { queue.cancel() }
+  for _ in 0..<100 where queue.running {
+    try await Task.sleep(for: .milliseconds(20))
+    updates.append((queue.done, queue.total))
+  }
   #expect(updates.first?.0 == 0)
   #expect(updates.contains { $0 == (1, 2) })
   #expect(updates.last?.0 == 2 && updates.last?.1 == 2)
@@ -266,8 +270,8 @@ private final class SlowNote: NSObject, NSFilePresenter {
       return try FolderProvider.downloadStatus(url)
     }
   }
-  try await provider.download { _, _ in }
-  let folder = try await OpenFolder(root: root, provider: provider)
+  let folder = try await OpenFolder(root: root, provider: provider, streamDownloads: true)
+  #expect(folder.downloads == nil)
   try await folder.prepareSearch()
   #expect(try folder.catalog.search(query: "Expedition").count == 3)
   #expect(!folder.searchIncomplete)

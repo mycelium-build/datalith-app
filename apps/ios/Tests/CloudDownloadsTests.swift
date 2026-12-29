@@ -28,6 +28,9 @@ import Testing
   let navigation = ReaderNavigation()
   let action = NoteTabs.Action.open(entry)
   navigation.navigate(action)
+  let loading = navigation.tabs.showingDownload(navigation.requested).current.document
+  #expect(loading?.entry == entry && loading?.downloading == true)
+  #expect(loading?.source == nil)
   let request = Task {
     await navigation.load(action, PanelLayout(insets: .init(), size: .zero), folder: folder)
   }
@@ -52,11 +55,13 @@ import Testing
   let paths = (0..<12).map { "\($0).md" }
   let started = Mutex<[String]>([])
   let opening = AsyncStream<Void>.makeStream()
-  let queue = CloudDownloads(paths: paths, total: paths.count) { path in
+  let batch = DownloadBatch(request: { path, _ in
     started.withLock { $0.append(path) }
     if path == paths[10] { opening.continuation.yield() }
     if path != paths.last { try await Task.sleep(for: .seconds(30)) }
-  }
+    return URL.temporaryDirectory.appending(path: path)
+  }, available: { _ in true })
+  let queue = CloudDownloads(paths: paths, total: paths.count, batch: batch)
   queue.start()
   defer { queue.cancel() }
   try await queue.prioritize(paths[11])
@@ -74,10 +79,12 @@ import Testing
 
 @MainActor @Test func failedDownloadCanBeRetried() async throws {
   let attempts = Mutex(0)
-  let queue = CloudDownloads(paths: ["Rock.md"], total: 3) { _ in
+  let batch = DownloadBatch(request: { path, _ in
     let attempt = attempts.withLock { $0 += 1; return $0 }
     if attempt == 1 { throw VaultError.Unavailable }
-  }
+    return URL.temporaryDirectory.appending(path: path)
+  }, available: { _ in true })
+  let queue = CloudDownloads(paths: ["Rock.md"], total: 3, batch: batch)
   await #expect(throws: VaultError.Unavailable) { try await queue.prioritize("Rock.md") }
   #expect(queue.done == 2)
   #expect(!queue.running)
@@ -124,4 +131,27 @@ import Testing
   await navigation.load(.open(ready), PanelLayout(insets: .init(), size: .zero), folder: folder)
   #expect(navigation.document?.fileText == "Pine")
   #expect(downloads.running && downloads.done == 1 && downloads.total == 2)
+}
+
+@MainActor @Test func submittedFilesDoNotHoldUpTheRestOfTheBatch() async throws {
+  let paths = (0..<32).map { "\($0).md" }
+  let submitted = Mutex<Set<String>>([])
+  let ready = Mutex(false)
+  let batch = DownloadBatch(request: { path, foreground in
+    if !foreground { _ = submitted.withLock { $0.insert(path) } }
+    return URL.temporaryDirectory.appending(path: path)
+  }, available: { _ in ready.withLock { $0 } })
+  let queue = CloudDownloads(paths: paths, total: paths.count, batch: batch)
+  queue.start()
+  defer { queue.cancel() }
+  for _ in 0..<100 where submitted.withLock({ $0.count }) != paths.count {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  #expect(submitted.withLock { $0 } == Set(paths))
+  #expect(queue.done == 0 && queue.running)
+  ready.withLock { $0 = true }
+  for _ in 0..<100 where queue.running { try await Task.sleep(for: .milliseconds(20)) }
+  #expect(queue.done == paths.count && queue.indexing)
+  queue.indexed()
+  #expect(!queue.busy)
 }

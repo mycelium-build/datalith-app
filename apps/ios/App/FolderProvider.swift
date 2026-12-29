@@ -206,109 +206,40 @@ final class FolderProvider: DocumentProvider {
     return dataless || cloud.ubiquitousItemDownloadingStatus == .notDownloaded
   }
 
-  private func requestDownload(_ file: URL) throws {
-    if inICloud {
-      do { return try FileManager.default.startDownloadingUbiquitousItem(at: file) }
-      catch { try Task.checkCancellation() }
+  var downloads: DownloadBatch {
+    DownloadBatch(request: { try await self.requestDownload($0, foreground: $1) }, available: { file in
+      if self.inICloud {
+        var info = stat()
+        if lstat(file.path, &info) == 0, info.st_flags & UInt32(SF_DATALESS) != 0 { return false }
+      }
+      return try !self.downloadRequired(file, Self.refreshedValues(for: file, keys: [.fileSizeKey]))
+    })
+  }
+
+  @concurrent private func requestDownload(_ path: String, foreground: Bool) async throws -> URL {
+    try Task.checkCancellation()
+    let file = try location(path)
+    if inICloud && !foreground {
+      do {
+        try FileManager.default.startDownloadingUbiquitousItem(at: file)
+        return file
+      } catch { try Task.checkCancellation() }
     }
-    // A coordinated read asks Files to materialize the item without loading a whole attachment.
+    // A user-initiated coordinated read goes directly to Files even if bulk requests are queued.
     try coordinatedRead(file) { url in
       let handle = try FileHandle(forReadingFrom: url)
       defer { try? handle.close() }
       _ = try handle.read(upToCount: 1)
     }
-  }
-
-  @concurrent func materialize(_ path: String) async throws {
-    try Task.checkCancellation()
-    let file = try location(path)
-    let values = try Self.refreshedValues(for: file, keys: [.fileSizeKey])
-    if (try? listedLocally(file, values)) == true { return }
-    try requestDownload(file)
-    while true {
-      try Task.checkCancellation()
-      let current = try Self.refreshedValues(for: file, keys: [.fileSizeKey])
-      if try !downloadRequired(file, current) { return }
-      try await Task.sleep(for: .milliseconds(300))
-    }
-  }
-
-  func download(progress: @Sendable (Int, Int) async -> Void) async throws {
-    await progress(0, 0)
-    let manager = FileManager.default
-    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
-    guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: Array(keys),
-      options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { throw VaultError.Unavailable }
-    var total = 0
-    var pending: [URL] = []
-    while let file = entries.nextObject() as? URL {
-      try Task.checkCancellation()
-      guard let values = try? file.resourceValues(forKeys: keys) else { continue }
-      if values.isDirectory == true || values.isSymbolicLink == true { continue }
-      total += 1
-      if (try? downloadRequired(file, values)) != false { pending.append(file) }
-    }
-    await progress(total - pending.count, total)
-    guard !pending.isEmpty else { return }
-
-    try await download(pending, total: total, keys: keys, progress: progress)
-  }
-
-  private func download(_ files: [URL], total: Int, keys: Set<URLResourceKey>,
-    progress: (Int, Int) async throws -> Void) async throws {
-    var pending = files
-    // Bound concurrent requests even when the provider handles transfers synchronously.
-    var failed: Set<URL> = []
-    try await withThrowingTaskGroup(of: URL?.self) { requests in
-      var nextUpdate = ContinuousClock.now.advanced(by: .milliseconds(300))
-      for (index, file) in files.enumerated() {
-        try Task.checkCancellation()
-        if index >= 8, let result = try await requests.next(), let failure = result { failed.insert(failure) }
-        requests.addTask {
-          try Task.checkCancellation()
-          do { try self.requestDownload(file); return nil }
-          catch { return file }
-        }
-        if .now >= nextUpdate {
-          pending = try stillDownloading(pending, keys: keys, failed: &failed)
-          try await progress(total - pending.count - failed.count, total)
-          nextUpdate = .now.advanced(by: .milliseconds(300))
-        }
-      }
-      for try await failure in requests { if let failure { failed.insert(failure) } }
-    }
-    while !pending.isEmpty {
-      pending = try stillDownloading(pending, keys: keys, failed: &failed)
-      try await progress(total - pending.count - failed.count, total)
-      if !pending.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
-    }
+    return file
   }
 
   // A download can finish between listing and showing the results, without a presenter notification.
   func followDownloads(_ skipped: [String], onArrival: () async throws -> Void) async throws {
     guard !skipped.isEmpty else { return }
-    let paths = Set(skipped)
-    let listed = unavailable.withLock { $0 }
-    let files = listed.filter { !$0.folder && paths.contains($0.path) }.compactMap { try? location($0.path) }
-    guard !files.isEmpty else { return }
-    let keys: Set<URLResourceKey> = [.fileSizeKey]
-    var indexed = 0
-    try await download(files, total: files.count, keys: keys) { done, _ in
-      guard done > indexed else { return }
-      try await onArrival()
-      indexed = done
-    }
-  }
-
-  private func stillDownloading(_ pending: [URL], keys: Set<URLResourceKey>, failed: inout Set<URL>) throws -> [URL] {
-    try pending.filter { file in
-      try Task.checkCancellation()
-      guard !failed.contains(file), let values = try? Self.refreshedValues(for: file, keys: keys),
-        let pending = try? downloadRequired(file, values) else {
-        failed.insert(file)
-        return false
-      }
-      return pending
+    let missing = Set(unavailableFiles)
+    try await downloads.run(skipped.filter(missing.contains)) { arrived, _ in
+      if !arrived.isEmpty { try await onArrival() }
     }
   }
 
@@ -476,4 +407,70 @@ final class VersionObserver: NSObject, NSFilePresenter {
   func presentedItemDidLose(_ version: NSFileVersion) { changes.yield(.lost(version)) }
   func presentedItemDidChange() { changes.yield(.change) }
   func presentedItemDidResolveConflict(_ version: NSFileVersion) { changes.yield(.versions) }
+}
+
+struct DownloadBatch: Sendable {
+  let request: @Sendable (String, Bool) async throws -> URL
+  let available: @Sendable (URL) throws -> Bool
+
+  private actor Submitted {
+    private var files: [String: URL] = [:]
+    private var failed: Set<String> = []
+
+    func accept(_ path: String, _ file: URL?) {
+      if let file { files[path] = file } else { failed.insert(path) }
+    }
+
+    func take() -> ([String: URL], Set<String>) {
+      defer { files = [:]; failed = [] }
+      return (files, failed)
+    }
+  }
+
+  // A slot only covers the request. iCloud can batch accepted requests while we check arrivals.
+  private func submit(_ paths: [String], to inbox: Submitted) async throws {
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      for (index, path) in paths.enumerated() {
+        if index >= 8 { try await group.next() }
+        try Task.checkCancellation()
+        group.addTask {
+          let file = try? await request(path, false)
+          try Task.checkCancellation()
+          await inbox.accept(path, file)
+        }
+      }
+      try await group.waitForAll()
+    }
+  }
+
+  @concurrent func run(_ paths: [String], update: @MainActor (Set<String>, Set<String>) async throws -> Void) async throws {
+    let inbox = Submitted()
+    async let requests: Void = submit(paths, to: inbox)
+    var pending: [String: URL] = [:]
+    var remaining = paths.count
+    while remaining > 0 {
+      try await Task.sleep(for: .milliseconds(300))
+      let (files, rejected) = await inbox.take()
+      pending.merge(files) { _, file in file }
+      var failed = rejected
+      var arrived = Set<String>()
+      for (path, file) in pending {
+        try Task.checkCancellation()
+        do {
+          if try available(file) { arrived.insert(path) }
+        } catch { failed.insert(path) }
+      }
+      if arrived.isEmpty && failed.isEmpty { continue }
+      for path in arrived.union(failed) { pending[path] = nil }
+      remaining -= arrived.count + failed.count
+      try await update(arrived, failed)
+    }
+    try await requests
+  }
+
+  @concurrent func open(_ path: String) async throws {
+    let file = try await request(path, true)
+    try Task.checkCancellation()
+    while try !available(file) { try await Task.sleep(for: .milliseconds(300)) }
+  }
 }

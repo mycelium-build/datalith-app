@@ -76,6 +76,13 @@ struct NoteTabs {
   private(set) var selected = 0
   var current: Tab { tabs[selected] }
 
+  func showingDownload(_ action: Action?) -> Self {
+    guard let action, let entry = current.destination(action) else { return self }
+    var display = self
+    display.tabs[selected].document = OpenDocument(entry: entry, content: .downloading, headings: nil)
+    return display
+  }
+
   mutating func save(_ place: ReadingPlace) {
     tabs[selected].place = place
   }

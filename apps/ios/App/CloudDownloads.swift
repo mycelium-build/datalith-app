@@ -1,97 +1,96 @@
 import Foundation
 import Observation
 
-/// Keep one slot free for the file being opened. A submitted request owns its slot
-/// until the bytes are local, even when iCloud accepts it immediately.
 @MainActor @Observable
 final class CloudDownloads {
   let total: Int
   private let paths: [String]
-  private let transfer: @Sendable (String) async throws -> Void
-  @ObservationIgnored private var active: [String: Task<Void, Error>] = [:]
-  @ObservationIgnored private var next = 0
+  private let batch: DownloadBatch
   @ObservationIgnored private var pending: Set<String>
+  @ObservationIgnored private var background: Task<Void, Never>?
+  @ObservationIgnored private var foreground: Task<Void, Error>?
   private var received = 0
+  var done: Int { total - paths.count + received }
   private(set) var paused = false
   private(set) var failed: Set<String> = []
-  @ObservationIgnored private var foreground: String?
   private(set) var running = true
-
-  var done: Int { total - paths.count + received }
+  private(set) var indexing = false
   var incomplete: Bool { done < total }
+  var busy: Bool { running || indexing }
+  var needsIndex: Bool { incomplete || indexing }
 
-  nonisolated init(paths: [String], total: Int, transfer: @escaping @Sendable (String) async throws -> Void) {
+  nonisolated init(paths: [String], total: Int, batch: DownloadBatch) {
     self.paths = paths
     self.total = total
-    self.transfer = transfer
-    self.pending = Set(paths)
+    self.batch = batch
+    pending = Set(paths)
   }
 
   nonisolated func listedAsMissing(_ path: String) -> Bool { paths.contains(path) }
 
   func start() {
+    guard background == nil, incomplete else { return }
     paused = false
+    running = true
     failed.removeAll()
-    next = 0
-    fill()
+    let remaining = paths.filter(pending.contains)
+    background = Task(priority: .utility) { [weak self, batch] in
+      try? await batch.run(remaining) { arrived, failures in
+        try Task.checkCancellation()
+        guard let self else { return }
+        self.pending.subtract(arrived)
+        self.failed.subtract(arrived)
+        self.failed.formUnion(failures.intersection(self.pending))
+        self.update()
+      }
+      guard !Task.isCancelled else { return }
+      self?.background = nil
+      self?.update()
+    }
   }
 
   func cancel() {
-    running = false
     paused = true
+    foreground?.cancel()
     foreground = nil
-    for task in active.values { task.cancel() }
-    active.removeAll()
+    background?.cancel()
+    background = nil
+    update()
   }
 
   func prioritize(_ path: String) async throws {
     try Task.checkCancellation()
     guard pending.contains(path) else { return }
-    if let previous = foreground, previous != path, active[path] == nil {
-      active.removeValue(forKey: previous)?.cancel()
-      next = 0
-    }
+    foreground?.cancel()
     failed.remove(path)
     running = true
-    foreground = path
-    let job = active[path] ?? submit(path, priority: .userInitiated)
-    try await job.value
-    try Task.checkCancellation()
-  }
-
-  private func fill() {
-    while !paused && active.count < 7 && next < paths.count {
-      let path = paths[next]
-      next += 1
-      if pending.contains(path), active[path] == nil, !failed.contains(path) {
-        _ = submit(path, priority: .utility)
+    let job = Task(priority: .userInitiated) { try await batch.open(path) }
+    foreground = job
+    defer {
+      if !job.isCancelled {
+        foreground = nil
+        update()
       }
     }
-    running = !active.isEmpty
-  }
-
-  private func submit(_ path: String, priority: TaskPriority) -> Task<Void, Error> {
-    let job = Task(priority: priority) { [weak self, transfer] in
-      do {
-        try Task.checkCancellation()
-        try await transfer(path)
-        try Task.checkCancellation()
-        self?.pending.remove(path)
-        self?.received += 1
-      } catch {
-        if !Task.isCancelled { self?.finish(path, failed: true) }
-        throw error
-      }
-      self?.finish(path, failed: false)
+    do {
+      try await job.value
+      if job.isCancelled { throw CancellationError() }
+      try Task.checkCancellation()
+      pending.remove(path)
+      failed.remove(path)
+    } catch {
+      if !job.isCancelled && pending.contains(path) { failed.insert(path) }
+      throw error
     }
-    active[path] = job
-    return job
   }
 
-  private func finish(_ path: String, failed: Bool) {
-    active[path] = nil
-    if foreground == path { foreground = nil }
-    if failed { self.failed.insert(path) }
-    fill()
+  private func update() {
+    received = paths.count - pending.count
+    if running && foreground == nil && background == nil {
+      indexing = !incomplete
+      running = false
+    }
   }
+
+  func indexed() { indexing = false }
 }

@@ -38,8 +38,7 @@ struct OpenFolder: Sendable {
     let files = entries.filter { !$0.folder }.map(\.path)
     let paths = files.filter(missing.contains)
     guard !paths.isEmpty else { return nil }
-    return CloudDownloads(paths: paths, total: files.count) { try await provider.materialize($0) }
-
+    return CloudDownloads(paths: paths, total: files.count, batch: provider.downloads)
   }
 
   static func documentation() async throws -> Self {
@@ -80,9 +79,11 @@ final class FolderIndex {
     NSFileCoordinator.addFilePresenter(watcher)
     defer { NSFileCoordinator.removeFilePresenter(watcher) }
     for await _ in watcher.changes.stream {
+      // The final refresh already covers changes made during the transfer.
+      if current.downloads?.running == true { continue }
       repeat {
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-      } while busy() || current.catalog.state() == .loading || current.downloads?.running == true
+      } while busy() || current.catalog.state() == .loading || current.downloads?.busy == true
       refresh(navigation, excluding: draft(), watching: true)
       await refreshing?.value
     }
@@ -108,6 +109,7 @@ final class FolderIndex {
       }.value
       guard !Task.isCancelled else { return }
       self.current = result.folder
+      current.downloads?.indexed()
       for document in result.documents.values { navigation.update(document) }
       draft?.checkForChanges()
     }

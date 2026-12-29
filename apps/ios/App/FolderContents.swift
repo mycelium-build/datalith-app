@@ -141,6 +141,10 @@ struct FolderContents: View {
       complete: { changed($0, layout, restoring: $1) })
   }
 
+  private var displayedTabs: NoteTabs {
+    folder.downloads == nil ? navigation.tabs : navigation.tabs.showingDownload(navigation.requested)
+  }
+
   private func workspace(_ layout: PanelLayout, windowInsets: EdgeInsets) -> some View {
     let rows = FileTree.rows(in: folder.children, expanded: expanded)
     let actions = actions(layout)
@@ -148,7 +152,7 @@ struct FolderContents: View {
       hasOutline: navigation.document?.headings != nil, motion: panelMotion) {
       FileTree(
         rows: rows, downloads: folder.downloads, bottomInset: layout.split ? windowInsets.bottom : layout.insets.bottom,
-        expanded: $expanded, reveal: reveal, selected: navigation.document?.entry.path,
+        expanded: $expanded, reveal: reveal, selected: displayedTabs.current.document?.entry.path,
         pick: { navigate(.open($0), layout) },
         folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
         settings: { afterEditing(layout) { settings = true } })
@@ -188,7 +192,7 @@ struct FolderContents: View {
     .sheet(isPresented: navigation.tabSheet, onDismiss: {
       withAnimation(Feedback.shift) { tabOrigin = nil }
     }) {
-      OpenNotes(tabs: navigation.tabs, layout: layout, select: { index, rect in
+      OpenNotes(tabs: displayedTabs, layout: layout, select: { index, rect in
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -236,7 +240,7 @@ struct FolderContents: View {
             }
             .accessibilityAction(.escape) { closingImage = true }
         } else if !layout.split && layout.stackedTabs(navigation.panel(layout)) {
-          TabletTabs(tabs: navigation.tabs, actions: actions)
+          TabletTabs(tabs: displayedTabs, actions: actions)
             .padding(.horizontal, Tokens.fib13)
             .padding(.top, layout.insets.top)
         }
@@ -268,19 +272,19 @@ struct FolderContents: View {
   }
 
   private var hasViewTools: Bool {
-    if case .text = navigation.document?.content { return true }
+    if case .text = displayedTabs.current.document?.content { return true }
     return false
   }
 
   private func searchView(_ layout: PanelLayout) -> VaultSearch {
     VaultSearch(folder: folder, query: $lastQuery, recents: navigation.recent.compactMap { folder.files[$0] },
-      popover: layout.titlesAboveBar, retry: { directory.refresh(navigation, excluding: draft) }) {
+      popover: layout.titlesAboveBar, retry: { directory.refresh(navigation, excluding: draft, retryDownloads: true) }) {
       navigate($0, layout)
     }
   }
 
   private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
-    NoteToolbar(layout: layout, motion: panelMotion, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
+    NoteToolbar(layout: layout, motion: panelMotion, panel: navigation.panelSelection(layout), tabs: displayedTabs, actions: actions(layout),
         navigate: { navigate($0, layout) }, tabZoom: tabZoom, showTabs: { finishCell(navigation.showTabs) },
         search: { finishCell { searching = true } }, searching: $searching, searchView: { searchView(layout) },
         edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
@@ -394,7 +398,11 @@ struct FolderContents: View {
   }
 
   @ViewBuilder private var loadingDocument: some View {
-    if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
+    VStack(spacing: Tokens.fib8) {
+      ProgressView()
+      if folder.provider.inICloud { Text("Loading from iCloud…").textStyle(.uiSecondary) }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
