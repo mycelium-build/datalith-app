@@ -427,11 +427,14 @@ struct DownloadBatch: Sendable {
     }
   }
 
-  // A slot only covers the request. iCloud can batch accepted requests while we check arrivals.
-  private func submit(_ paths: [String], to inbox: Submitted) async throws {
+  static let window = 100
+
+  // Keep eight provider calls active at most, even if a provider downloads synchronously.
+  private func submit(_ paths: AsyncStream<String>, to inbox: Submitted) async throws {
     try await withThrowingTaskGroup(of: Void.self) { group in
-      for (index, path) in paths.enumerated() {
-        if index >= 8 { try await group.next() }
+      var slots = 8
+      for await path in paths {
+        if slots == 0 { try await group.next() } else { slots -= 1 }
         try Task.checkCancellation()
         group.addTask {
           let file = try? await request(path, false)
@@ -445,7 +448,16 @@ struct DownloadBatch: Sendable {
 
   @concurrent func run(_ paths: [String], update: @MainActor (Set<String>, Set<String>) async throws -> Void) async throws {
     let inbox = Submitted()
-    async let requests: Void = submit(paths, to: inbox)
+    let queue = AsyncStream<String>.makeStream()
+    async let requests: Void = submit(queue.stream, to: inbox)
+    var next = paths.makeIterator()
+    func refill(_ count: Int) {
+      for _ in 0..<count {
+        guard let path = next.next() else { break }
+        queue.continuation.yield(path)
+      }
+    }
+    refill(Self.window)
     var pending: [String: URL] = [:]
     var remaining = paths.count
     while remaining > 0 {
@@ -462,9 +474,12 @@ struct DownloadBatch: Sendable {
       }
       if arrived.isEmpty && failed.isEmpty { continue }
       for path in arrived.union(failed) { pending[path] = nil }
-      remaining -= arrived.count + failed.count
+      let completed = arrived.count + failed.count
+      remaining -= completed
+      refill(completed)
       try await update(arrived, failed)
     }
+    queue.continuation.finish()
     try await requests
   }
 

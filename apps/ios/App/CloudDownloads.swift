@@ -6,6 +6,7 @@ final class CloudDownloads {
   let total: Int
   private let paths: [String]
   private let batch: DownloadBatch
+  private let catalog: MobileCatalog?
   @ObservationIgnored private var pending: Set<String>
   @ObservationIgnored private var background: Task<Void, Never>?
   @ObservationIgnored private var foreground: Task<Void, Error>?
@@ -19,10 +20,11 @@ final class CloudDownloads {
   var busy: Bool { running || indexing }
   var needsIndex: Bool { incomplete || indexing }
 
-  nonisolated init(paths: [String], total: Int, batch: DownloadBatch) {
+  nonisolated init(paths: [String], total: Int, batch: DownloadBatch, catalog: MobileCatalog? = nil) {
     self.paths = paths
     self.total = total
     self.batch = batch
+    self.catalog = catalog
     pending = Set(paths)
   }
 
@@ -35,6 +37,7 @@ final class CloudDownloads {
     failed.removeAll()
     let remaining = paths.filter(pending.contains)
     background = Task(priority: .utility) { [weak self, batch] in
+      var firstPass: Task<Void, Never>?
       try? await batch.run(remaining) { arrived, failures in
         try Task.checkCancellation()
         guard let self else { return }
@@ -42,7 +45,14 @@ final class CloudDownloads {
         self.failed.subtract(arrived)
         self.failed.formUnion(failures.intersection(self.pending))
         self.update()
+        // Checkpoint the available bodies while the last window downloads. The final
+        // refresh still reconciles every path, including changes made during this pass.
+        if firstPass == nil, remaining.count > 2 * DownloadBatch.window,
+          self.pending.count <= DownloadBatch.window, !self.pending.isEmpty, let catalog = self.catalog {
+          firstPass = Task.detached(priority: .utility) { try? catalog.refresh() }
+        }
       }
+      await firstPass?.value
       guard !Task.isCancelled else { return }
       self?.background = nil
       self?.update()

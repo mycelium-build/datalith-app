@@ -28,17 +28,17 @@ struct OpenFolder: Sendable {
       try await Task.sleep(for: .milliseconds(20))
     }
     let listing = try tree ?? catalog.scanTree() ?? vault.entries()
-    downloads = streamDownloads ? Self.queue(listing, provider) : nil
+    downloads = streamDownloads ? Self.queue(listing, provider, catalog) : nil
     try refresh(listing)
   }
 
-  private static func queue(_ entries: [Entry], _ provider: FolderProvider) -> CloudDownloads? {
+  private static func queue(_ entries: [Entry], _ provider: FolderProvider, _ catalog: MobileCatalog) -> CloudDownloads? {
     let missing = Set(provider.unavailableFiles)
     guard !missing.isEmpty else { return nil }
     let files = entries.filter { !$0.folder }.map(\.path)
     let paths = files.filter(missing.contains)
     guard !paths.isEmpty else { return nil }
-    return CloudDownloads(paths: paths, total: files.count, batch: provider.downloads)
+    return CloudDownloads(paths: paths, total: files.count, batch: provider.downloads, catalog: catalog)
   }
 
   static func documentation() async throws -> Self {
