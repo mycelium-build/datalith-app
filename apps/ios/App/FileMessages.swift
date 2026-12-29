@@ -81,13 +81,31 @@ struct FileMessage: View {
   private var animation: Animation? { reduceMotion ? nil : Feedback.shift }
 
   private var label: some View {
-    HStack(spacing: Tokens.fib13) {
-      if error { PixelIcon(.triangleAlert).foregroundStyle(Colors.danger) }
+    HStack(spacing: 0) {
+      if error { PixelIcon(.triangleAlert).foregroundStyle(Colors.danger).padding(.trailing, Tokens.fib13) }
       Text(message).textStyle(.uiSecondary).lineLimit(4)
-      if let undo { Button("Undo") { withAnimation(animation) { undo() } }.tint(Colors.accent) }
-      Button(action: { withAnimation(animation) { dismiss() } }) { PixelIcon(.close, size: Tokens.iconSm) }.accessibilityLabel("Dismiss")
+        .padding(.vertical, Tokens.fib13)
+      if let undo {
+        Button {
+          withAnimation(animation) { undo() }
+        } label: {
+          Text("Undo")
+            .frame(minWidth: Tokens.rowIos, minHeight: Tokens.rowIos)
+            .contentShape(Rectangle())
+        }
+        .tint(Colors.accent)
+        .padding(.leading, Tokens.fib8)
+      }
+      Button {
+        withAnimation(animation) { dismiss() }
+      } label: {
+        PixelIcon(.close, size: Tokens.iconSm)
+          .frame(width: Tokens.rowIos, height: Tokens.rowIos)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel("Dismiss")
     }
-    .padding(Tokens.fib13)
+    .padding(.leading, Tokens.fib13)
     .glassEffect(in: .capsule)
     .padding(.horizontal, Tokens.fib13)
   }

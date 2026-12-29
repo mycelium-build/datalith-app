@@ -216,6 +216,8 @@ struct TaskScreen: View {
       .padding(Tokens.fib8)
       .foregroundStyle(Colors.textSelected)
       .background(Colors.tintSoft, in: Capsule())
+      .frame(minWidth: Tokens.rowIos, minHeight: Tokens.rowIos)
+      .contentShape(Rectangle())
     }
   }
 
