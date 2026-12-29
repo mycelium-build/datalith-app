@@ -86,7 +86,8 @@ private fun VaultControls(folder: Folder, choose: () -> Unit, settings: () -> Un
     val muted = colors.textMuted
     val secondary = if (contrast(muted, container) >= 4.5f) muted else ink
     val height = with(LocalDensity.current) { maxOf(68.dp, styles.ui.lineHeight.toDp() + styles.caption.lineHeight.toDp() + 24.dp) }
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 12.dp).height(height),
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 12.dp).height(height)
+        .background(colors.surfaceSidebar, RoundedCornerShape(16.dp)),
         horizontalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         SegmentedListItem(onClick = choose, modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically,
