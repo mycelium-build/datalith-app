@@ -34,7 +34,7 @@ import Testing
   let file = root.appending(path: "Garden.todotxt")
   var shown = "Water plants\nCall Ana\n"
   try shown.write(to: file, atomically: true, encoding: .utf8)
-  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
   let entry = try #require(folder.files["Garden.todotxt"])
   let writes = TaskWrites()
 

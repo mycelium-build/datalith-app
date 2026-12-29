@@ -29,8 +29,7 @@ enum BaseChange {
     case let .create(request, column):
       result.open = try request.createCard(column: column)
     }
-    try folder.catalog.refresh()
-    try result.reload(opened)
+    try result.reload(opened, tree: folder.catalog.refreshTree())
     return result
   }
 }

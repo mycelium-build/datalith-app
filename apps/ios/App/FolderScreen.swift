@@ -231,7 +231,7 @@ struct FolderScreen: View {
 
   private func openDocumentationVault(_ path: String? = "Welcome.md") {
     load(FolderLoad(name: "Documentation"), replacing: nil, path: path) {
-      try OpenFolder.documentation()
+      try await OpenFolder.documentation()
     }
   }
 
@@ -244,7 +244,7 @@ struct FolderScreen: View {
           await request.progress(done, total, iCloud: provider.inICloud)
         }
       }
-      return try OpenFolder(root: url, provider: provider)
+      return try await OpenFolder(root: url, provider: provider)
     }
   }
 

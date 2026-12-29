@@ -91,7 +91,7 @@ import Testing
   defer { try? FileManager.default.removeItem(at: root) }
   let file = root.appending(path: "Sky.md")
   try Data("Clouds".utf8).write(to: file)
-  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
   let entry = try #require(folder.files["Sky.md"])
   var tabs = NoteTabs()
   tabs.open(try OpenDocument(entry: entry, folder: folder), for: .open(entry))
@@ -119,7 +119,7 @@ import Testing
     ("Plants.base", "views:\n  - type: table\n    name: Seeds\n", "views:\n  - type: table\n    name: Seeds\n    limit: 3\n")
   ]
   for (path, initial, _) in examples { try Data(initial.utf8).write(to: root.appending(path: path)) }
-  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
   for (path, initial, changed) in examples {
     let entry = try #require(folder.files[path])
     var tabs = NoteTabs()

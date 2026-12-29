@@ -29,8 +29,8 @@ import Testing
   #expect(tabs.current.destination(.forward) == second.entry)
 }
 
-@MainActor @Test func reopeningRestoresTheActiveNoteAndItsReadingPlace() throws {
-  let folder = try OpenFolder.documentation()
+@MainActor @Test func reopeningRestoresTheActiveNoteAndItsReadingPlace() async throws {
+  let folder = try await OpenFolder.documentation()
   let entry = try #require(folder.files["Welcome.md"])
   var tabs = NoteTabs()
   tabs.open(try OpenDocument(entry: entry, folder: folder), for: .newTab(entry))

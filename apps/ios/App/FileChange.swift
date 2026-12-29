@@ -29,8 +29,8 @@ enum FileChange {
       return path
     }
 
-    mutating func reload(_ opened: Set<String>) throws {
-      try folder.refresh()
+    mutating func reload(_ opened: Set<String>, tree: [Entry]? = nil) throws {
+      try folder.refresh(tree)
       var paths = Set(opened.compactMap(destination))
       if let new = open { paths.insert(new) }
       for path in paths {

@@ -13,25 +13,39 @@ struct OpenFolder: Sendable {
   private(set) var children: [String: [Entry]] = [:]
   private(set) var files: [String: Entry] = [:]
 
-  init(root: URL, provider: FolderProvider, readOnly: Bool = false) throws {
+  init(root: URL, provider: FolderProvider, readOnly: Bool = false) async throws {
     self.root = root
     self.provider = provider
     self.readOnly = readOnly
     vault = MobileVault(provider: provider, readOnly: readOnly)
     catalog = try provider.embedded ?? vault.openCatalog(identity: root.standardizedFileURL.path)
-    try refresh()
+    // The catalog publishes the tree before it reads note bodies.
+    var tree: [Entry]?
+    while provider.embedded == nil && catalog.state() == .loading {
+      tree = catalog.scanTree()
+      if tree != nil { break }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    try refresh(tree ?? catalog.scanTree())
   }
 
-  static func documentation() throws -> Self {
+  static func documentation() async throws -> Self {
     let provider = FolderProvider(documentation: try documentationCatalog())
-    return try Self(root: documentationRoot, provider: provider, readOnly: true)
+    return try await Self(root: documentationRoot, provider: provider, readOnly: true)
   }
 
-  mutating func refresh() throws {
-    let entries = try vault.entries().filter { $0.folder || $0.readable || $0.icon == "image" }
+  mutating func refresh(_ tree: [Entry]? = nil) throws {
+    let entries = try (tree ?? vault.entries()).filter { $0.folder || $0.readable || $0.icon == "image" }
     revision = UUID()
     children = Dictionary(grouping: entries, by: \.parent)
     files = Dictionary(entries.filter { !$0.folder }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+}
+
+extension MobileCatalog {
+  func refreshTree() throws -> [Entry]? {
+    try refresh()
+    return scanTree()
   }
 }
 
@@ -71,8 +85,8 @@ final class FolderIndex {
       let result = await Task.detached {
         var next = FileChange.Result(folder: current)
         if retryDownloads { try? await current.provider.download { _, _ in } }
-        try? current.catalog.refresh()
-        try? next.reload(opened)
+        let tree = try? current.catalog.refreshTree()
+        try? next.reload(opened, tree: tree)
         return next
       }.value
       guard !Task.isCancelled else { return }

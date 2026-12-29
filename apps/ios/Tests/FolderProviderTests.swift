@@ -59,7 +59,7 @@ import Testing
   defer { try? FileManager.default.removeItem(at: root) }
   let file = root.appending(path: "Fruit.md")
   try "Other".write(to: file, atomically: true, encoding: .utf8)
-  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
   let entry = try #require(folder.files["Fruit.md"])
   let stored = FileDraft<StoredText>(folder, entry)
   defer { stored.clear() }
@@ -123,7 +123,7 @@ private final class SlowNote: NSObject, NSFilePresenter {
   NSFileCoordinator.addFilePresenter(presenter)
   defer { NSFileCoordinator.removeFilePresenter(presenter) }
   let provider = try FolderProvider(root: root)
-  let folder = try OpenFolder(root: root, provider: provider)
+  let folder = try await OpenFolder(root: root, provider: provider)
   try await folder.prepareSearch()
   #expect(folder.catalog.skippedFiles().isEmpty)
   #expect(try folder.catalog.search(query: "Wintermarker").count == 1)
@@ -142,7 +142,7 @@ private final class SlowNote: NSObject, NSFilePresenter {
   try Data("Wintermarker".utf8).write(to: denied.appending(path: "Seeds.md"))
   try manager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: denied.path)
   try #require(throws: (any Error).self) { try manager.contentsOfDirectory(atPath: denied.path) }
-  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
   try await folder.prepareSearch()
   #expect(folder.files["Garden.md"] != nil)
   #expect(folder.files["Offline/Seeds.md"] == nil)
@@ -158,7 +158,7 @@ private final class SlowNote: NSObject, NSFilePresenter {
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
   defer { try? FileManager.default.removeItem(at: root) }
-  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
   let directory = FolderIndex(folder)
   let outside = try FolderProvider(root: root)
   let navigation = ReaderNavigation()
@@ -193,7 +193,7 @@ private final class SlowNote: NSObject, NSFilePresenter {
   defer { try? FileManager.default.removeItem(at: root) }
   let file = root.appending(path: "Trees.md")
   try Data("Birch".utf8).write(to: file)
-  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
   let entry = try #require(folder.files["Trees.md"])
   let doc = try OpenDocument(entry: entry, folder: folder)
   try Data("Oak".utf8).write(to: file, options: .atomic)
@@ -228,7 +228,7 @@ private final class SlowNote: NSObject, NSFilePresenter {
   try Data("Sailboat".utf8).write(to: root.appending(path: path))
   let pending = Mutex(true)
   let provider = try FolderProvider(root: root) { _, _ in pending.withLock { $0 } }
-  let folder = try OpenFolder(root: root, provider: provider)
+  let folder = try await OpenFolder(root: root, provider: provider)
   var results: [[String]] = []
   try await folder.searchUpdates(retry: true) {
     results.append(try folder.catalog.search(query: "Sailboat").map { $0.item.path })
@@ -258,9 +258,40 @@ private final class SlowNote: NSObject, NSFilePresenter {
     }
   }
   try await provider.download { _, _ in }
-  let folder = try OpenFolder(root: root, provider: provider)
+  let folder = try await OpenFolder(root: root, provider: provider)
   try await folder.prepareSearch()
   #expect(try folder.catalog.search(query: "Expedition").count == 3)
   #expect(!folder.searchIncomplete)
   #expect(requests.withLock { $0 } == 0)
+}
+
+@MainActor @Test func openingRefreshingAndEditingABaseEachListTheFolderOnce() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let original = "views: []\n"
+  try Data(original.utf8).write(to: root.appending(path: "Library.base"))
+  try Data("Oak".utf8).write(to: root.appending(path: "Marker.md"))
+  // Each provider listing visits the untouched marker exactly once.
+  let visits = Mutex(0)
+  let provider = try FolderProvider(root: root) { file, _ in
+    if file.lastPathComponent == "Marker.md" { visits.withLock { $0 += 1 } }
+    return false
+  }
+  let folder = try await OpenFolder(root: root, provider: provider)
+  try await folder.prepareSearch()
+  #expect(visits.withLock { $0 } == 1)
+  let directory = FolderIndex(folder)
+  try Data().write(to: root.appending(path: "New.md"))
+  directory.refresh(ReaderNavigation(), excluding: nil)
+  for _ in 0..<100 where directory.current.revision == folder.revision {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  #expect(directory.current.files["New.md"] != nil)
+  #expect(visits.withLock { $0 } == 2)
+  let base = try #require(directory.current.files["Library.base"])
+  try FileManager.default.removeItem(at: root.appending(path: "New.md"))
+  let result = try BaseChange.definition(base, original, "# Library\n" + original).apply(directory.current, opened: [])
+  #expect(result.folder.files["New.md"] == nil)
+  #expect(visits.withLock { $0 } == 3)
 }
