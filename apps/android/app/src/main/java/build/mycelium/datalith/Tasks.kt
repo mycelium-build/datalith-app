@@ -357,11 +357,15 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
             if (row.due.isNotEmpty()) Text(shortDate(row.due), style = styles.uiSecondary,
                 color = if (!row.done && row.due < LocalDate.now().toString()) colors.danger else colors.text)
             if (row.date.isNotEmpty()) Text("created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)
-            if (row.hasChildren) {
-                val folded = row.line in options.collapsed
-                IconButton({ if (folded) options.collapsed.remove(row.line) else options.collapsed.add(row.line) }) {
-                    PixelIcon(if (folded) "chevron-right" else "chevron-down", "Subtasks", small = true)
-                }
+        }
+        if (row.hasChildren) {
+            val folded = row.line in options.collapsed
+            IconButton(
+                onClick = { if (folded) options.collapsed.remove(row.line) else options.collapsed.add(row.line) },
+                modifier = Modifier.size(Tokens.rowAndroid),
+            ) {
+                PixelIcon(if (folded) "chevron-right" else "chevron-down",
+                    if (folded) "Show Subtasks" else "Hide Subtasks", small = true)
             }
         }
     }
