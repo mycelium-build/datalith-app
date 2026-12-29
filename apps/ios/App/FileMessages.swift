@@ -3,25 +3,13 @@ import SwiftUI
 extension EnvironmentValues {
   @Entry var editingNotice: FileMessages?
   @Entry var drawerNotice: FileMessages?
+  @Entry var pageNotice: FileMessages?
 }
 
-struct FileMessagePlacement: ViewModifier {
-  let layout: PanelLayout
-  let editing: Bool
-  let inDrawer: Bool
-  let message: FileMessages?
+struct PageNotice: View {
+  @Environment(\.pageNotice) private var message
 
-  func body(content: Content) -> some View {
-    content
-      .environment(\.editingNotice, editing ? message : nil)
-      .environment(\.drawerNotice, inDrawer ? message : nil)
-    Color.clear
-      .allowsHitTesting(false)
-      .frame(width: layout.size.width, height: layout.size.height)
-      .overlay(alignment: .bottom) {
-        if !editing && !inDrawer { message?.padding(.bottom, Tokens.fib13) }
-      }
-  }
+  var body: some View { message?.padding(.bottom, Tokens.fib13) }
 }
 
 struct FileMessages: View {
@@ -93,7 +81,7 @@ struct FileMessage: View {
             .frame(minWidth: Tokens.rowIos, minHeight: Tokens.rowIos)
             .contentShape(Rectangle())
         }
-        .tint(Colors.accent)
+        .tint(Colors.textSelected)
         .padding(.leading, Tokens.fib8)
       }
       Button {

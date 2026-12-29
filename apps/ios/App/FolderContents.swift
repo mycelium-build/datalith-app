@@ -216,6 +216,7 @@ struct FolderContents: View {
           .offset(x: origin.midX - frame.midX, y: origin.midY - frame.midY)
       }
       .environment(\.imagePreview, $preview)
+      .overlay(alignment: .bottom) { PageNotice().padding(.bottom, layout.reading.insets.bottom) }
       .accessibilityHidden(preview != nil)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .overlay(alignment: .top) {

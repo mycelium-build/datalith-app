@@ -56,7 +56,9 @@ struct FileOperations: ViewModifier {
         Button("Delete", role: .destructive) { execute(.delete(entry)) }
         Button("Cancel", role: .cancel) {}
       }
-      .modifier(FileMessagePlacement(layout: layout, editing: editing, inDrawer: inDrawer, message: message))
+      .environment(\.editingNotice, editing ? message : nil)
+      .environment(\.drawerNotice, inDrawer ? message : nil)
+      .environment(\.pageNotice, editing || inDrawer ? nil : message)
   }
 
   private var message: FileMessages? {
