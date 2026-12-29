@@ -175,14 +175,14 @@ private fun matchedName(name: String, term: String): AnnotatedString {
 private val viewName = Regex("""\bname:\s*["']?(.+?)["']?(?=\s+(?:- |[\w.]+:)|…?$)""")
 private val metadata = Regex("""^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)""", RegexOption.DOT_MATCHES_ALL)
 private val markup = Regex(
-    """(?:!?\[\[|^(?=…))([^\[\]|]+)(?:\|([^\[\]]+))?]]|!?\[([^]]+)]\(([^)]*)(?:\)|(?<=…)$)""" +
+    """!\[\[[^\[\]|]+\|\d+(?:x\d+)?]]|(?:!?\[\[|^(?=…))([^\[\]|]+)(?:\|([^\[\]]+))?]]|!?\[([^]]+)]\(([^)]*)(?:\)|(?<=…)$)""" +
         """|(?<!\w)(\*\*|__|~~|\x60+)(\S(?:[^\n]*?\S)?)\5(?!\w)""" +
         """|(?:!?\[\[|!\[)(?=[^]]*…$)|(?<!\S)#{1,6}(?=\s)""" +
         """|(?m:^[ \t]*(?:>|[-*]\s+\[[ xX]]|[-*])(?=\s))|\s+"""
 )
 
 private val tableBreak = Regex("""\s*\|(?:\s*(?::?-{2,}:?)?\s*\|)*\s*""")
-private val taskPrefix = Regex("""(?:^|\s+)(?:x\s+)?(?:\([A-Z]\)\s+)?\d{4}-\d\d-\d\d(?:\s+\d{4}-\d\d-\d\d)?\s+""")
+private val taskPrefix = Regex("""(?:^|\s+(?=x\s|\([A-Z]\)\s))(?:x\s+)?(?:\([A-Z]\)\s+)?\d{4}-\d\d-\d\d(?:\s+\d{4}-\d\d-\d\d)?\s+""")
 
 private fun AnnotatedString.separateBy(pattern: Regex) = buildAnnotatedString {
     var start = 0

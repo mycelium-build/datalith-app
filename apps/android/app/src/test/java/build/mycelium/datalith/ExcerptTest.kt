@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ExcerptTest {
+    @Test fun imageWidthIsNotACaption() {
+        assertEquals("légende", readableExcerpt(AnnotatedString("![[photo.png|300]] légende"), "note").text)
+    }
+
+    @Test fun datesInsideTaskTextStayVisible() {
+        val task = "(A) Call 2026-12-01 team about 2027-01-05 launch"
+        assertEquals(task, readableExcerpt(AnnotatedString(task), "todo").text)
+    }
+
     @Test fun preservesLiteralsAndTheHighlightedLinkDestination() {
         val price = "Price -120 and 2**10 > 8, #budget. Before a --- break."
         val raw = buildAnnotatedString {
