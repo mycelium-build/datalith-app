@@ -171,7 +171,7 @@ struct FolderContents: View {
     }
     .sheet(isPresented: $searching) {
       VaultSearch(folder: folder, query: $lastQuery, recents: navigation.recent.compactMap { folder.files[$0] },
-        retry: { directory.refresh(navigation, excluding: draft, retryDownloads: true) }) {
+        retry: { directory.refresh(navigation, excluding: draft) }) {
         navigate($0, layout)
       }
     }
