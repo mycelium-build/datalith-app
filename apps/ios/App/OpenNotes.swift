@@ -3,6 +3,7 @@ import SwiftUI
 struct OpenNotes: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let tabs: NoteTabs
+  let layout: PanelLayout
   let select: (Int, CGRect) -> Void
   let close: (Int) -> Void
   let add: () -> Void
@@ -20,12 +21,13 @@ struct OpenNotes: View {
       .padding(.top, Tokens.fib34)
     }
     .safeAreaBar(edge: .bottom, alignment: .trailing, spacing: Tokens.fib8) {
-      Button(action: add) {
-        PixelIcon(.plus)
-      }
-      .buttonStyle(RoundControl(.floating, prominent: true))
-      .accessibilityLabel("New Tab")
-      .padding(Tokens.fib13)
+      Button(action: add) { PixelIcon(.plus) }
+        .buttonStyle(RoundControl(.floating, prominent: true))
+        .accessibilityLabel("New Tab")
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.vertical, Tokens.marginIos)
+        .padding(.trailing, layout.column && !layout.split ? Tokens.fib13 + Tokens.fib2 : Tokens.marginIos)
+        .ignoresSafeArea(.container, edges: .trailing)
     }
     .presentationBackground(Colors.surface)
     .presentationDragIndicator(.visible)

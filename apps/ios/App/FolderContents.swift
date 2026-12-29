@@ -180,7 +180,7 @@ struct FolderContents: View {
     .sheet(isPresented: navigation.tabSheet, onDismiss: {
       withAnimation(Feedback.shift) { tabOrigin = nil }
     }) {
-      OpenNotes(tabs: navigation.tabs, select: { index, rect in
+      OpenNotes(tabs: navigation.tabs, layout: layout, select: { index, rect in
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
