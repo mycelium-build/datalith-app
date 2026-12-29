@@ -393,20 +393,24 @@ struct FolderContents: View {
     }
   }
 
+  @ViewBuilder private var loadingDocument: some View {
+    if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
+  }
+
   @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
     if let draft {
       editor(draft, layout)
         .padding(.top, layout.insets.top + layout.tabRowHeight)
         .padding(.bottom, layout.inputBottom)
     } else if navigation.requested != nil && folder.downloads != nil {
-      ProgressView("Loading from iCloud…")
+      loadingDocument
     } else if let document = navigation.document {
       content(document, layout.reading)
         .environment(\.passage, navigation.passage)
         .id(document.entry.path)
         .id(navigation.tabs.current.id)
     } else if navigation.requested != nil {
-      if folder.provider.inICloud { ProgressView("Loading from iCloud…") } else { ProgressView() }
+      loadingDocument
     } else {
       EmptyTab()
     }
@@ -417,7 +421,7 @@ struct FolderContents: View {
       let suspended = downloads.paused || downloads.failed.contains(document.entry.path)
       Group {
         if suspended { DownloadProgress(downloads: downloads) }
-        else { ProgressView("Loading from iCloud…") }
+        else { loadingDocument }
       }
       .task(id: suspended) {
         if !suspended { await navigation.loadRestored(document.entry, in: folder) }

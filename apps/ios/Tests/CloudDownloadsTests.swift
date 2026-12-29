@@ -104,3 +104,24 @@ import Testing
   #expect(try vault.entries().count == 5000)
   #expect(lookups.withLock { $0 } == 0)
 }
+
+@MainActor @Test func aFileThatNeverArrivesDoesNotBlockTheTreeOrOtherNotes() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data().write(to: root.appending(path: "Offline.md"))
+  try Data("Pine".utf8).write(to: root.appending(path: "Ready.md"))
+  let provider = try FolderProvider(root: root) { file, _ in file.lastPathComponent == "Offline.md" }
+  let folder = try await OpenFolder(root: root, provider: provider, streamDownloads: true)
+  let downloads = try #require(folder.downloads)
+  downloads.start()
+  defer { downloads.cancel() }
+  try await folder.prepareSearch()
+  #expect(folder.searchIncomplete)
+  #expect(folder.files["Offline.md"] != nil)
+  let ready = try #require(folder.files["Ready.md"])
+  let navigation = ReaderNavigation()
+  await navigation.load(.open(ready), PanelLayout(insets: .init(), size: .zero), folder: folder)
+  #expect(navigation.document?.fileText == "Pine")
+  #expect(downloads.running && downloads.done == 1 && downloads.total == 2)
+}

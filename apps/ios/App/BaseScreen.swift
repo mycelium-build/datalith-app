@@ -70,7 +70,7 @@ struct BaseScreen: View {
   }
 
   @ViewBuilder private var cloudNotice: some View {
-    if folder.provider.inICloud && folder.searchIncomplete {
+    if folder.provider.external && folder.searchIncomplete {
       Text("Some files weren’t searched.").textStyle(.uiSecondary)
         .padding(Tokens.fib8).background(Colors.surface)
     }

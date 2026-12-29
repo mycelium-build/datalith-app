@@ -7,6 +7,7 @@ final class FolderProvider: DocumentProvider {
   private let root: URL
   let inICloud: Bool
   let local: Bool
+  var external: Bool { inICloud || !local }
   private let downloadRequired: @Sendable (URL, URLResourceValues) throws -> Bool
   private let unavailable = Mutex<[DocumentInfo]>([])
   var incompleteListing: Bool { unavailable.withLock { $0.contains(where: \.folder) } }
@@ -42,7 +43,7 @@ final class FolderProvider: DocumentProvider {
     if embedded != nil {
       return documentationPaths().map { DocumentInfo(path: $0, folder: false) }
     }
-    let entries = try coordinatedRead(root, options: inICloud ? .immediatelyAvailableMetadataOnly : []) {
+    let entries = try coordinatedRead(root, options: external ? .immediatelyAvailableMetadataOnly : []) {
       try self.documents(in: $0, prefix: "")
     }
     let missing = entries.filter { !$0.available }
@@ -56,12 +57,12 @@ final class FolderProvider: DocumentProvider {
       return try embedded.imageBytes(path: path)
     }
     let file = try location(path)
-    if inICloud { try requireLocal(file) }
+    if external { try requireLocal(file) }
     return try coordinatedRead(file) { try Data(contentsOf: $0) }
   }
 
   func write(path: String, expected: Data, data: Data) throws {
-    if inICloud { try requireLocal(location(path)) }
+    if external { try requireLocal(location(path)) }
     try change(path, options: .forReplacing) { file in
       try self.requireLocal(file)
       guard try Data(contentsOf: file) == expected else { throw VaultError.Conflict }
@@ -174,7 +175,7 @@ final class FolderProvider: DocumentProvider {
 
   // Inspect placeholder flags while listing. Provider status and errors belong to submitted transfers.
   private func listedLocally(_ file: URL, _ values: URLResourceValues) throws -> Bool {
-    if inICloud {
+    if external {
       var info = stat()
       if lstat(file.path, &info) == 0, info.st_flags & UInt32(SF_DATALESS) != 0 { return false }
     }
