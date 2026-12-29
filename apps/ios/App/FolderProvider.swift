@@ -288,7 +288,8 @@ final class FolderProvider: DocumentProvider {
       _ = try? await FileManager.default.fetchLatestRemoteVersionOfItem(at: file)
     }
     try Task.checkCancellation()
-    return try coordinatedRead(file) { try String(contentsOf: $0, encoding: .utf8) }
+    guard let text = String(validating: try read(path: path), as: UTF8.self) else { throw VaultError.Unavailable }
+    return text
   }
 
   func observe(_ path: String, changes: AsyncStream<VersionObserver.Event>.Continuation) throws -> VersionObserver {

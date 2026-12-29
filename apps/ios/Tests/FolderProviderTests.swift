@@ -295,3 +295,17 @@ private final class SlowNote: NSObject, NSFilePresenter {
   #expect(result.folder.files["New.md"] == nil)
   #expect(visits.withLock { $0 } == 3)
 }
+
+@Test func editingPreservesTheUTF8ByteOrderMark() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let provider = try FolderProvider(root: root)
+  let original = Data([0xEF, 0xBB, 0xBF]) + Data("Forest\r\n".utf8)
+  try provider.create(path: "Tree.md", folder: false, data: original)
+  let vault = MobileVault(provider: provider, readOnly: false)
+  let text = try await provider.latestText("Tree.md")
+  try vault.save(path: "Tree.md", expected: text, data: text + "Oak")
+  let saved = try provider.read(path: "Tree.md")
+  try #require(saved == original + Data("Oak".utf8))
+}
