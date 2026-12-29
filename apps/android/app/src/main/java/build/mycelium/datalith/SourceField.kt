@@ -47,7 +47,13 @@ class SourceField(context: Context) : EditText(context) {
         setSelection(draft.start, draft.end)
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) = Unit
+            private var offset = 0
+            private var inserted = 0
+
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+                offset = start
+                inserted = count
+            }
             override fun afterTextChanged(s: Editable) {
                 redos = when (historyCommand) {
                     android.R.id.undo -> redos + 1
@@ -56,8 +62,12 @@ class SourceField(context: Context) : EditText(context) {
                 }
                 val next = s.toString()
                 undoAvailable = historyCommand != android.R.id.undo || next != initial
+                val previous = draft.source
                 draft.change(next)
-                palette?.let { highlight(s, it, yaml) }
+                palette?.let {
+                    val lines = changedLines(previous, next, offset, inserted, yaml)
+                    highlight(s, it, yaml, next, lines.first, lines.last + 1)
+                }
             }
         })
     }
@@ -109,7 +119,7 @@ class SourceField(context: Context) : EditText(context) {
         palette = c
         setTextColor(c.text.toArgb())
         setHighlightColor(c.textSelection.toArgb())
-        highlight(text, c, yaml)
+        highlight(text, c, yaml, text.toString())
     }
 
     var positioning = false
@@ -166,29 +176,43 @@ private val syntax = Regex("""(?m)^#{1,6} |^[-*] (?:\[[xX ]\] )?|\[\[.*?]]|\*\*.
 
 private val yamlTokens = Regex("""(?m)(#.*$)|("[^"\n]*"|'[^'\n]*')|([\w.-]+)(?=:\s|:$)|\b(true|false|null|ASC|DESC|\d+(\.\d+)?)\b""")
 
-private fun yamlColors(text: Editable, colors: Colors) {
-    yamlTokens.findAll(text).forEach { token ->
-        val color = when {
-            token.groups[1] != null -> colors.textMuted
-            token.groups[2] != null -> colors.success
-            token.groups[3] != null -> colors.textLink
-            else -> colors.warning
-        }
-        text.setSpan(Ink(color.toArgb()), token.range.first, token.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
+private fun String.frontEnd() = if (startsWith("---\n")) indexOf("\n---", 4) else -1
+
+// Inline styles stop at a newline. Changing either YAML delimiter can also recolor earlier lines.
+private fun changedLines(old: String, next: String, start: Int, count: Int, yaml: Boolean): IntRange {
+    val first = next.lastIndexOf('\n', start - 1) + 1
+    val end = next.indexOf('\n', start + count).let { if (it < 0) next.length else it }
+    if (yaml) return first until end
+    val before = old.frontEnd()
+    val after = next.frontEnd()
+    if (first > before + 1 && first > after + 1 || before < 0 && after < 0) return first until end
+    return 0 until maxOf(end, after, before + next.length - old.length)
 }
 
-private fun highlight(text: Editable, c: Colors, yaml: Boolean) {
-    text.getSpans(0, text.length, Ink::class.java).forEach(text::removeSpan)
-    text.getSpans(0, text.length, Strong::class.java).forEach(text::removeSpan)
-    if (yaml) return yamlColors(text, c)
-    fun span(tag: Any, start: Int, end: Int) {
-        if (end > start) text.setSpan(tag, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+private val propertyValue = Regex("""(?m)(?<=:).*""")
+
+private fun highlight(text: Editable, c: Colors, yaml: Boolean, source: String, offset: Int = 0, end: Int = source.length) {
+    text.getSpans(offset, end, Ink::class.java).forEach(text::removeSpan)
+    text.getSpans(offset, end, Strong::class.java).forEach(text::removeSpan)
+    fun span(tag: Any, start: Int, stop: Int) {
+        if (stop > start) text.setSpan(tag, offset + start, offset + stop, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
-    val raw = text.toString()
-    val front = if (raw.startsWith("---\n")) raw.indexOf("\n---", 4) else -1
+    val raw = source.substring(offset, end)
+    if (yaml) {
+        yamlTokens.findAll(raw).forEach { token ->
+            val color = when {
+                token.groups[1] != null -> c.textMuted
+                token.groups[2] != null -> c.success
+                token.groups[3] != null -> c.textLink
+                else -> c.warning
+            }
+            span(Ink(color.toArgb()), token.range.first, token.range.last + 1)
+        }
+        return
+    }
+    val front = if (offset == 0) source.frontEnd() else -1
     if (front > 0) {
-        Regex("""(?m)(?<=:).*""").findAll(raw.take(front)).forEach {
+        propertyValue.findAll(raw.take(front)).forEach {
             span(Ink(c.success.toArgb()), it.range.first, it.range.last + 1)
         }
     }
