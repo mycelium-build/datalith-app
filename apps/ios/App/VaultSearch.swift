@@ -80,6 +80,13 @@ struct VaultSearch: View {
   @State private var failure: String?
   private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+  // A second iPad window can change the palette while these results stay on screen.
+  private struct Request: Equatable {
+    let term: String
+    let light = Preferences.shared.light?.variant.colors.highlight
+    let dark = Preferences.shared.dark?.variant.colors.highlight
+  }
+
   var body: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
@@ -100,7 +107,7 @@ struct VaultSearch: View {
     .scrollPosition($position)
     .onChange(of: displayedTerm) { position.scrollTo(edge: .top) }
     .safeAreaBar(edge: .bottom, spacing: 0) { field }
-    .task(id: term) { await search(term) }
+    .task(id: Request(term: term)) { await search(term) }
     .presentationBackground(Colors.surfaceSidebar)
     .presentationDetents(expanded ? [.large] : [.fraction(0.25)])
     .onChange(of: query) { if !query.isEmpty { expanded = true } }
