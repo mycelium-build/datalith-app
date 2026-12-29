@@ -136,6 +136,8 @@ struct VaultSearch: View {
           } else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
         }
       }
+      // Recents and ranked hits can have the same paths but different content.
+      .id(term.isEmpty)
       .padding(.horizontal, Tokens.marginIos)
       .padding(.top, Tokens.fib34)
     }
@@ -165,7 +167,7 @@ struct VaultSearch: View {
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
           .submitLabel(.search)
-          .onSubmit { if let first = rows.first { open(first) } }
+          .onSubmit { if !term.isEmpty, let first = rows.first { open(first) } }
         if !query.isEmpty {
           Button { query = ""; focused = true } label: {
             PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
@@ -254,6 +256,7 @@ struct VaultSearch: View {
 
   private func name(_ title: String) -> AttributedString {
     var result = AttributedString(title)
+    guard !term.isEmpty else { return result }
     for range in TextMatches(displayedTerm, in: title, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
       result.highlight(range)
     }
