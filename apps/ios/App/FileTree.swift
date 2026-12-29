@@ -4,6 +4,7 @@ struct FileTree: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.drawerNotice) private var notice
   let rows: [Row]
+  let downloads: CloudDownloads?
   let bottomInset: CGFloat
   @Binding var expanded: Set<String>
   let reveal: String?
@@ -74,7 +75,13 @@ struct FileTree: View {
     .overlay(alignment: .bottomTrailing) {
       VStack(alignment: .trailing, spacing: Tokens.fib8) {
         notice
-        CreateMenu(includeFolder: true)
+        HStack {
+          if let downloads, downloads.incomplete {
+            DownloadProgress(downloads: downloads)
+            Spacer()
+          }
+          CreateMenu(includeFolder: true)
+        }
       }
       .padding(.horizontal, Tokens.fib13)
       .padding(.bottom, bottomInset + Tokens.fib13 + Tokens.barIos + Tokens.fib8)
@@ -111,5 +118,25 @@ struct FileTree: View {
       FileMenu(entry: entry)
     }
     .accessibilityAddTraits(active ? .isSelected : [])
+  }
+}
+
+struct DownloadProgress: View {
+  let downloads: CloudDownloads
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Tokens.fib2) {
+      Text("\(downloads.done) of \(downloads.total) files")
+        .textStyle(.uiSecondary).monospacedDigit()
+      if downloads.running {
+        Button("Cancel") { downloads.cancel() }
+      } else {
+        Button("Try Again") { downloads.start() }
+      }
+    }
+    .foregroundStyle(Colors.text)
+    .padding(.horizontal, Tokens.fib13)
+    .padding(.vertical, Tokens.fib8)
+    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Tokens.fib13))
   }
 }

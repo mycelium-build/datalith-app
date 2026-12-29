@@ -10,6 +10,9 @@ final class FolderProvider: DocumentProvider {
   private let downloadRequired: @Sendable (URL, URLResourceValues) throws -> Bool
   private let unavailable = Mutex<[DocumentInfo]>([])
   var incompleteListing: Bool { unavailable.withLock { $0.contains(where: \.folder) } }
+  var unavailableFiles: [String] {
+    unavailable.withLock { $0.filter { !$0.folder && $0.canRecreate != false }.map(\.path) }
+  }
   private let scoped: Bool
   let embedded: MobileCatalog?
 
@@ -39,7 +42,9 @@ final class FolderProvider: DocumentProvider {
     if embedded != nil {
       return documentationPaths().map { DocumentInfo(path: $0, folder: false) }
     }
-    let entries = try coordinatedRead(root) { try self.documents(in: $0, prefix: "") }
+    let entries = try coordinatedRead(root, options: inICloud ? .immediatelyAvailableMetadataOnly : []) {
+      try self.documents(in: $0, prefix: "")
+    }
     let missing = entries.filter { !$0.available }
     unavailable.withLock { $0 = missing }
     return entries
@@ -50,11 +55,15 @@ final class FolderProvider: DocumentProvider {
       if let text = documentationFile(name: path) { return Data(text.utf8) }
       return try embedded.imageBytes(path: path)
     }
-    return try coordinatedRead(location(path)) { try Data(contentsOf: $0) }
+    let file = try location(path)
+    if inICloud { try requireLocal(file) }
+    return try coordinatedRead(file) { try Data(contentsOf: $0) }
   }
 
   func write(path: String, expected: Data, data: Data) throws {
+    if inICloud { try requireLocal(location(path)) }
     try change(path, options: .forReplacing) { file in
+      try self.requireLocal(file)
       guard try Data(contentsOf: file) == expected else { throw VaultError.Conflict }
       try data.write(to: file, options: .atomic)
     }
@@ -150,7 +159,7 @@ final class FolderProvider: DocumentProvider {
           let modified = values.contentModificationDate.flatMap {
             Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
           }
-          let available = (try? downloadRequired(child, values)) == false
+          let available = (try? listedLocally(child, values)) == true
           let size = values.fileSize.flatMap { UInt64(exactly: $0) }
           found.append(DocumentInfo(path: path, folder: false, sizeBytes: size, modifiedNs: modified,
             available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0))
@@ -161,6 +170,20 @@ final class FolderProvider: DocumentProvider {
       }
     }
     return found
+  }
+
+  // Inspect placeholder flags while listing. Provider status and errors belong to submitted transfers.
+  private func listedLocally(_ file: URL, _ values: URLResourceValues) throws -> Bool {
+    if inICloud {
+      var info = stat()
+      if lstat(file.path, &info) == 0, info.st_flags & UInt32(SF_DATALESS) != 0 { return false }
+    }
+    return try !downloadRequired(file, values)
+  }
+
+  private func requireLocal(_ file: URL) throws {
+    let values = try Self.refreshedValues(for: file, keys: [.fileSizeKey])
+    if try downloadRequired(file, values) { throw VaultError.Unavailable }
   }
 
   static func downloadStatus(_ file: URL) throws -> URLResourceValues {
@@ -192,6 +215,20 @@ final class FolderProvider: DocumentProvider {
       let handle = try FileHandle(forReadingFrom: url)
       defer { try? handle.close() }
       _ = try handle.read(upToCount: 1)
+    }
+  }
+
+  @concurrent func materialize(_ path: String) async throws {
+    try Task.checkCancellation()
+    let file = try location(path)
+    let values = try Self.refreshedValues(for: file, keys: [.fileSizeKey])
+    if (try? listedLocally(file, values)) == true { return }
+    try requestDownload(file)
+    while true {
+      try Task.checkCancellation()
+      let current = try Self.refreshedValues(for: file, keys: [.fileSizeKey])
+      if try !downloadRequired(file, current) { return }
+      try await Task.sleep(for: .milliseconds(300))
     }
   }
 
@@ -321,6 +358,7 @@ final class FolderProvider: DocumentProvider {
       _ = try vault.saveCopyBytes(path: path, data: conflict.other)
     }
     try change(path, options: []) { file in
+      try self.requireLocal(file)
       let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: file) ?? []
       try conflict.resolve(replacing: !keepBoth, unresolved: versions,
         read: { try Data(contentsOf: file) },
@@ -330,10 +368,10 @@ final class FolderProvider: DocumentProvider {
   }
 
   /// A file provider can download the file during coordination.
-  private func coordinatedRead<T>(_ url: URL, _ access: (URL) throws -> T) throws -> T {
+  private func coordinatedRead<T>(_ url: URL, options: NSFileCoordinator.ReadingOptions = [], _ access: (URL) throws -> T) throws -> T {
     var failure: NSError?
     var result: Result<T, Error> = .failure(VaultError.Unavailable)
-    NSFileCoordinator().coordinate(readingItemAt: url, error: &failure) { url in
+    NSFileCoordinator().coordinate(readingItemAt: url, options: options, error: &failure) { url in
       result = Result { try access(url) }
     }
     do {

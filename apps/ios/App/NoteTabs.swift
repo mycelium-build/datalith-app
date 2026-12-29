@@ -187,9 +187,13 @@ extension NoteTabs {
       func load(in folder: OpenFolder) -> Tab? {
         var tab = Tab()
         if let path {
-          guard let entry = folder.files[path], let document = try? OpenDocument(entry: entry, folder: folder)
-          else { return nil }
-          tab.document = document
+          guard let entry = folder.files[path] else { return nil }
+          if folder.downloads?.listedAsMissing(path) == true {
+            tab.document = OpenDocument(entry: entry, content: .downloading, headings: nil)
+          } else {
+            guard let document = try? OpenDocument(entry: entry, folder: folder) else { return nil }
+            tab.document = document
+          }
         }
         tab.place = place
         tab.base.select(view)

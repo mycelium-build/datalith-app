@@ -49,6 +49,7 @@ extension OpenFolder {
     try Task.checkCancellation()
     let skipped = catalog.skippedFiles()
     try await publish()
+    if await downloads?.incomplete == true { return }
     try await provider.followDownloads(skipped) {
       try Task.checkCancellation()
       try catalog.refresh()
@@ -63,7 +64,7 @@ extension OpenFolder {
       try await Task.sleep(for: .milliseconds(150))
     }
     // A provider can still be servicing a coordinated read when the catalog times out.
-    if retry, searchIncomplete {
+    if retry, searchIncomplete, await downloads?.incomplete != true {
       try Task.checkCancellation()
       try catalog.refresh()
       try await prepareSearch(retry: false)
@@ -121,6 +122,15 @@ struct VaultSearch: View {
     let dark = Preferences.shared.dark?.variant.colors.highlight
   }
 
+  @ViewBuilder private var searchStatus: some View {
+    if loading { ProgressView().frame(maxWidth: .infinity) }
+    else if let failure { Text(failure).foregroundStyle(Colors.danger) }
+    if folder.searchIncomplete || folder.downloads?.incomplete == true {
+      Text("Some files weren’t searched.").foregroundStyle(Colors.textMuted)
+      if folder.downloads?.running != true { Button("Try Again", action: retry) }
+    } else if !loading && failure == nil && rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
+  }
+
   var body: some View {
     Group {
       if popover {
@@ -158,12 +168,7 @@ struct VaultSearch: View {
           ForEach(recents, id: \.path) { entry in row(SearchRow(entry: entry)) }
         } else {
           ForEach(rows) { item in row(item) }
-          if loading { ProgressView().frame(maxWidth: .infinity) }
-          else if let failure { Text(failure).foregroundStyle(Colors.danger) }
-          else if folder.searchIncomplete {
-            Text("Some files weren’t searched.").foregroundStyle(Colors.textMuted)
-            Button("Try Again", action: retry)
-          } else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
+          searchStatus
         }
       }
       // Recents and ranked hits can have the same paths but different content.

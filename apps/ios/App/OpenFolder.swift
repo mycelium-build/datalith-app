@@ -8,12 +8,13 @@ struct OpenFolder: Sendable {
   let provider: FolderProvider
   let vault: MobileVault
   let catalog: MobileCatalog
+  let downloads: CloudDownloads?
   let readOnly: Bool
   private(set) var revision = UUID()
   private(set) var children: [String: [Entry]] = [:]
   private(set) var files: [String: Entry] = [:]
 
-  init(root: URL, provider: FolderProvider, readOnly: Bool = false) async throws {
+  init(root: URL, provider: FolderProvider, readOnly: Bool = false, streamDownloads: Bool = false) async throws {
     self.root = root
     self.provider = provider
     self.readOnly = readOnly
@@ -26,7 +27,19 @@ struct OpenFolder: Sendable {
       if tree != nil { break }
       try await Task.sleep(for: .milliseconds(20))
     }
-    try refresh(tree ?? catalog.scanTree())
+    let listing = try tree ?? catalog.scanTree() ?? vault.entries()
+    downloads = streamDownloads ? Self.queue(listing, provider) : nil
+    try refresh(listing)
+  }
+
+  private static func queue(_ entries: [Entry], _ provider: FolderProvider) -> CloudDownloads? {
+    let missing = Set(provider.unavailableFiles)
+    guard !missing.isEmpty else { return nil }
+    let files = entries.filter { !$0.folder }.map(\.path)
+    let paths = files.filter(missing.contains)
+    guard !paths.isEmpty else { return nil }
+    return CloudDownloads(paths: paths, total: files.count) { try await provider.materialize($0) }
+
   }
 
   static func documentation() async throws -> Self {
@@ -69,13 +82,18 @@ final class FolderIndex {
     for await _ in watcher.changes.stream {
       repeat {
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-      } while busy() || current.catalog.state() == .loading
+      } while busy() || current.catalog.state() == .loading || current.downloads?.running == true
       refresh(navigation, excluding: draft(), watching: true)
       await refreshing?.value
     }
   }
 
-  func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?, watching: Bool = false) {
+  func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?,
+    retryDownloads: Bool = false, watching: Bool = false) {
+    if retryDownloads, let downloads = current.downloads, downloads.incomplete {
+      downloads.start()
+      return
+    }
     refreshing?.cancel()
     var opened = navigation.tabs.opened
     if let draft { opened.remove(draft.entry.path) }

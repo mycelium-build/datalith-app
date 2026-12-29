@@ -83,6 +83,7 @@ struct OpenNotes: View {
 
   @ViewBuilder private func preview(_ document: OpenDocument) -> some View {
     switch document.content {
+    case .downloading: ProgressView()
     case .image(let image):
       if let image { Image(uiImage: image).resizable().scaledToFit() }
     case .text(let source):

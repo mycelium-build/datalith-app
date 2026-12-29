@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OpenDocument {
   enum Content {
+    case downloading
     case note(NoteSource)
     case text(String)
     case image(UIImage?)
@@ -14,7 +15,7 @@ struct OpenDocument {
     switch content {
     case .note(let note): note.text
     case .text(let text): text
-    case .image: nil
+    case .image, .downloading: nil
     }
   }
 
@@ -22,6 +23,11 @@ struct OpenDocument {
     guard source != nil, let latest = try? await folder.provider.latestText(entry.path),
       !Task.isCancelled, canStart() else { return nil }
     return NoteDraft(entry: entry, source: latest, cursor: cursor, folder: folder)
+  }
+
+  var downloading: Bool {
+    if case .downloading = content { return true }
+    return false
   }
 
   var pendingText: String? {
@@ -182,13 +188,19 @@ struct NoteScreen: View {
     }
   }
 
+  private func editProperty(_ reading: NoteSource) {
+    if reading.editable { edit(reading.propertyOffset) }
+    else { commands?.perform(.readOnly) }
+  }
+
   @ViewBuilder private func blocks(top: CGFloat) -> some View {
     switch document.content {
+    case .downloading:
+      ProgressView("Loading from iCloud…")
     case .note(let reading):
       if let error = reading.propertyError {
         Button {
-          if reading.editable { edit(reading.propertyOffset) }
-          else { commands?.perform(.readOnly) }
+          editProperty(reading)
         } label: { Text(error).multilineTextAlignment(.leading).foregroundStyle(Colors.danger) }
       }
       if !reading.properties.isEmpty {

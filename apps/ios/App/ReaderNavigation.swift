@@ -155,15 +155,29 @@ final class ReaderNavigation {
     drawer = nil
   }
 
+  private func read(_ entry: Entry, in folder: OpenFolder) async throws -> OpenDocument {
+    try await folder.downloads?.prioritize(entry.path)
+    try Task.checkCancellation()
+    return try await Task.detached { try OpenDocument(entry: entry, folder: folder) }.value
+  }
+
+  func loadRestored(_ entry: Entry, in folder: OpenFolder) async {
+    do {
+      let next = try await read(entry, in: folder)
+      guard !Task.isCancelled, document?.entry == entry, document?.downloading == true else { return }
+      update(next)
+    } catch {
+      if !Task.isCancelled && !(error is CancellationError) { failed = true }
+    }
+  }
+
   func load(_ action: NoteTabs.Action, _ layout: PanelLayout, folder: OpenFolder) async {
     guard let entry = tabs.current.destination(action) else {
       requested = nil
       return
     }
     do {
-      let next = try await Task.detached { [folder] in
-        try OpenDocument(entry: entry, folder: folder)
-      }.value
+      let next = try await read(entry, in: folder)
       guard !Task.isCancelled else { return }
       let sameFile = document?.entry.path == next.entry.path
       tabs.save(place)
@@ -174,7 +188,7 @@ final class ReaderNavigation {
     } catch {
       guard !Task.isCancelled else { return }
       requested = nil
-      failed = true
+      if !(error is CancellationError) { failed = true }
     }
   }
 

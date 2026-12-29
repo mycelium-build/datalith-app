@@ -43,6 +43,7 @@ struct BaseScreen: View {
         rows(proxy.size, underBar: layout.duoBar ? proxy.safeAreaInsets.bottom : 0)
       }
     }
+    .safeAreaInset(edge: .bottom, spacing: 0) { cloudNotice }
     .foregroundStyle(Colors.text)
     .documentTools(layout, tabletToolbar) { tools }
     .task(id: Request(source: source, name: place.name, revision: folder.revision)) { await load() }
@@ -66,6 +67,13 @@ struct BaseScreen: View {
     }
     .onChange(of: failure) { if failure != nil { Feedback.reject() } }
     .alert("Couldn’t Save Base", isPresented: yaml ? .constant(false) : errorAlert) {} message: { Text(failure ?? "") }
+  }
+
+  @ViewBuilder private var cloudNotice: some View {
+    if folder.provider.inICloud && folder.searchIncomplete {
+      Text("Some files weren’t searched.").textStyle(.uiSecondary)
+        .padding(Tokens.fib8).background(Colors.surface)
+    }
   }
 
   private var bottom: CGFloat {

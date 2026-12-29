@@ -6,6 +6,7 @@ struct FolderContents: View {
   @Environment(\.colorScheme) private var appearance
   @Environment(\.scenePhase) private var phase
   private var folder: OpenFolder { directory.current }
+  private var blocksRefresh: Bool { fileBusy || cell != nil || resolvingVersion }
   let initialFile: String?
   @Environment(\.openWindow) private var openWindow
   let incoming: NoteLink?
@@ -92,10 +93,17 @@ struct FolderContents: View {
       taskFilters = TaskFilters()
     }
     .onPreferenceChange(FileEditorBusy.self) { fileBusy = $0 }
-    .onDisappear { editRequest?.cancel() }
+    .onAppear { folder.downloads?.start() }
+    .onDisappear {
+      editRequest?.cancel()
+      folder.downloads?.cancel()
+    }
+    .onChange(of: folder.downloads?.running) { _, running in
+      if running == false { directory.refresh(navigation, excluding: draft, watching: true) }
+    }
     .task(id: phase) {
       if phase == .active {
-        await directory.observe(navigation, busy: { fileBusy || cell != nil || resolvingVersion }) { draft }
+        await directory.observe(navigation, busy: { blocksRefresh }) { draft }
       }
     }
     .onChange(of: phase) { _, value in
@@ -106,7 +114,7 @@ struct FolderContents: View {
   }
 
   @ViewBuilder private func cloudVersions(_ layout: PanelLayout, busy: Bool) -> some View {
-    if folder.provider.inICloud, !folder.readOnly, let entry = navigation.document?.entry, entry.readable {
+    if folder.provider.inICloud, !folder.readOnly, let entry = navigation.document?.entry, entry.readable, navigation.document?.downloading == false {
       CloudVersions(folder: folder, entry: entry, navigation: navigation, draft: $draft,
         saving: $resolvingVersion, composingTask: composingTask,
         available: !busy && !settings && !searching && !navigation.showingTabs && cell == nil && preview == nil) { replaced in
@@ -139,7 +147,7 @@ struct FolderContents: View {
     return SidePanels(layout: layout, windowInsets: windowInsets, panel: navigation.panelSelection(layout),
       hasOutline: navigation.document?.headings != nil, motion: panelMotion) {
       FileTree(
-        rows: rows, bottomInset: layout.split ? windowInsets.bottom : layout.insets.bottom,
+        rows: rows, downloads: folder.downloads, bottomInset: layout.split ? windowInsets.bottom : layout.insets.bottom,
         expanded: $expanded, reveal: reveal, selected: navigation.document?.entry.path,
         pick: { navigate(.open($0), layout) },
         folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
@@ -390,6 +398,8 @@ struct FolderContents: View {
       editor(draft, layout)
         .padding(.top, layout.insets.top + layout.tabRowHeight)
         .padding(.bottom, layout.inputBottom)
+    } else if navigation.requested != nil && folder.downloads != nil {
+      ProgressView("Loading from iCloud…")
     } else if let document = navigation.document {
       content(document, layout.reading)
         .environment(\.passage, navigation.passage)
@@ -403,10 +413,22 @@ struct FolderContents: View {
   }
 
   @ViewBuilder private func content(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
-    if case .text(let source) = document.content {
+    if document.downloading, let downloads = folder.downloads {
+      let suspended = downloads.paused || downloads.failed.contains(document.entry.path)
+      Group {
+        if suspended { DownloadProgress(downloads: downloads) }
+        else { ProgressView("Loading from iCloud…") }
+      }
+      .task(id: suspended) {
+        if !suspended { await navigation.loadRestored(document.entry, in: folder) }
+      }
+    } else if case .text(let source) = document.content {
       let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + layout.tabRowHeight
       let trailing = layout.tablet ? toolbar(layout) : nil
-      if document.entry.icon == "todo" {
+      if document.entry.icon == "base", let downloads = folder.downloads, downloads.incomplete {
+        DownloadProgress(downloads: downloads)
+          .documentTools(layout, trailing) { EmptyView() }
+      } else if document.entry.icon == "todo" {
         TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
           top: top, hideBars: navigation.hideBars, updated: navigation.update,
           filters: taskFilters, setFilters: { taskFilters = $0 })
