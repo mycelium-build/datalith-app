@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
@@ -40,9 +42,10 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
     }
     val cols = data.names.indices.filter { it !in options.hidden && it != data.first }
     if (table) TableLine(actions, null, cols, horizontal)
+    val summaries = summaryColumns(actions.data)
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = listBottom() + Tokens.barAndroid * 2)) {
         sections.forEach { section ->
-            if (section.name.isNotEmpty()) item { GroupRow(section, options) }
+            if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
             if (section.name !in options.collapsed) itemsIndexed(section.rows) { index, row ->
                 if (table) TableLine(actions, row, cols, horizontal)
                 else NumberedRow(actions, row, cols, index)
@@ -50,12 +53,12 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
             }
         }
         if (options.group == -1 && data.groups.isEmpty() && data.info.summaries.isNotEmpty() && sections.sumOf { it.rows.size } == data.rows.size)
-            item { SummaryRow(data.info.summaries) }
+            item { SummaryRow(data.info.summaries, summaries) }
     }
 }
 
 @Composable
-private fun GroupRow(section: Section, options: BaseOptions) {
+private fun GroupRow(section: Section, options: BaseOptions, summaries: List<SummaryColumn>) {
     val folded = section.name in options.collapsed
     Column(Modifier.fillMaxWidth().background(colors.surfaceControl).clickable {
         if (folded) options.collapsed.remove(section.name) else options.collapsed.add(section.name)
@@ -65,21 +68,53 @@ private fun GroupRow(section: Section, options: BaseOptions) {
             Text(section.name, style = styles.uiStrong)
             Text(section.rows.size.toString(), color = colors.textMuted, style = styles.caption)
         }
-        if (!folded && section.summaries.isNotEmpty()) SummaryRow(section.summaries)
+        if (!folded && section.summaries.isNotEmpty()) SummaryRow(section.summaries, summaries)
+    }
+}
+
+private data class SummaryColumn(val source: String, val label: String, val width: Dp)
+
+private fun BaseSummary.caption(): String {
+    val sign = when (title.lowercase()) {
+        "average", "mean" -> "x̄"
+        "sum" -> "Σ"
+        "median" -> "med"
+        "unique", "distinct" -> "≠"
+        "max", "min" -> title.lowercase()
+        else -> title
+    }
+    return "$sign $label"
+}
+
+@Composable
+private fun summaryColumns(data: BaseData): List<SummaryColumn> {
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = styles.uiSecondary
+    return remember(data, measure, density, style) {
+        val values = data.info.summaries + data.groups.flatMap { it.summaries }
+        val bold = style.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        values.groupBy { it.source }.map { (source, items) ->
+            val label = items.first().caption()
+            val name = measure.measure(label, style).size.width
+            val widest = (items.map { it.text } + "–").distinct().maxOf { measure.measure(it, bold).size.width }
+            SummaryColumn(source, label, with(density) { (name + widest).toDp() + 6.dp })
+        }
     }
 }
 
 @Composable
-private fun SummaryRow(summary: List<BaseSummary>) {
-    FlowRow(Modifier.padding(horizontal = Tokens.fib13, vertical = Tokens.fib5),
-        horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        summary.forEach { item ->
-            val symbol = when (item.title.lowercase()) {
-                "average", "mean" -> "x̄"
-                "sum" -> "Σ"
-                else -> item.title
+private fun SummaryRow(summary: List<BaseSummary>, columns: List<SummaryColumn>) {
+    val values = remember(summary) { summary.associate { it.source to it.text } }
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib5),
+        horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        columns.forEach { column ->
+            FlowRow(Modifier.widthIn(min = column.width), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(column.label, Modifier.horizontalScroll(rememberScrollState()),
+                    style = styles.uiSecondary, color = colors.textMuted)
+                Text(values[column.source].orEmpty().ifEmpty { "–" }, Modifier.horizontalScroll(rememberScrollState()),
+                    style = styles.uiSecondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"))
             }
-            Text("$symbol ${item.label}  ${item.text.ifEmpty { "–" }}", style = styles.uiSecondary)
         }
     }
 }
@@ -161,11 +196,12 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
 
 @Composable
 fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
+    val summaries = summaryColumns(actions.data)
     LazyColumn(Modifier.fillMaxSize(), state = scroll,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = listBottom() + 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         sections.forEach { section ->
-            if (section.name.isNotEmpty()) item { GroupRow(section, options) }
+            if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
             if (section.name !in options.collapsed) items(section.rows.chunked(2)) { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { row ->
