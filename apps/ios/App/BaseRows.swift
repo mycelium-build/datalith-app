@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BaseRows: View {
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.imagePreview) private var preview
   let data: BaseSnapshot
   let place: BasePlace
   @Binding var options: BaseOptions
@@ -254,13 +255,18 @@ struct BaseRows: View {
   }
 
   private func card(_ row: BaseRecord) -> some View {
-    Button { open(row.path) } label: { cardBody(row).contentShape(Rectangle()) }.buttonStyle(TouchStyle(card: true))
+    Button {
+      if preview.wrappedValue == nil { open(row.path) }
+    } label: {
+      cardBody(row).contentShape(Rectangle())
+    }
+    .buttonStyle(TouchStyle(card: true))
   }
 
   private func cardBody(_ row: BaseRecord) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if data.cards?.imageProperty != nil {
-        CardCover(path: row.image?.path, contain: data.cards?.contain == true)
+        CardCover(path: row.image?.path, contain: data.cards?.contain == true, canPreview: data.view.kind == .cards)
           .aspectRatio(CGFloat(max(0.25, data.cards?.aspectRatio ?? 1.5)), contentMode: .fit)
       }
       VStack(alignment: .leading, spacing: Tokens.fib5) {
@@ -279,6 +285,8 @@ struct BaseRows: View {
 private struct CardCover: View {
   let path: String?
   let contain: Bool
+  let canPreview: Bool
+  @Environment(\.imagePreview) private var preview
   @Environment(\.noteProvider) private var provider
   @State private var bitmap: UIImage?
 
@@ -286,6 +294,20 @@ private struct CardCover: View {
     Colors.hairline.overlay {
       if let bitmap { Image(uiImage: bitmap).resizable().aspectRatio(contentMode: contain ? .fit : .fill) }
     }.clipped()
+    .overlay {
+      if canPreview, let bitmap, let path {
+        GeometryReader { proxy in
+          let show = {
+            Feedback.lift()
+            preview.wrappedValue = ImagePreview(bitmap: bitmap, filename: (path as NSString).lastPathComponent,
+              source: proxy.frame(in: .global))
+          }
+          Color.clear.contentShape(Rectangle())
+            .onLongPressGesture(perform: show)
+            .accessibilityAction(named: "View Cover", show)
+        }
+      }
+    }
     .task(id: path) {
       bitmap = nil
       guard let path else { return }
