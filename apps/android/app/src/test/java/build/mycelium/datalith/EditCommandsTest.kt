@@ -4,6 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EditCommandsTest {
+    @Test fun penStartsAfterTheByteOrderMark() {
+        assertEquals(1, bodyStart("\uFEFFGarden"))
+    }
+
     @Test fun penStartsAfterTheProperties() {
         val header = "---\r\ntitle: Garden\r\n---\r\n"
         assertEquals(header.length, bodyStart(header + "Garden"))

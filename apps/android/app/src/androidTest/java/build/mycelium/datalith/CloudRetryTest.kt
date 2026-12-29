@@ -7,6 +7,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CloudRetryTest : CloudFixture() {
+    @Test fun typingAtTheStartPreservesTheUtf8ByteOrderMark() = runBlocking {
+        start(context.filesDir.path)
+        val files = open()
+        val path = "Garden.md"
+        files.create(path, false, "\uFEFFSeeds\n".toByteArray())
+        Folder(files).use { folder ->
+            folder.refresh()
+            val page = folder.read(folder.files.getValue(path))
+            folder.ui.editing.begin(page, 0)
+            val draft = checkNotNull(folder.ui.editing.draft)
+            draft.change(draft.source.replaceRange(draft.start, draft.end, "New "))
+            assertTrue(draft.flush(folder))
+            assertArrayEquals("\uFEFFNew Seeds\n".toByteArray(), files.read(path))
+        }
+    }
+
     @Test fun continueAfterFailedReadback() = retry(listOf("miss"))
 
     @Test fun continueAfterThreeInterruptions() = retry(listOf("short", "miss", "short"))

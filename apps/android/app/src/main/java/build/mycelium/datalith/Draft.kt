@@ -107,7 +107,8 @@ class Draft(val page: Page, cursor: Int, private val local: SharedPreferences? =
 
 private val frontMatter = Regex("""\A\uFEFF?---[ \t]*\r?\n(?s:.*?)(?m:^(?:---|\.\.\.)[ \t]*(?:\r?\n|\z))""")
 
-fun bodyStart(source: String): Int = frontMatter.find(source)?.range?.last?.plus(1) ?: 0
+fun bodyStart(source: String): Int = frontMatter.find(source)?.range?.last?.plus(1)
+    ?: if (source.startsWith('\uFEFF')) 1 else 0
 
 fun listEnter(text: CharSequence?, start: Int, end: Int): Boolean =
     start >= 0 && start == end && text?.toString() == "\n"
