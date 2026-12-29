@@ -121,6 +121,23 @@ struct VaultSearch: View {
   }
 
   var body: some View {
+    results
+      .safeAreaBar(edge: .bottom, spacing: 0) { field }
+      .presentationDetents(expanded ? [.large] : [.fraction(0.25)])
+      .onChange(of: query) { if !query.isEmpty { expanded = true } }
+      .presentationDragIndicator(.visible)
+      .onAppear { expanded = !query.isEmpty }
+      .task(id: Request(term: term, revision: folder.revision)) { await search(term) }
+      .presentationBackground(Colors.surfaceSidebar)
+      .onAppear { focused = true }
+      .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
+        guard let field = event.object as? UITextField, field.isFirstResponder,
+          field.text == query, !query.isEmpty else { return }
+        selection = TextSelection(range: query.startIndex..<query.endIndex)
+      }
+  }
+
+  private var results: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         if term.isEmpty {
@@ -144,18 +161,7 @@ struct VaultSearch: View {
     .scrollDismissesKeyboard(.interactively)
     .scrollPosition($position)
     .onChange(of: displayedTerm) { position.scrollTo(edge: .top) }
-    .safeAreaBar(edge: .bottom, spacing: 0) { field }
-    .task(id: Request(term: term, revision: folder.revision)) { await search(term) }
-    .presentationBackground(Colors.surfaceSidebar)
-    .presentationDetents(expanded ? [.large] : [.fraction(0.25)])
-    .onChange(of: query) { if !query.isEmpty { expanded = true } }
-    .presentationDragIndicator(.visible)
-    .onAppear { focused = true }
-    .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
-      guard let field = event.object as? UITextField, field.isFirstResponder,
-        field.text == query, !query.isEmpty else { return }
-      selection = TextSelection(range: query.startIndex..<query.endIndex)
-    }
+    .scrollEdgeEffectStyle(.hard, for: .bottom)
   }
 
   private var field: some View {
@@ -178,14 +184,13 @@ struct VaultSearch: View {
       .padding(.leading, Tokens.fib13)
       .frame(height: Tokens.barIos)
       .glassEffect()
-      Button { dismiss() } label: {
-        PixelIcon(.close).frame(width: Tokens.barIos, height: Tokens.barIos)
-      }
-      .glassEffect(.regular.interactive(), in: .circle)
-      .accessibilityLabel("Close")
+      Button { dismiss() } label: { PixelIcon(.close) }
+        .buttonStyle(RoundControl(.floating))
+        .accessibilityLabel("Close")
     }
     .foregroundStyle(Colors.text)
-    .padding(Tokens.fib13)
+    .padding(.horizontal, Tokens.marginIos)
+    .padding(.vertical, Tokens.fib13)
   }
 
   private func search(_ text: String) async {
