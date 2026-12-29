@@ -95,6 +95,12 @@ public final class CloudDocuments extends DocumentsProvider {
                     for (Item entry : files.values())
                         if (entry.name.equals("Note.md")) Files.write(entry.file.toPath(), "Outside".getBytes());
                     break;
+                case "duplicate":
+                    add("Double.md", "One", 0);
+                    add("Double.md", "Two", 0);
+                    break;
+                case "partial": add("Partial.md", "Downloading", Document.FLAG_PARTIAL); break;
+                case "slash": add("a/b.md", "Invalid name", 0); break;
                 case "reads": result.putInt("count", reads); break;
                 default: return super.call(method, arg, extras);
             }

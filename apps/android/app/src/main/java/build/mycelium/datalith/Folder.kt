@@ -37,9 +37,17 @@ class Folder(val provider: SafProvider?) : AutoCloseable {
     val vault get() = checkNotNull(storage)
     val name = provider?.name ?: "Documentation"
     val ui = LibraryState(this)
-    private fun listing(scanned: List<Entry>? = null) =
-        (scanned ?: storage?.entries() ?: fileTree(documentationPaths(), emptyList()))
-            .filter { it.folder || it.readable || it.supportedImage() }
+    private var reportedOmissions = false
+
+    private fun listing(scanned: List<Entry>? = null): List<Entry> {
+        val source = scanned ?: storage?.entries() ?: fileTree(documentationPaths(), emptyList())
+        val omitted = provider?.omitted.orEmpty()
+        if (omitted.isNotEmpty() && !reportedOmissions) {
+            reportedOmissions = true
+            ui.notices.add(Notice("Some items couldn’t be shown.", true))
+        }
+        return source.filter { it.path !in omitted && (it.folder || it.readable || it.supportedImage()) }
+    }
     var entries by mutableStateOf(emptyList<Entry>())
         private set
 

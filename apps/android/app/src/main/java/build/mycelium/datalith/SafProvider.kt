@@ -44,25 +44,31 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     init { synchronized(lock) { tryRecover() } }
 
+    @Volatile var omitted: Set<String> = emptySet()
+        private set
+
     override fun list(): List<DocumentInfo> = synchronized(lock) {
         tryRecover()
         val files = linkedMapOf<String, Uri>()
         val listing = mutableListOf<DocumentInfo>()
         val pending = ArrayDeque<Pair<String, String>>()
-        val visited = mutableSetOf<String>()
+        val visited = mutableSetOf(rootId)
         pending.add(rootId to "")
         while (pending.isNotEmpty()) {
             val (id, prefix) = pending.removeFirst()
-            if (!visited.add(id)) throw VaultException.Unavailable()
-            children(id) { child, name, directory, size, modified ->
-                val path = prefix + name
-                if (files.put(path, document(child)) != null) throw VaultException.Unavailable()
-                listing.add(DocumentInfo(path, directory, sizeBytes = size, modifiedNs = modified))
-                if (directory && !name.startsWith('.')) pending.add(child to "$path/")
+            for ((child, info) in children(id, prefix)) {
+                if (!info.available || !visited.add(child)) {
+                    listing.add(info.copy(available = false))
+                    continue
+                }
+                files[info.path] = document(child)
+                listing.add(info)
+                if (info.folder && !info.path.removePrefix(prefix).startsWith('.')) pending.add(child to info.path + "/")
             }
         }
         children.clear()
         children.putAll(files)
+        omitted = listing.filterNot { it.available }.mapTo(mutableSetOf()) { it.path }
         listing
     }
 
@@ -105,23 +111,33 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
         Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
-    private fun children(id: String, visit: (String, String, Boolean, ULong?, Long?) -> Unit) {
+    private fun children(id: String, prefix: String): Collection<Pair<String, DocumentInfo>> {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
-        val rows = query(uri, columns)
-        rows.use {
-            while (it.moveToNext()) {
-                val name = it.getString(1)
-                if (name.isNullOrEmpty() || '/' in name || '\\' in name) throw VaultException.Unavailable()
-                if (it.getInt(3) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
-                val size = if (it.isNull(4)) null else it.getLong(4).takeIf { bytes -> bytes >= 0 }?.toULong()
-                val modified = if (it.isNull(5)) null else java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(it.getLong(5))
-                visit(it.getString(0), name, it.getString(2) == Document.MIME_TYPE_DIR, size, modified)
+        val found = linkedMapOf<String, Pair<String, DocumentInfo>>()
+        query(uri, columns).use { rows ->
+            while (rows.moveToNext()) {
+                val name = rows.getString(1)
+                val path = if (name.isNullOrEmpty() || '/' in name || '\\' in name || name == "." || name == "..") {
+                    prefix + ".unlisted"
+                } else prefix + name
+                val child = rows.getString(0).orEmpty()
+                val available = child.isNotBlank() && path != prefix + ".unlisted" && path !in found &&
+                    rows.getInt(3) and Document.FLAG_PARTIAL == 0
+                found[path] = child to rows.documentInfo(path, available)
             }
         }
+        return found.values
+    }
+
+    private fun Cursor.documentInfo(path: String, available: Boolean): DocumentInfo {
+        val size = if (isNull(4)) null else getLong(4).takeIf { it >= 0 }?.toULong()
+        val modified = if (isNull(5)) null else TimeUnit.MILLISECONDS.toNanos(getLong(5))
+        return DocumentInfo(path, getString(2) == Document.MIME_TYPE_DIR, sizeBytes = size,
+            modifiedNs = modified, available = available)
     }
 
     private fun parent(path: String) = path.substringBeforeLast('/', "").let {
-        if (it.isEmpty()) root else children.getValue(it)
+        if (it.isEmpty()) root else uri(it)
     }
 
     // A provider can reassign an ID. Check just this directory before mutating
@@ -153,7 +169,7 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     private fun preservesName(path: String) = !local || !hasRefusedNameCharacter(path.substringAfterLast('/'))
     private fun checked(path: String): Uri {
-        val previous = children.getValue(path)
+        val previous = uri(path)
         requireComplete(path)
         if (lookup(path) != previous) throw VaultException.Conflict()
         return previous
@@ -179,7 +195,7 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     fun hasChildren(path: String) = synchronized(lock) { siblings(uri(path)).isNotEmpty() }
 
-    fun uri(path: String) = synchronized(lock) { children.getValue(path) }
+    fun uri(path: String) = synchronized(lock) { children[path] ?: throw VaultException.Unavailable() }
     override fun read(path: String) = synchronized(lock) { bytes(uri(path)) }
 
     private fun remove(uri: Uri) {
