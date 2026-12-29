@@ -19,6 +19,7 @@ struct TaskComposer: View {
   @State private var query = ""
   private enum Field { case text, tag }
   @FocusState private var focused: Field?
+  @State private var resumeAfterReturn = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private enum Option: String, CaseIterable {
@@ -174,13 +175,21 @@ struct TaskComposer: View {
         .lineLimit(1...(compact ? 1 : 3))
         .focused($focused, equals: .text)
         .submitLabel(.next)
-        .onKeyPress(.return) {
-          guard !draft.editing else { return .ignored }
+        .onSubmit {
+          let continuing = !draft.editing && option == nil
           submit(more: true)
-          return .handled
+          guard continuing else { return }
+          // UIKit can end editing before SwiftUI publishes the loss of focus.
+          if focused == nil { focused = .text }
+          else { resumeAfterReturn = true }
         }
-        .onSubmit { submit(more: true) }
+        .onChange(of: focused) {
+          guard resumeAfterReturn else { return }
+          resumeAfterReturn = false
+          if focused == nil && option == nil { focused = .text }
+        }
         .onChange(of: draft.text) { _, text in
+          if !text.isEmpty { resumeAfterReturn = false }
           guard text.contains(where: \.isNewline) else { return }
           draft.text = text.split(whereSeparator: \.isNewline).joined(separator: " ")
           if text.last?.isNewline == true { submit(more: true) }
@@ -269,6 +278,7 @@ struct TaskComposer: View {
   }
 
   private func choose(_ next: Option?) {
+    resumeAfterReturn = false
     query = ""
     let duration = next == nil ? 0.38 : 0.42
     withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1.28, 0.36, 1, duration: duration)) { option = next }
@@ -279,15 +289,7 @@ struct TaskComposer: View {
       if !option.prefix.isEmpty && !slug.isEmpty { tagField(option).wrappedValue = option.prefix + slug }
       choose(nil)
     } else if draft.input != nil || draft.editing {
-      let continuing = more && !draft.editing
       save(more)
-      if continuing {
-        // Hardware Return can move focus after the submit handler finishes.
-        Task { @MainActor in
-          await Task.yield()
-          if option == nil { focused = .text }
-        }
-      }
     }
   }
 }
