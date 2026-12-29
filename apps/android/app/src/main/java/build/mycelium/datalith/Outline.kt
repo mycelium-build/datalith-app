@@ -37,11 +37,15 @@ fun Outline(page: Page, scroll: LazyListState, toolbar: Int, jump: (Int) -> Unit
     }
     val list = rememberLazyListState()
     LaunchedEffect(active) {
-        if (list.layoutInfo.visibleItemsInfo.none { it.index == active }) list.scrollToItem(active)
+        val layout = list.layoutInfo
+        val end = layout.viewportEndOffset - layout.afterContentPadding
+        if (layout.visibleItemsInfo.none { it.index == active && it.offset >= 0 && it.offset + it.size <= end }) {
+            list.scrollToItem(active)
+        }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
+    Column(Modifier.fillMaxSize().listInsets().padding(horizontal = Tokens.fib8)) {
         PanelTitle("Outline")
-        LazyColumn(state = list) {
+        LazyColumn(state = list, contentPadding = PaddingValues(bottom = listBottom())) {
             itemsIndexed(headings) { i, heading ->
                 val selected = i == active
                 Box(

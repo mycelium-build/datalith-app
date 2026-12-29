@@ -120,7 +120,7 @@ fun BasePage(page: Page, scroll: LazyListState, showBars: () -> Unit, open: (Str
     }
     val visible = data?.request
     DisposableEffect(visible) { onDispose { if (writer.cell?.data?.request !== visible) visible?.cancel() } }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top = Tokens.fib8)) {
+    Column(Modifier.fillMaxSize().listInsets().padding(top = Tokens.fib8)) {
         val loaded = data
         if (loaded == null) {
             Box(Modifier.padding(horizontal = Tokens.marginAndroid)) { FileTitle(page.entry) }
@@ -172,7 +172,7 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
     when (data.view.kind) {
         BaseKind.KANBAN -> Board(actions, sections, options, scroll)
         BaseKind.CARDS -> CardGrid(actions, sections, options, scroll)
-        BaseKind.GRAPH -> Graph(actions, graph)
+        BaseKind.GRAPH -> Box(Modifier.safeDrawingPadding()) { Graph(actions, graph) }
         else -> Records(actions, sections, options, scroll)
     }
     if (menu && data.view.kind == BaseKind.GRAPH) ModalBottomSheet({ menu = false }) {

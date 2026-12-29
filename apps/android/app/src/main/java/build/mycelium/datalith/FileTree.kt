@@ -40,37 +40,40 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
         val index = rows.indexOfFirst { it.path == path }
         if (index >= 0) {
             val state = folder.ui.treeScroll
-            val height = state.layoutInfo.viewportSize.height
+            val height = state.layoutInfo.viewportSize.height - state.layoutInfo.afterContentPadding
             val visible = state.layoutInfo.visibleItemsInfo.any { it.index == index && it.offset >= 0 && it.offset + it.size < height }
             if (!visible) state.scrollToItem(index, -height / 2)
             files.reveal = null
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.fib8)) {
+    Column(Modifier.fillMaxSize().listInsets().padding(horizontal = Tokens.fib8)) {
         var settings by remember { mutableStateOf(false) }
         PanelTitle("Files")
         if (settings) Settings { settings = false }
         val motion = MaterialTheme.motionScheme
         val keyed = remember(rows) { rows.map { files.rowId(it.path) to it } }
-        LazyColumn(Modifier.weight(1f), state = folder.ui.treeScroll) {
-            items(keyed, key = { it.first }) { (_, entry) ->
-                val isOpen = entry.path in expanded
-                var menu by remember { mutableStateOf(false) }
-                Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
-                    FileRow(entry, isOpen, active == entry.path, { menu = true }) {
-                        when {
-                            !entry.folder -> navigate(entry, Visit.Open)
-                            isOpen -> folder.ui.expanded -= entry.path
-                            else -> folder.ui.expanded += entry.path
+        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+            CreateButton(true, Modifier.align(Alignment.End).padding(end = 4.dp, bottom = 16.dp))
+            VaultControls(folder, choose) { settings = true }
+        }) { bottom ->
+            if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
+            LazyColumn(Modifier.fillMaxSize(), state = folder.ui.treeScroll, contentPadding = PaddingValues(bottom = bottom)) {
+                items(keyed, key = { it.first }) { (_, entry) ->
+                    val isOpen = entry.path in expanded
+                    var menu by remember { mutableStateOf(false) }
+                    Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
+                        FileRow(entry, isOpen, active == entry.path, { menu = true }) {
+                            when {
+                                !entry.folder -> navigate(entry, Visit.Open)
+                                isOpen -> folder.ui.expanded -= entry.path
+                                else -> folder.ui.expanded += entry.path
+                            }
                         }
+                        FileMenu(entry, menu) { menu = false }
                     }
-                    FileMenu(entry, menu) { menu = false }
                 }
             }
         }
-        if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
-        CreateButton(true, Modifier.align(Alignment.End).padding(end = 4.dp, bottom = 16.dp))
-        VaultControls(folder, choose) { settings = true }
     }
 }
 
@@ -147,7 +150,7 @@ private fun DestinationTree(files: FileCommands, entry: Entry) {
         val rows = if (query.isBlank()) folder.rows(expanded) else folder.entries
         rows.filter { it.folder && it.title.contains(query.trim(), true) }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(Tokens.fib8)) {
+    Column(Modifier.fillMaxSize().listInsets().imePadding().padding(start = Tokens.fib8, end = Tokens.fib8, top = Tokens.fib8)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ files.dialog = null }) { PixelIcon("close", "Cancel") }
             Column(Modifier.weight(1f)) {
@@ -157,23 +160,26 @@ private fun DestinationTree(files: FileCommands, entry: Entry) {
             FilledIconButton({ selected?.let { files.relocate(entry, parent = it) } },
                 enabled = selected != null && !files.busy) { PixelIcon("check", "Confirm move") }
         }
-        LazyColumn(Modifier.weight(1f)) {
-            if (folder.name.contains(query.trim(), true)) item {
-                DestinationRow("", folder.name, entry.parent.isNotEmpty(), selected == "", false, false,
-                    query.isNotBlank(), { selected = "" }, {})
-            }
-            items(visible, key = { it.path }) { row ->
-                val path = row.path
-                val enabled = path != entry.parent && path != entry.path && !path.startsWith(entry.path + "/")
-                DestinationRow(path, row.title, enabled, selected == path, path in expanded,
-                    folder.children[path].orEmpty().any { it.folder }, query.isNotBlank(),
-                    { selected = path; expanded.add(path) },
-                    { if (!expanded.remove(path)) expanded.add(path) })
+        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+            TextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = Tokens.fib8), placeholder = { Text("Find a folder") },
+                leadingIcon = { PixelIcon("search", small = true) }, singleLine = true,
+                keyboardOptions = searchKeyboard, colors = findColors(), shape = MaterialTheme.shapes.extraLarge)
+        }) { bottom ->
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+                if (folder.name.contains(query.trim(), true)) item {
+                    DestinationRow("", folder.name, entry.parent.isNotEmpty(), selected == "", false, false,
+                        query.isNotBlank(), { selected = "" }, {})
+                }
+                items(visible, key = { it.path }) { row ->
+                    val path = row.path
+                    val enabled = path != entry.parent && path != entry.path && !path.startsWith(entry.path + "/")
+                    DestinationRow(path, row.title, enabled, selected == path, path in expanded,
+                        folder.children[path].orEmpty().any { it.folder }, query.isNotBlank(),
+                        { selected = path; expanded.add(path) },
+                        { if (!expanded.remove(path)) expanded.add(path) })
+                }
             }
         }
-        TextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Find a folder") },
-            leadingIcon = { PixelIcon("search", small = true) }, singleLine = true,
-            keyboardOptions = searchKeyboard, colors = findColors(), shape = MaterialTheme.shapes.extraLarge)
     }
 }
 

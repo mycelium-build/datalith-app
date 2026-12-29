@@ -144,8 +144,9 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
     }
     val motion = MaterialTheme.motionScheme
     val space = with(androidx.compose.ui.platform.LocalDensity.current) { (height / 2).toDp() }
-    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
-        .padding(bottom = if (adding) 128.dp else 0.dp).onSizeChanged { height = it.height }, state = scroll,
+    val bottom = listBottom() + Tokens.barAndroid * 2
+    val insets = if (adding) Modifier.safeDrawingPadding().padding(bottom = 128.dp) else Modifier.listInsets()
+    LazyColumn(Modifier.fillMaxSize().then(insets).onSizeChanged { height = it.height }, state = scroll,
         contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib8)
     ) {
         item {
@@ -166,7 +167,7 @@ fun TaskPage(page: Page, scroll: LazyListState, adding: Boolean, setAdding: (Boo
                 }
             }
         }
-        item { Spacer(Modifier.height(maxOf(Tokens.barAndroid * 2, space))) }
+        item { Spacer(Modifier.height(maxOf(bottom, space))) }
     }
     if (adding) NewTask(page, allTasks(source), {
         options.clearFilters()

@@ -40,7 +40,7 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
     }
     val cols = data.names.indices.filter { it !in options.hidden && it != data.first }
     if (table) TableLine(actions, null, cols, horizontal)
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = Tokens.barAndroid * 2)) {
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = listBottom() + Tokens.barAndroid * 2)) {
         sections.forEach { section ->
             if (section.name.isNotEmpty()) item { GroupRow(section, options) }
             if (section.name !in options.collapsed) itemsIndexed(section.rows) { index, row ->
@@ -162,7 +162,7 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
 @Composable
 fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     LazyColumn(Modifier.fillMaxSize(), state = scroll,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = listBottom() + 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         sections.forEach { section ->
             if (section.name.isNotEmpty()) item { GroupRow(section, options) }
@@ -190,7 +190,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, s
             scroll.scrollToItem(index)
         }
     }
-    BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard(actions) }.padding(bottom = Tokens.barAndroid + 24.dp)) {
+    BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard(actions) }) {
         val width = maxWidth * .78f
         LazyRow(Modifier.fillMaxSize(), state = scroll,
             flingBehavior = rememberSnapFlingBehavior(scroll, SnapPosition.Start),
@@ -223,26 +223,29 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
         val index = rows.indexOfFirst { it.path == path }
         if (index >= 0) {
             val info = scroll.layoutInfo
-            val visible = info.visibleItemsInfo.any { it.index == index && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+            val visible = info.visibleItemsInfo.any { it.index == index && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset - info.afterContentPadding }
             if (!visible) scroll.scrollToItem(index, -info.viewportSize.height / 3)
             options.movedPath = null
         }
     }
     val find = LocalFind.current
-    Column(Modifier.width(width).fillMaxHeight().then(tint).padding(10.dp).pointerInput(scroll, find) {
+    Column(Modifier.width(width).fillMaxHeight().then(tint).padding(start = 10.dp, top = 10.dp, end = 10.dp).pointerInput(scroll, find) {
         awaitEachGesture {
             awaitFirstDown(false, PointerEventPass.Initial)
             find.insideColumn()
         }
     }) {
         Text(section.name + "  " + rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
-        BoardRows(actions, section, options, drag, target, scroll)
-        if (column != null && board != null && board.createReason == null && actions.writable) {
-            TextButton({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy) {
-                PixelIcon("plus", small = true)
-                Text("  New")
+        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+            if (column != null && board != null && board.createReason == null && actions.writable) {
+                TextButton({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy,
+                    colors = ButtonDefaults.textButtonColors(containerColor = colors.surfaceSidebar)) {
+                    PixelIcon("plus", small = true)
+                    Text("  New")
+                }
             }
-        }
+            Spacer(Modifier.height(Tokens.barAndroid + 34.dp))
+        }) { bottom -> BoardRows(actions, section, options, drag, target, scroll, bottom) }
     }
 }
 
@@ -323,8 +326,8 @@ private fun RestoreCellOnError(edit: CellDraft, scroll: LazyListState, horizonta
 }
 
 @Composable
-private fun ColumnScope.BoardRows(actions: BaseActions, section: Section, options: BaseOptions,
-    drag: BoardDrag, target: Boolean, scroll: LazyListState) {
+private fun BoardRows(actions: BaseActions, section: Section, options: BaseOptions,
+    drag: BoardDrag, target: Boolean, scroll: LazyListState, bottom: Dp) {
     val rows = section.rows
     val index = if (target) drag.slotIndex(rows, options) else -1
     val path = drag.movingPath
@@ -333,7 +336,8 @@ private fun ColumnScope.BoardRows(actions: BaseActions, section: Section, option
         else rows.toMutableList<BaseRecord?>().apply { add(index, null) }
     }
     val motion = MaterialTheme.motionScheme
-    LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(display, key = { it?.path ?: path.orEmpty() }) { row ->
             val modifier = Modifier.animateItem(placementSpec = motion.fastSpatialSpec())
             if (row == null) drag.Slot(modifier)

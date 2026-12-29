@@ -76,10 +76,10 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             tab.anchor = null
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().listInsets()) {
         FindField(LocalFind.current)
         BoxWithConstraints(Modifier.fillMaxSize()) {
-        val bottom = Tokens.barAndroid + Tokens.fib34
+        val bottom = listBottom() + Tokens.barAndroid + Tokens.fib34
         LazyColumn(Modifier.fillMaxSize().endOfNote(reader, scroll), state = scroll,
             contentPadding = PaddingValues(top = Tokens.fib8, bottom = bottom),
         ) {

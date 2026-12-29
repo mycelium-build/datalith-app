@@ -92,16 +92,18 @@ class RecentFolders(private val context: Context) {
 
 @Composable
 fun Home(picker: FolderPicker, choose: () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Tokens.marginAndroid),
+    Column(Modifier.fillMaxSize().listInsets().padding(horizontal = Tokens.marginAndroid),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(Tokens.fib21))
         Brand()
         Text("Datalith", Modifier.padding(vertical = Tokens.fib13), style = styles.brandHero)
-        RecentList(picker, Modifier.weight(1f))
-        OpenFolderButton(choose)
-        TextButton({ picker.open(null) }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
-            PixelIcon("book", tint = colors.text)
-            Text("  Open Documentation", color = colors.text, style = styles.uiStrong)
+        RecentList(picker) {
+            OpenFolderButton(choose)
+            TextButton({ picker.open(null) }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
+                colors = ButtonDefaults.textButtonColors(containerColor = colors.surface)) {
+                PixelIcon("book", tint = colors.text)
+                Text("  Open Documentation", color = colors.text, style = styles.uiStrong)
+            }
         }
     }
 }
@@ -146,15 +148,16 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
                 Text("  Documentation", Modifier.weight(1f), style = styles.uiStrong)
                 if (picker.folder?.documentation == true) PixelIcon("check", "Current", colors.accent)
             }
-            RecentList(picker, Modifier.weight(1f))
-            OpenFolderButton(choose)
-            Spacer(Modifier.height(Tokens.fib13))
+            RecentList(picker) {
+                OpenFolderButton(choose)
+                Spacer(Modifier.height(Tokens.fib13))
+            }
         }
     }
 }
 
 @Composable
-private fun RecentList(picker: FolderPicker, modifier: Modifier) {
+private fun ColumnScope.RecentList(picker: FolderPicker, controls: @Composable ColumnScope.() -> Unit) {
     val all = picker.recents.all
     picker.removal?.let { uri ->
         Text("Removed from the list. No files were deleted.", Modifier.padding(vertical = Tokens.fib13),
@@ -164,20 +167,22 @@ private fun RecentList(picker: FolderPicker, modifier: Modifier) {
             picker.removal = null
         }
     }
-    LazyColumn(modifier.fillMaxWidth()) {
-        if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(vertical = Tokens.fib8), style = styles.uiSection) }
-        items(all, key = { it.uri.toString() }) { item ->
-            Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowRecent).clickable { picker.open(item.uri) },
-                verticalAlignment = Alignment.CenterVertically) {
-                PixelIcon("folder", large = true)
-                Column(Modifier.weight(1f).padding(horizontal = Tokens.fib13)) {
-                    Text(item.name, style = styles.uiStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.location, color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
+    ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls) { bottom ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+            if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(vertical = Tokens.fib8), style = styles.uiSection) }
+            items(all, key = { it.uri.toString() }) { item ->
+                Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowRecent).clickable { picker.open(item.uri) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    PixelIcon("folder", large = true)
+                    Column(Modifier.weight(1f).padding(horizontal = Tokens.fib13)) {
+                        Text(item.name, style = styles.uiStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.location, color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
+                    }
+                    if (item.uri == picker.selected) PixelIcon("check", "Current", colors.accent, small = true)
+                    IconButton({ picker.remove(item.uri) }) { PixelIcon("close", "Remove " + item.name, small = true) }
                 }
-                if (item.uri == picker.selected) PixelIcon("check", "Current", colors.accent, small = true)
-                IconButton({ picker.remove(item.uri) }) { PixelIcon("close", "Remove " + item.name, small = true) }
+                HorizontalDivider(color = colors.hairline)
             }
-            HorizontalDivider(color = colors.hairline)
         }
     }
 }

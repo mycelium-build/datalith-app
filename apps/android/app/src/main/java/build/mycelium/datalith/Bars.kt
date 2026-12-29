@@ -17,6 +17,9 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import build.mycelium.datalith.core.Entry
 
 private val barMotion = tween<androidx.compose.ui.unit.IntOffset>(220, easing = CubicBezierEasing(.2f, 0f, 0f, 1f))
@@ -152,5 +155,27 @@ fun FileTitle(entry: Entry, compact: Boolean = false) {
             PixelIcon("chevron-down", "File menu", colors.textMuted, small = true)
         }
         FileMenu(entry, menu) { menu = false }
+    }
+}
+
+@Composable
+fun Modifier.listInsets() = windowInsetsPadding(
+    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+)
+
+@Composable
+fun listBottom() = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+
+@Composable
+fun ListWithControls(
+    modifier: Modifier,
+    controls: @Composable ColumnScope.() -> Unit,
+    content: @Composable (Dp) -> Unit,
+) {
+    var height by remember { mutableIntStateOf(0) }
+    Box(modifier) {
+        content(with(LocalDensity.current) { height.toDp() })
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { height = it.height }
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)), content = controls)
     }
 }

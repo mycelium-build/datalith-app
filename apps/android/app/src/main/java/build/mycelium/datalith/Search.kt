@@ -72,41 +72,44 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar) {
         Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height).padding(horizontal = Tokens.fib13)) {
             val state = remember(displayed) { LazyListState() }
-            LazyColumn(Modifier.weight(1f), state = state) {
-                if (term.isEmpty()) {
-                    item { Text("Recents", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
-                    items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
-                        NameResult(entry, term) { show(entry, null) }
+            ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+                TextField(query, {
+                    query = it
+                    folder.ui.lastSearch = it.text
+                    if (it.text.isNotEmpty()) raised = true
+                }, Modifier.fillMaxWidth().padding(vertical = Tokens.fib8).focusRequester(focus),
+                    keyboardOptions = searchKeyboard,
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
+                    singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
+                    shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
+                    trailingIcon = {
+                        IconButton({
+                            if (query.text.isEmpty()) close()
+                            else {
+                                query = TextFieldValue()
+                                folder.ui.lastSearch = ""
+                                focus.requestFocus()
+                            }
+                        }) { PixelIcon("close", if (query.text.isEmpty()) "Close search" else "Clear search") }
+                    })
+            }) { bottom ->
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom), state = state) {
+                    if (term.isEmpty()) {
+                        item { Text("Recents", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
+                        items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
+                            NameResult(entry, term) { show(entry, null) }
+                        }
+                    } else {
+                        items(rows) { row ->
+                            if (row.hit != null) SearchResult(row.hit, displayed) { open(row) }
+                            else NameResult(row.entry, displayed) { open(row) }
+                        }
+                        if (loading && rows.isEmpty()) item { LinearProgressIndicator() }
+                        else if (error != null) item { Text(error.orEmpty(), color = colors.danger) }
+                        else if (rows.isEmpty()) item { Text("No Results") }
                     }
-                } else {
-                    items(rows) { row ->
-                        if (row.hit != null) SearchResult(row.hit, displayed) { open(row) }
-                        else NameResult(row.entry, displayed) { open(row) }
-                    }
-                    if (loading && rows.isEmpty()) item { LinearProgressIndicator() }
-                    else if (error != null) item { Text(error.orEmpty(), color = colors.danger) }
-                    else if (rows.isEmpty()) item { Text("No Results") }
                 }
             }
-            TextField(query, {
-                query = it
-                folder.ui.lastSearch = it.text
-                if (it.text.isNotEmpty()) raised = true
-            }, Modifier.fillMaxWidth().padding(vertical = Tokens.fib8).focusRequester(focus),
-                keyboardOptions = searchKeyboard,
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
-                singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
-                shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
-                trailingIcon = {
-                    IconButton({
-                        if (query.text.isEmpty()) close()
-                        else {
-                            query = TextFieldValue()
-                            folder.ui.lastSearch = ""
-                            focus.requestFocus()
-                        }
-                    }) { PixelIcon("close", if (query.text.isEmpty()) "Close search" else "Clear search") }
-                })
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }
