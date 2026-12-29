@@ -133,7 +133,7 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
         val size = if (isNull(4)) null else getLong(4).takeIf { it >= 0 }?.toULong()
         val modified = if (isNull(5)) null else TimeUnit.MILLISECONDS.toNanos(getLong(5))
         return DocumentInfo(path, getString(2) == Document.MIME_TYPE_DIR, sizeBytes = size,
-            modifiedNs = modified, available = available)
+            modifiedNs = modified, available = available, weakMetadata = !local)
     }
 
     private fun parent(path: String) = path.substringBeforeLast('/', "").let {
