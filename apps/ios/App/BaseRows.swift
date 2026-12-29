@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BaseRows: View {
+  @Environment(\.dynamicTypeSize) private var textSize
   let data: BaseSnapshot
   let place: BasePlace
   @Binding var options: BaseOptions
@@ -36,12 +37,13 @@ struct BaseRows: View {
   }
 
   @ViewBuilder private func content(_ sections: [BaseSection]) -> some View {
+    let grid = summaryGrid(sections)
     switch data.view.kind {
-    case .table: table(sections).clipped()
+    case .table: table(sections, grid).clipped()
     case .list, .cards:
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         ForEach(sections) { section in
-          group(section)
+          group(section, grid)
           if !options.collapsed.contains(section.id) { collection(section.rows) }
         }
       }
@@ -67,7 +69,7 @@ struct BaseRows: View {
     return result
   }
 
-  private func table(_ sections: [BaseSection]) -> some View {
+  private func table(_ sections: [BaseSection], _ grid: [GridItem]) -> some View {
     let visible = columns
     return ScrollView(.horizontal) {
       LazyVStack(spacing: 0) {
@@ -76,7 +78,7 @@ struct BaseRows: View {
             view.offset(y: max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY))
           }
         ForEach(sections) { section in
-          group(section).frame(width: width, alignment: .leading)
+          group(section, grid).frame(width: width, alignment: .leading)
             .visualEffect { view, proxy in
               view.offset(x: -proxy.frame(in: .scrollView(axis: .horizontal)).minX)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +157,24 @@ struct BaseRows: View {
     }
   }
 
-  @ViewBuilder private func group(_ section: BaseSection) -> some View {
+  // Every section uses the same columns, even when the widest group is collapsed.
+  private func summaryGrid(_ sections: [BaseSection]) -> [GridItem] {
+    let font = TypeStyle.uiSecondary.uiFont(at: textSize)
+    let bold = TypeStyle.uiSecondary.uiFont(at: textSize, bold: true)
+    var minimum: CGFloat = 122
+    for section in sections {
+      for stat in section.stats {
+        let label = "\(stat.symbol) \(stat.label)" as NSString
+        let name = label.size(withAttributes: [.font: font]).width
+        let value = (stat.text as NSString).size(withAttributes: [.font: bold]).width
+        minimum = max(minimum, ceil(name) + Tokens.fib5 + ceil(value))
+      }
+    }
+    let available = width - 2 * Tokens.marginIos - Tokens.iconSm - Tokens.fib8
+    return [GridItem(.adaptive(minimum: max(1, min(minimum, available))), spacing: Tokens.fib13, alignment: .leading)]
+  }
+
+  @ViewBuilder private func group(_ section: BaseSection, _ grid: [GridItem]) -> some View {
     let collapsed = options.collapsed.contains(section.id)
     if section.name != nil || !section.stats.isEmpty {
       VStack(alignment: .leading, spacing: Tokens.fib5) {
@@ -163,7 +182,7 @@ struct BaseRows: View {
           Button {
             if !options.collapsed.insert(section.id).inserted { options.collapsed.remove(section.id) }
           } label: {
-            HStack {
+            HStack(spacing: Tokens.fib8) {
               PixelIcon(collapsed ? .chevronRight : .chevronDown, size: Tokens.iconSm)
               Text(section.title).textStyle(.uiStrong)
               Text(section.rows.count.formatted()).textStyle(.caption)
@@ -174,17 +193,20 @@ struct BaseRows: View {
           }
         }
         if !collapsed && !section.stats.isEmpty {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), alignment: .leading)], alignment: .leading) {
-            ForEach(section.stats.indices, id: \.self) { index in
-              let stat = section.stats[index]
-              HStack(spacing: Tokens.fib5) {
-                Text(stat.title == "Sum" ? "Σ" : stat.title == "Average" ? "x̄" : stat.title)
-                  .accessibilityLabel(stat.title)
-                Text(stat.label)
-                Text(stat.text).foregroundStyle(Colors.text)
-              }.textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+          LazyVGrid(columns: grid, alignment: .leading, spacing: Tokens.fib5) {
+            ForEach(section.stats, id: \.source) { stat in
+              let label = Text("\(stat.symbol) \(stat.label)").foregroundStyle(Colors.textMuted)
+              let value = Text(stat.text).fontWeight(.semibold)
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: Tokens.fib5) { label; value }
+                VStack(alignment: .leading, spacing: 0) { label; value }
+              }
+              .textStyle(.uiSecondary)
+              .accessibilityElement(children: .ignore)
+              .accessibilityLabel("\(stat.title) \(stat.label), \(stat.text)")
             }
           }
+          .padding(.leading, Tokens.iconSm + Tokens.fib8)
         }
       }
       .padding(.horizontal, Tokens.marginIos).padding(.vertical, Tokens.fib13)
@@ -269,6 +291,21 @@ private struct CardCover: View {
       guard let path else { return }
       let data = await Task.detached { [provider] in try? provider?.read(path: path) }.value
       if let data, !Task.isCancelled { bitmap = UIImage(data: data) }
+    }
+  }
+}
+
+private extension BaseSummary {
+  var symbol: String {
+    switch title {
+    case "Sum": "Σ"
+    case "Average": "x̄"
+    case "Min": "min"
+    case "Max": "max"
+    case "Median": "med"
+    case "Stddev": "σ"
+    case "Unique": "≠"
+    default: title
     }
   }
 }
