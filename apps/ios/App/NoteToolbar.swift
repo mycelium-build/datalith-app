@@ -22,6 +22,12 @@ struct NoteToolbar: ToolbarContent {
     }
   }
 
+  private var outlineInset: CGFloat {
+    let systemTrailingSpace: CGFloat = 134
+    let gap: CGFloat = 10
+    return panel == .outline ? max(0, layout.width(.outline) + gap - systemTrailingSpace) : 0
+  }
+
   @ToolbarContentBuilder private var phone: some ToolbarContent {
     let column = layout.column
     if layout.split {
@@ -42,6 +48,8 @@ struct NoteToolbar: ToolbarContent {
             .disabled(tabs.current.document?.headings == nil)
         }
         .padding(.leading, Tokens.fib13)
+        .padding(.trailing, outlineInset)
+        .fixedSize()
       }
       .sharedBackgroundVisibility(.hidden)
     }
