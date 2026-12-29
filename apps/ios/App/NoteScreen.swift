@@ -45,7 +45,6 @@ struct NoteScreen: View {
   let layout: PanelLayout
   let initial: ReadingPlace
   let position: ScrollPosition
-  let tabRow: Bool
   let onScroll: (ScrollPosition) -> Void
   let onPlace: (ReadingPlace) -> Void
   let edit: (Int) -> Void
@@ -60,7 +59,7 @@ struct NoteScreen: View {
   @State private var highlighted: Int?
 
   var body: some View {
-    let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + (tabRow ? Tokens.rowIos : 0)
+    let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + layout.tabRowHeight
     let margin = finding ? top + Tokens.rowIos + Tokens.fib13 : top
     // Leave room to bring even the last heading to the top.
     let bottom = document.headings?.isEmpty == false

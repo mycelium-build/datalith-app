@@ -71,10 +71,7 @@ struct TaskScreen: View {
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars) { finding = true })
     .safeAreaInset(edge: .bottom) { bottom }
-    .toolbar {
-      tools
-      if let tabletToolbar { tabletToolbar }
-    }
+    .documentTools(layout, tabletToolbar) { tools }
     .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
       if let row = editing {
         TaskEditSheet(row: row, source: { current }, save: edit, remove: remove)
@@ -147,20 +144,18 @@ struct TaskScreen: View {
     Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
   }
 
-  private var tools: some ToolbarContent {
-    ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) {
-      Button { filtering = true } label: {
-        FilterLabel(title: "Filter Tasks", active: filters.active || filters.sort != .fileOrder || filters.reverse)
-      }
-      .popover(isPresented: $filtering) {
-        FilterTasks(filters: $filters, tags: tags)
-          .onChange(of: filters) { Feedback.select() }
-      }
-      .accessibilityLabel("Filter Tasks")
-      if !folder.readOnly {
-        Button { adding.toggle() } label: { Label { Text("Add a Task") } icon: { PixelIcon(.todoPlus) } }
-          .accessibilityLabel("Add a Task")
-      }
+  @ViewBuilder private var tools: some View {
+    Button { filtering = true } label: {
+      FilterLabel(title: "Filter Tasks", active: filters.active || filters.sort != .fileOrder || filters.reverse)
+    }
+    .popover(isPresented: $filtering) {
+      FilterTasks(filters: $filters, tags: tags)
+        .onChange(of: filters) { Feedback.select() }
+    }
+    .accessibilityLabel("Filter Tasks")
+    if !folder.readOnly {
+      Button { adding.toggle() } label: { Label { Text("Add a Task") } icon: { PixelIcon(.todoPlus) } }
+        .accessibilityLabel("Add a Task")
     }
   }
 

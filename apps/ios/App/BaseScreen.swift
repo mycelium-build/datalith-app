@@ -44,10 +44,7 @@ struct BaseScreen: View {
       }
     }
     .foregroundStyle(Colors.text)
-    .toolbar {
-      tools
-      if let tabletToolbar { tabletToolbar }
-    }
+    .documentTools(layout, tabletToolbar) { tools }
     .task(id: Request(source: source, name: place.name, revision: folder.revision)) { await load() }
     .onChange(of: place.options.group) { place.settings.wrappedValue.collapsed.removeAll() }
     .onAppear {
@@ -155,16 +152,14 @@ struct BaseScreen: View {
     }
   }
 
-  @ToolbarContentBuilder private var tools: some ToolbarContent {
+  @ViewBuilder private var tools: some View {
     if let data {
-      ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) {
-        if data.graph != nil {
-          Button { fit += 1 } label: { PixelIcon(.fit) }.accessibilityLabel("Fit")
-        }
-        BaseMenu(data: data, options: place.settings, find: { findingNode = true },
-          yaml: { finishCell { yaml = true } }, writable: !folder.readOnly)
-          .disabled(cell != nil)
+      if data.graph != nil {
+        Button { fit += 1 } label: { PixelIcon(.fit) }.accessibilityLabel("Fit")
       }
+      BaseMenu(data: data, options: place.settings, find: { findingNode = true },
+        yaml: { finishCell { yaml = true } }, writable: !folder.readOnly)
+        .disabled(cell != nil)
     }
   }
 

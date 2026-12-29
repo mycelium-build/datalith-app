@@ -11,6 +11,10 @@ enum Panel {
   }
 }
 
+extension EnvironmentValues {
+  @Entry var panelReveal = Reveal.zero
+}
+
 typealias Reveal = AnimatablePair<CGFloat, CGFloat>
 
 struct PanelLayout {
@@ -18,9 +22,11 @@ struct PanelLayout {
   let size: CGSize
   var tablet = false
   var division: CGFloat?
+  private(set) var tabRowHeight: CGFloat = 0
 
   var titlesAboveBar: Bool { tablet && split }
   var column: Bool { !tablet && insets.leading != insets.trailing }
+  var duoBar: Bool { split && !tablet && !column }
   var phone: Bool { !tablet && !split && !column }
   // On the phone the inner navigation stack already follows the keyboard.
   var inputBottom: CGFloat { phone ? 0 : insets.bottom }
@@ -48,8 +54,27 @@ struct PanelLayout {
       - (panel?.shows(.outline) == true ? width(.outline) : 0)
   }
 
+  private static let inlineTabsWidth: CGFloat = 300 + 280
+
   func stackedTabs(_ panel: Panel?) -> Bool {
-    tablet && documentWidth(panel) - 300 < 280
+    tablet && documentWidth(panel) < Self.inlineTabsWidth
+  }
+
+  func tabRowProgress(documentWidth: CGFloat) -> (drop: CGFloat, expand: CGFloat) {
+    let wide = size.width - (independent ? width : 0)
+    guard wide - width < Self.inlineTabsWidth else { return (0, 0) }
+    let travel: CGFloat = 80
+    let start = min(wide, Self.inlineTabsWidth + travel)
+    let progress = min(1, max(0, (start - documentWidth) / travel))
+    return (min(1, progress * 2), max(0, progress * 2 - 1))
+  }
+
+  func placingTabs(documentWidth: CGFloat) -> PanelLayout {
+    guard tablet else { return self }
+    var reader = self
+    let drop = split ? tabRowProgress(documentWidth: documentWidth).drop : (stackedTabs(nil) ? 1.0 : 0)
+    reader.tabRowHeight = Tokens.rowIos * drop
+    return reader
   }
 
   var split: Bool {
@@ -108,7 +133,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   let hasOutline: Bool
   let motion: PanelMotion
   @ViewBuilder let files: Files
-  @ViewBuilder let reader: Reader
+  @ViewBuilder let reader: (PanelLayout) -> Reader
   @ViewBuilder let outline: Outline
 
   var body: some View {
@@ -124,7 +149,8 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
           sidebar(outline, .outline, right)
             .frame(width: layout.fullWidth, alignment: .trailing)
         }
-        reader
+        reader(layout.placingTabs(documentWidth: layout.size.width - occupied))
+          .environment(\.panelReveal, layout.duoBar ? Reveal(left, right) : .zero)
           .frame(width: layout.size.width - occupied)
           .frame(maxHeight: .infinity)
           .padding(.leading, layout.insets.leading * (layout.split ? 1 - left : 1))
@@ -245,6 +271,14 @@ private struct PanelTitle: View {
 final class PanelMotion {
   fileprivate var swipe: Swipe?
 
+  func tabletBar<Content: View>(_ layout: PanelLayout, _ panel: Panel?,
+    @ViewBuilder content: @escaping (CGFloat, CGFloat) -> Content
+  ) -> some View {
+    animate(panel) { reveal in
+      content(layout.width * min(1, max(0, reveal.first)), layout.width * min(1, max(0, reveal.second)))
+    }
+  }
+
   fileprivate func animate<Content: View>(_ panel: Panel?, @ViewBuilder content: @escaping (Reveal) -> Content) -> some View {
     let rest = Reveal(panel?.shows(.files) == true ? 1 : 0, panel?.shows(.outline) == true ? 1 : 0)
     return Motion(animatableData: swipe?.position ?? rest, content: content)
@@ -279,17 +313,11 @@ struct PanelTitles: View {
 
   private func title(_ side: Panel, _ reveal: CGFloat) -> some View {
     let edge: Alignment = side == .files ? .leading : .trailing
-    let shown = panel?.shows(side) == true
     let width = layout.width(side)
     return PanelTitle(side: side, besideToggle: side == .files)
       .frame(width: width, alignment: .leading)
       .mask(alignment: edge) {
-        // Buttons make room only on release. During a drag, also clip at the live panel edge.
-        Rectangle()
-          .frame(width: shown ? width : 0)
-          .animation(.interpolatingSpring(settle), value: shown)
-          .frame(width: width * min(1, max(0, reveal)), alignment: edge)
-          .clipped()
+        Rectangle().frame(width: width * min(1, max(0, reveal)))
       }
   }
 }

@@ -55,6 +55,7 @@ struct FolderContents: View {
           .overlay {
             if layout.titlesAboveBar {
               PanelTitles(layout: layout, panel: navigation.panel(layout), motion: panelMotion)
+              if preview == nil { MovingTabs(toolbar: toolbar(layout)) }
             }
           }
         }
@@ -99,7 +100,7 @@ struct FolderContents: View {
         pick: { navigate(.open($0), layout) },
         folderName: folder.root.lastPathComponent, openFolder: { afterEditing(layout, then: openFolder) },
         settings: { afterEditing(layout) { settings = true } })
-    } reader: {
+    } reader: { layout in
       if layout.phone {
         NavigationStack {
           page(layout)
@@ -183,13 +184,19 @@ struct FolderContents: View {
                 .padding(.top, layout.insets.top + Tokens.fib8)
             }
             .accessibilityAction(.escape) { closingImage = true }
-        } else if layout.stackedTabs(navigation.panel(layout)) {
+        } else if !layout.split && layout.stackedTabs(navigation.panel(layout)) {
           TabletTabs(tabs: navigation.tabs, actions: actions)
             .padding(.horizontal, Tokens.fib13)
             .padding(.top, layout.insets.top)
         }
       }
     .scrollEdgeEffectHidden(layout.phone, for: .bottom)
+    .scrollEdgeEffectStyle(layout.duoBar ? .soft : nil, for: .bottom)
+    .safeAreaBar(edge: .bottom, spacing: 0) {
+      if layout.duoBar && preview == nil && draft == nil && cell == nil {
+        DuoBar(toolbar: toolbar(layout))
+      }
+    }
     .toolbar {
       if !layout.tablet || !hasViewTools { toolbar(layout) }
     }
@@ -216,7 +223,7 @@ struct FolderContents: View {
   }
 
   private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
-    NoteToolbar(layout: layout, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
+    NoteToolbar(layout: layout, motion: panelMotion, panel: navigation.panelSelection(layout), tabs: navigation.tabs, actions: actions(layout),
         navigate: { navigate($0, layout) }, tabZoom: tabZoom, showTabs: { finishCell(navigation.showTabs) },
         search: { finishCell { searching = true } },
         edit: { beginEditing(navigation.cursor) }, editing: draft != nil)
@@ -320,7 +327,7 @@ struct FolderContents: View {
   @ViewBuilder private func reader(_ layout: PanelLayout) -> some View {
     if let draft {
       editor(draft, layout)
-        .padding(.top, layout.insets.top + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0))
+        .padding(.top, layout.insets.top + layout.tabRowHeight)
         .padding(.bottom, layout.inputBottom)
     } else if let document = navigation.document {
       content(document, layout.reading)
@@ -336,7 +343,7 @@ struct FolderContents: View {
 
   @ViewBuilder private func content(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
     if case .text(let source) = document.content {
-      let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + (layout.stackedTabs(navigation.panel(layout)) ? Tokens.rowIos : 0)
+      let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + layout.tabRowHeight
       let trailing = layout.tablet ? toolbar(layout) : nil
       if document.entry.icon == "todo" {
         TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
@@ -358,7 +365,7 @@ struct FolderContents: View {
   private func note(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
     NoteScreen(
       document: document, layout: layout, initial: navigation.tabs.current.place, position: navigation.position,
-      tabRow: layout.stackedTabs(navigation.panel(layout)), onScroll: navigation.scroll,
+      onScroll: navigation.scroll,
       onPlace: navigation.remember, edit: beginEditing, hideBars: { hidden in
         if layout.phone { navigation.hideBars(hidden) }
       })

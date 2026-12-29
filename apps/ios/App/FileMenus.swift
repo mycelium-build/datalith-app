@@ -123,6 +123,7 @@ struct FileMenu: View {
 struct CreateMenu: View {
   let includeFolder: Bool
   var compactMenu = false
+  var systemDimming = false
   @Environment(\.fileCommands) private var commands
 
   var body: some View {
@@ -142,7 +143,7 @@ struct CreateMenu: View {
       .buttonStyle(.plain)
       .accessibilityLabel("Create")
       .disabled(commands.readOnly)
-      .opacity(commands.readOnly ? 0.4 : 1)
+      .opacity(commands.readOnly && !systemDimming ? 0.4 : 1)
     }
   }
 }
