@@ -66,6 +66,7 @@ struct NoteToolbar: ToolbarContent {
     ToolbarSpacer(.fixed, placement: placement)
     ToolbarItem(placement: placement) {
       CreateMenu(includeFolder: false, compactMenu: layout.tablet && layout.size.width < 440)
+        .frame(height: CreateMenu.labelSize)
     }.sharedBackgroundVisibility(.hidden)
   }
 
@@ -271,7 +272,7 @@ struct DuoBar: View {
       GlassIsland(size: 48) { toolbar.history }
       Spacer(minLength: 0)
       GlassIsland(size: 48) { toolbar.tabButtons }
-      CreateMenu(includeFolder: false, systemDimming: true).padding(.leading, 23)
+      CreateMenu(includeFolder: false).padding(.leading, 23)
     }
     .padding(.leading, 20 + 22 * reveal.first)
     .padding(.trailing, 31 + 22 * reveal.second)
