@@ -115,7 +115,7 @@ struct TaskScreen: View {
     .animation(reduceMotion ? nil : Feedback.shift, value: collapsed)
     .padding(.horizontal, Tokens.marginIos)
     .padding(.bottom, layout.insets.bottom + Tokens.fib13 + (inserted == nil ? 0 : layout.size.height / 2))
-    .frame(maxWidth: Tokens.measure)
+    .frame(maxWidth: Tokens.measure + 2 * Tokens.marginIos)
   }
 
   private var draftLine: UInt64? {

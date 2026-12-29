@@ -8,6 +8,7 @@ struct TaskComposerPresented: PreferenceKey {
 struct TaskComposer: View {
   @Environment(\.verticalSizeClass) private var verticalSize
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.colorScheme) private var scheme
   private var stacked: Bool { textSize >= .xxxLarge }
   private var compact: Bool { verticalSize == .compact && !stacked }
   let calendarBottom: CGFloat
@@ -36,6 +37,27 @@ struct TaskComposer: View {
     }
   }
 
+  // Alternate themes supply ink for opaque surfaces. Allow for the tint of the glass.
+  private func glassInk(_ ink: Color, dark: Color? = nil) -> Color {
+    let night = scheme == .dark
+    if let theme = Preferences.shared.theme(night), theme.variant.family != "Datalith" {
+      return night ? ink.mix(with: .white, by: 0.3) : ink.mix(with: .black, by: 0.1)
+    }
+    return night ? dark ?? ink : ink
+  }
+
+  private var actionInk: Color {
+    glassInk(Colors.textSelected, dark: Color(red: 102 / 255, green: 176 / 255, blue: 1))
+  }
+
+  private var deleteInk: Color {
+    glassInk(Colors.prioAInk, dark: Color(red: 1, green: 122 / 255, blue: 125 / 255))
+  }
+
+  private func optionInk(_ priority: String) -> Color {
+    priority == "A" ? deleteInk : glassInk(priorityInk(priority))
+  }
+
   private var caption: String {
     if let option { return option.rawValue }
     if let parent = draft.target?.parent { return "Subtask of “\(parent)”" }
@@ -60,9 +82,6 @@ struct TaskComposer: View {
             .padding(.vertical, Tokens.fib5)
         }
       }
-      .glassEffect(in: .rect(cornerRadius: compact ? Tokens.fib21 : Tokens.fib34))
-      .padding(.horizontal, Tokens.fib8)
-      .padding(.vertical, compact ? Tokens.fib3 : Tokens.fib8)
       if option == .due {
         let calendar = TaskCalendar(due: draft.due) { day in
           draft.due = day
@@ -73,12 +92,14 @@ struct TaskComposer: View {
           calendar
           ScrollView { calendar }
         }
-        .frame(maxWidth: 420)
+        .padding(Tokens.fib13)
         .padding(.bottom, calendarBottom)
         .tint(Colors.accent)
-        .background(Colors.surface)
       }
     }
+    .glassEffect(in: .rect(cornerRadius: compact && option != .due ? Tokens.fib21 : Tokens.fib34))
+    .padding(.horizontal, Tokens.fib8)
+    .padding(.vertical, compact ? Tokens.fib3 : Tokens.fib8)
     .task(id: option) {
       await Task.yield()
       if !Task.isCancelled { focused = option == .due ? nil : (option?.prefix.isEmpty == false ? .tag : .text) }
@@ -96,7 +117,7 @@ struct TaskComposer: View {
       .accessibilityLabel("Cancel")
       VStack(alignment: .leading, spacing: Tokens.fib3) {
         Text(caption).font(.footnote.weight(.medium)).lineLimit(2)
-          .foregroundStyle(draft.editing ? Colors.textLink : Colors.textMuted)
+          .foregroundStyle(draft.editing ? actionInk : Colors.textMuted)
         field
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,13 +142,14 @@ struct TaskComposer: View {
     HStack(spacing: Tokens.fib13) {
       Button(action: subtask) {
         Label { Text("Add a Subtask") } icon: { PixelIcon(.plus, size: Tokens.iconSm) }
-          .foregroundStyle(Colors.textLink)
+          .foregroundStyle(actionInk)
           .frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
       }
       Spacer(minLength: 0)
       Button(role: .destructive, action: remove) {
         Label { Text("Delete") } icon: { PixelIcon(.trash, size: Tokens.iconSm) }
-          .foregroundStyle(Colors.danger)
+          .foregroundStyle(deleteInk)
+          .fontWeight(.semibold)
           .frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
       }
     }
@@ -157,7 +179,7 @@ struct TaskComposer: View {
   private func optionButton(_ item: Option) -> some View {
     let value = label(item)
     let filled = value != item.rawValue
-    let ink = item == .priority ? priorityInk(value) : Colors.textSelected
+    let ink = item == .priority ? optionInk(value) : actionInk
     return Button { choose(item) } label: {
       Text(value).font(.subheadline.weight(filled ? .semibold : .regular))
         .foregroundStyle(filled ? ink : Colors.text)
@@ -232,7 +254,7 @@ struct TaskComposer: View {
           switch item {
           case .priority:
             ForEach(priorities, id: \.self) { value in
-              choice(value.isEmpty ? "–" : value, selected: draft.priority == value, ink: priorityInk(value)) {
+              choice(value.isEmpty ? "–" : value, selected: draft.priority == value, ink: optionInk(value)) {
                 draft.priority = value
               }
               .accessibilityLabel(value.isEmpty ? "None" : value)
@@ -255,7 +277,7 @@ struct TaskComposer: View {
   private func choice(_ label: String, selected: Bool, ink: Color? = nil, set: @escaping () -> Void) -> some View {
     Button { set(); choose(nil) } label: {
       Text(label).fontWeight(selected || ink != nil ? .semibold : .regular)
-        .foregroundStyle(ink ?? (selected ? Colors.textSelected : Colors.text))
+        .foregroundStyle(ink ?? (selected ? actionInk : Colors.text))
         .padding(.horizontal, Tokens.fib8)
         .frame(minWidth: Tokens.rowIos, minHeight: Tokens.rowIos)
         .fixedSize()
