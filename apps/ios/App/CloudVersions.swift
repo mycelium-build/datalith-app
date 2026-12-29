@@ -24,6 +24,7 @@ struct FileEditorBusy: PreferenceKey {
 struct CloudVersions: View {
   let folder: OpenFolder
   let entry: Entry
+  let navigation: ReaderNavigation
   @Binding var draft: NoteDraft?
   @Binding var saving: Bool
   let available: Bool
@@ -34,7 +35,7 @@ struct CloudVersions: View {
   @State private var deferred = false
   @State private var failure: String?
   @State private var check = 0
-  @State private var notice = VersionObserver.Event.change
+  @State private var notice = VersionObserver.Event.versions
   @State private var choices = ConflictChoices<NSFileVersion>()
 
   private var active: Bool { available && phase == .active && !deferred }
@@ -78,8 +79,9 @@ struct CloudVersions: View {
       for await event in events.stream {
         switch event {
         case .gain: notice = .gain
-        case .change: break
-        case .resolved: notice = .resolved
+        case .change:
+          if case .versions = notice { notice = .change }
+        case .versions: notice = .versions
         case .lost(let version):
           notice = event
           choices.lost(version)
@@ -92,13 +94,11 @@ struct CloudVersions: View {
 
   private func inspect() async {
     do {
-      let pending = try await notice.pending {
-        try await Task.detached { [folder, entry] in
-          try folder.provider.conflicts(entry.path)
-        }.value
+      let pending = try await notice.inspect(entry, in: folder, reader: navigation) {
+        draft != nil || saving || !active
       }
       guard !Task.isCancelled, active, !saving else { return }
-      notice = .change
+      notice = .versions
       let next = choices.next(in: pending, presenting: asking ? conflict : nil)
       if asking {
         if let next, conflict?.sameVersion(as: next) == true { return }
@@ -187,5 +187,24 @@ struct ConflictChoices<Version: Equatable> {
     let open = pending.filter { pair in !settled.contains(where: pair.sameVersion) }
     if let presenting, open.contains(where: presenting.sameVersion) { return presenting }
     return open.first
+  }
+}
+
+extension VersionObserver.Event {
+  @MainActor func inspect(_ entry: Entry, in folder: OpenFolder, reader: ReaderNavigation,
+    editing: () -> Bool) async throws -> [CloudConflict] {
+    let versions = try await pending {
+      try await Task.detached { try folder.provider.conflicts(entry.path) }.value
+    }
+    guard case .change = self, versions.isEmpty, entry.icon == "note", !editing() else { return versions }
+    // A provider can notify the presenter before its coordinated read sees the new bytes.
+    try await Task.sleep(for: .milliseconds(250))
+    let previous = reader.document?.source?.text
+    let updated = try? await Task.detached { try OpenDocument(entry: entry, folder: folder) }.value
+    if !Task.isCancelled, !editing(), let updated, reader.document?.entry == entry,
+      reader.document?.source?.text == previous, updated.source?.text != previous {
+      reader.update(updated)
+    }
+    return versions
   }
 }

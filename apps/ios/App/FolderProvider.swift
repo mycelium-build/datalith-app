@@ -296,7 +296,7 @@ extension FileConflict where Version == NSFileVersion {
 
 final class VersionObserver: NSObject, NSFilePresenter {
   enum Event {
-    case change, gain, resolved, lost(NSFileVersion)
+    case change, gain, versions, lost(NSFileVersion)
 
     func pending<T>(_ read: () async throws -> [T]) async throws -> [T] {
       // A gain notification can precede the version in the unresolved list.
@@ -324,5 +324,5 @@ final class VersionObserver: NSObject, NSFilePresenter {
   func presentedItemDidGain(_ version: NSFileVersion) { changes.yield(.gain) }
   func presentedItemDidLose(_ version: NSFileVersion) { changes.yield(.lost(version)) }
   func presentedItemDidChange() { changes.yield(.change) }
-  func presentedItemDidResolveConflict(_ version: NSFileVersion) { changes.yield(.resolved) }
+  func presentedItemDidResolveConflict(_ version: NSFileVersion) { changes.yield(.versions) }
 }

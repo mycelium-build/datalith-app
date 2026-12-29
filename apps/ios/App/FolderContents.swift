@@ -91,7 +91,7 @@ struct FolderContents: View {
 
   @ViewBuilder private func cloudVersions(_ layout: PanelLayout, busy: Bool) -> some View {
     if folder.provider.inICloud, !folder.readOnly, let entry = navigation.document?.entry, entry.readable {
-      CloudVersions(folder: folder, entry: entry, draft: $draft, saving: $resolvingVersion,
+      CloudVersions(folder: folder, entry: entry, navigation: navigation, draft: $draft, saving: $resolvingVersion,
         available: !busy && !settings && !searching && !navigation.showingTabs && cell == nil && preview == nil) { replaced in
         guard navigation.document?.entry.path == entry.path else { return }
         if replaced, let draft {

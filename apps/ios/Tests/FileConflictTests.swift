@@ -84,3 +84,28 @@ import Testing
   #expect(pending == [3])
   #expect(reads == 2)
 }
+
+@MainActor @Test func aChangeReloadsTheReaderInPlaceButNeverReplacesWriting() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let file = root.appending(path: "Sky.md")
+  try Data("Clouds".utf8).write(to: file)
+  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  let entry = try #require(folder.files["Sky.md"])
+  var tabs = NoteTabs()
+  tabs.open(try OpenDocument(entry: entry, folder: folder), for: .open(entry))
+  let place = ReadingPlace.offset(74)
+  tabs.save(place)
+  let reader = ReaderNavigation(tabs: tabs)
+  let event = VersionObserver.Event.change
+  async let check = event.inspect(entry, in: folder, reader: reader) { false }
+  try await Task.sleep(for: .milliseconds(80))
+  try Data("Sun".utf8).write(to: file, options: .atomic)
+  _ = try await check
+  #expect(reader.document?.source?.text == "Sun")
+  #expect(reader.tabs.current.place == place)
+  try Data("Rain".utf8).write(to: file, options: .atomic)
+  _ = try await event.inspect(entry, in: folder, reader: reader) { true }
+  #expect(reader.document?.source?.text == "Sun")
+}
