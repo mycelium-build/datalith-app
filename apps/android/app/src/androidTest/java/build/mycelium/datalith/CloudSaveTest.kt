@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CloudSaveTest : CloudFixture() {
+    @Test fun anUploadKeepsOnlyTheIncomingBytesAndOriginalDigest() {
+        journal.beginUpload("Note.md", open().uri("Note.md"), old, next)
+        val pending = checkNotNull(journal.pending())
+        assertEquals(digest(old), pending.getString("old"))
+        assertArrayEquals(next, journal.uploadBytes(pending))
+        assertThrows(java.io.FileNotFoundException::class.java) { journal.deletedBytes() }
+    }
+
     @Test fun delayedUploadUpdatesTheSameDocument() {
         val files = open()
         val original = files.uri("Note.md")

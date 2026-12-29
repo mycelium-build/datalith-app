@@ -48,7 +48,6 @@ internal class FileJournal(private val directory: File, tree: Uri) {
     fun beginUpload(path: String, uri: Uri?, expected: ByteArray?, data: ByteArray) {
         check(!record.exists())
         directory.mkdirs()
-        if (expected != null) replace(removed, expected)
         replace(incoming, data)
         val op = JSONObject().put("path", path).put("upload", uri?.toString().orEmpty())
             .put("old", expected?.let(::digest)).put("new", digest(data))
