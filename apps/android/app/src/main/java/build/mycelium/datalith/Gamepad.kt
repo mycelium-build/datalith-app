@@ -18,15 +18,19 @@ import build.mycelium.datalith.core.NoteAction.*
 
 private val LocalPadHeight = compositionLocalOf { Tokens.barAndroid }
 
-@Composable
-fun Gamepad(field: SourceField, draft: Draft, height: Dp) {
-    val small = height > 0.dp && height < 338.dp
+internal class PadMetrics(height: Dp) {
+    private val small = height > 0.dp && height < 338.dp
     val padding = if (small) Tokens.fib8 else Tokens.fib13
     val gap = if (small) Tokens.fib5 else Tokens.fib8
     val row = if (small) ((height - padding * 2 - gap * 4) / 5).coerceIn(Tokens.rowAndroid, Tokens.barAndroid)
         else Tokens.barAndroid
-    CompositionLocalProvider(LocalPadHeight provides row) {
-        PadLayout(field, draft, height, padding, gap)
+}
+
+@Composable
+fun Gamepad(field: SourceField, draft: Draft, height: Dp) {
+    val metrics = PadMetrics(height)
+    CompositionLocalProvider(LocalPadHeight provides metrics.row) {
+        PadLayout(field, draft, height, metrics.padding, metrics.gap)
     }
 }
 

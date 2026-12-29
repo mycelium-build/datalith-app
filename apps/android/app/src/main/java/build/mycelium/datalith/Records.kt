@@ -219,6 +219,8 @@ fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions
     }
 }
 
+internal fun boardColumnWidth(width: Dp) = if (width >= 600.dp) 281.dp else width * .78f
+
 @Composable
 fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     val drag = remember(scroll) { BoardDrag(scroll) }
@@ -232,7 +234,7 @@ fun Board(actions: BaseActions, sections: List<Section>, options: BaseOptions, s
         }
     }
     BoxWithConstraints(with(drag) { Modifier.fillMaxSize().draggableBoard(actions) }) {
-        val width = if (maxWidth >= 600.dp) 281.dp else maxWidth * .78f
+        val width = boardColumnWidth(maxWidth)
         LazyRow(Modifier.fillMaxSize(), state = scroll,
             flingBehavior = rememberSnapFlingBehavior(scroll, SnapPosition.Start),
             contentPadding = PaddingValues(horizontal = Tokens.fib13),
