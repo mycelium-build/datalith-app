@@ -55,6 +55,12 @@ private class AuthoredTask(source: String, row: TaskRow) {
     }
 }
 
+internal fun unchangedTask(before: List<String>, index: Int, after: List<String>): Int? {
+    val raw = before.getOrNull(index) ?: return null
+    if (before.count { it == raw } != 1) return null
+    return after.indices.singleOrNull { after[it] == raw }
+}
+
 internal fun childPosition(source: String, line: ULong) = deleteTask(source, line)?.removed?.lastOrNull()?.plus(1uL)
 
 private fun appendChild(source: String, parent: ULong, index: ULong, fields: TaskFields): String? {
@@ -130,9 +136,7 @@ internal class TaskForm(
     private fun locate(current: String, previous: ULong, deleting: Boolean): ULong? {
         val before = source.lines()
         val after = current.lines()
-        val raw = before.getOrNull(previous.toInt()) ?: return null
-        if (before.count { it == raw } != 1) return null
-        val index = after.indices.singleOrNull { after[it] == raw }?.toULong() ?: return null
+        val index = unchangedTask(before, previous.toInt(), after)?.toULong() ?: return null
         if (deleting) {
             val old = deleteTask(source, previous) ?: return null
             val new = deleteTask(current, index) ?: return null

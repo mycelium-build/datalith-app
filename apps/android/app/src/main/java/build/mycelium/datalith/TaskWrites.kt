@@ -23,7 +23,23 @@ class TaskWrites(
         val before = pages().firstOrNull { it.entry.path == path }?.text ?: page.text.orEmpty()
         val after = edit(before)
         if (after == null) notice(Notice("The task list changed. Check the list and try again.", true))
-        else if (after != before) enqueue(path, before, after, {})
+        else if (after != before) enqueue(path, before, after, {}, {
+            val current = page.text.orEmpty()
+            val retry = if (current != before) reapplyTick(before, after, current) else null
+            if (retry != null) enqueue(path, current, retry, {})
+            else notice(Notice("Couldn’t save $path. Unsaved task changes were reverted.", true))
+        })
+    }
+
+    private fun reapplyTick(before: String, after: String, current: String): String? {
+        val old = before.split('\n')
+        val next = after.split('\n')
+        if (old.size != next.size) return null
+        val index = old.indices.singleOrNull { old[it] != next[it] } ?: return null
+        val lines = current.split('\n').toMutableList()
+        val target = unchangedTask(old, index, lines) ?: return null
+        lines[target] = next[index]
+        return lines.joinToString("\n")
     }
 
     fun delete(page: Page, source: String, row: TaskRow, result: (Boolean) -> Unit) {
