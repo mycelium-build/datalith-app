@@ -94,7 +94,7 @@ private fun BoxScope.FindNode(scene: Scene, motion: CoroutineScope, close: () ->
     }
 }
 
-private class Lighting {
+internal class Lighting {
     private var before: Set<Int>? = null
     var active: Set<Int>? = null
         private set
@@ -108,6 +108,8 @@ private class Lighting {
         progress.animateTo(1f, tween(220))
     }
 
+    val neutral get() = progress.value == 1f && active == null
+
     fun opacity(i: Int): Float {
         val from = if (before?.contains(i) == false) .22f else 1f
         val to = if (active?.contains(i) == false) .22f else 1f
@@ -120,6 +122,7 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
     val model = scene.model
     val palette = colors
     val light = remember(scene) { Lighting() }
+    val batch = remember(scene) { FloatArray(max(model.edges.size * 4, model.nodes.size * 2)) }
     val sides = remember(scene) { IntArray(model.nodes.size) { -1 } }
     LaunchedEffect(scene.lit) { light.show(scene.lit) }
     val resources = LocalResources.current
@@ -153,7 +156,7 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
                 target.nativeCanvas.withScale(scale, scale) {
                     clipRect(0f, 0f, width, height)
                     clipOutRect(0f, 0f, area.x, area.y)
-                    GraphDrawing(frame, model, palette, this, paint, width, height, light, sides).draw(area)
+                    GraphDrawing(frame, model, palette, this, paint, width, height, light, sides, batch).draw(area)
                 }
             }
         }
@@ -232,10 +235,12 @@ private suspend fun AwaitPointerEventScope.gesture(scene: Scene, down: PointerIn
     }
 }
 
-private class GraphDrawing(
+internal class GraphDrawing(
     picture: Picture, val model: GraphModel, val colors: Colors, val canvas: android.graphics.Canvas,
     val paint: Paint, val width: Float, val height: Float, val light: Lighting, val sides: IntArray,
+    private val batch: FloatArray,
 ) {
+    private val moving = picture.moving && picture.focus == null && light.neutral && model.nodes.size >= 1000
     private val camera = picture.camera
     private val held = picture.held
     private val focus = picture.focus
@@ -248,25 +253,75 @@ private class GraphDrawing(
         max(1f, node.radius * camera.zoom * if (it == focus) max(1.25f, node.hoverSize) else 1f)
     }
     val styles = listOf(model.stroke, model.outgoing, model.incoming, model.both, model.stroke)
-    val lines = Array(styles.size) { Path() }
-    val arrows = Array(styles.size) { Path() }
+    val lines = Array(if (moving) 0 else styles.size) { Path() }
+    val arrows = Array(if (model.arrow) lines.size else 0) { Path() }
+    private val margin = max(if (model.arrow) 12f else 1f, styles.maxOf { it.width } * camera.zoom)
     val viewport = RectF(0f, 0f, width, height)
     val obstacles = ArrayList<RectF>()
 
     private var dim = 1f
 
     fun draw(legend: Offset) {
-        edges()
-        strokes()
-        obstacles.add(RectF(0f, 0f, legend.x, legend.y))
-        nodes()
-        captions()
+        if (moving) {
+            movingEdges()
+            movingNodes()
+        } else {
+            edges()
+            strokes()
+            obstacles.add(RectF(0f, 0f, legend.x, legend.y))
+            nodes()
+            captions()
+        }
+    }
+
+    private fun outside(a: Offset, b: Offset) =
+        max(a.x, b.x) < -margin || min(a.x, b.x) > width + margin ||
+            max(a.y, b.y) < -margin || min(a.y, b.y) > height + margin
+
+    private fun movingEdges() {
+        var count = 0
+        for (edge in model.edges) {
+            val a = points[edge.source.toInt()]
+            val b = points[edge.target.toInt()]
+            if (outside(a, b)) continue
+            batch[count++] = a.x
+            batch[count++] = a.y
+            batch[count++] = b.x
+            batch[count++] = b.y
+        }
+        paint.color = (model.stroke.color?.let(::rgba) ?: colors.border.copy(alpha = .65f)).toArgb()
+        paint.strokeWidth = max(.35f, model.stroke.width * camera.zoom)
+        paint.style = Paint.Style.STROKE
+        canvas.drawLines(batch, 0, count, paint)
+    }
+
+    private fun movingNodes() {
+        paint.strokeCap = Paint.Cap.ROUND
+        var count = 0
+        model.nodes.forEachIndexed { i, node ->
+            val p = points[i]
+            val r = radius[i]
+            if (!viewport.intersects(p.x - r, p.y - r, p.x + r, p.y + r)) return@forEachIndexed
+            val color = (node.color?.let(::rgba) ?: if (node.orphan) colors.textMuted else colors.accent)
+                .copy(alpha = 1f).toArgb()
+            if (count > 0 && (paint.color != color || paint.strokeWidth != r * 2)) {
+                canvas.drawPoints(batch, 0, count, paint)
+                count = 0
+            }
+            paint.color = color
+            paint.strokeWidth = r * 2
+            batch[count++] = p.x
+            batch[count++] = p.y
+        }
+        if (count > 0) canvas.drawPoints(batch, 0, count, paint)
+        paint.strokeCap = Paint.Cap.BUTT
     }
 
     private fun edges() {
         for (edge in model.edges) {
             val a = edge.source.toInt()
             val b = edge.target.toInt()
+            if (outside(points[a], points[b])) continue
             val alpha = min(opacity(a), opacity(b))
             dim = min(dim, alpha)
             val slot = when {

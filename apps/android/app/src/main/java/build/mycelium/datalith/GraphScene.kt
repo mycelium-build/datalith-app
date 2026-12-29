@@ -14,7 +14,7 @@ internal val GraphCamera.pan get() = Offset(panX, panY)
 
 internal data class Picture(
     val points: FloatArray, val camera: GraphCamera, val focus: Int?, val held: Boolean,
-    val neighbours: Set<Int>, val labels: List<Int>,
+    val neighbours: Set<Int>, val labels: List<Int>, val moving: Boolean = false,
 ) {
     fun point(i: Int) = Offset(points[i * 2], points[i * 2 + 1]) * camera.zoom + camera.pan
 }
@@ -154,8 +154,13 @@ internal class Scene(val graph: MobileGraph, val model: GraphModel) {
             val (frame, settled) = advance(width, height, legend, sleeping)
             frameFit = frame.camera
             if (fitting) camera = frameFit
-            picture = frame.copy(camera = camera)
             sleeping = settled || reduced
+            val last = picture
+            val panning = last != null && last.camera != camera
+            // A simulation step can span several budgets without moving any point.
+            val points = last?.points?.takeIf { it.contentEquals(frame.points) } ?: frame.points
+            picture = frame.copy(points = points, camera = camera, moving = !sleeping || panning)
+            if (sleeping && panning) refresh()
         }
     }
 
