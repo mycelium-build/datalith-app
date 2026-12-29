@@ -88,7 +88,7 @@ struct BaseScreen: View {
       }
     }
     .onChange(of: cell?.key) { _, value in if value == nil { cellY = nil } }
-    .safeAreaInset(edge: .bottom) {
+    .safeAreaBar(edge: .bottom, spacing: 0) {
       if let cell {
         BaseCellActions(edit: cell, cancel: { setCell(nil) }, submit: { finishCell {} })
           .id(ObjectIdentifier(cell))

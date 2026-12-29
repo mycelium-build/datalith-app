@@ -84,7 +84,7 @@ struct BaseCellField: View {
       .autocorrectionDisabled().textInputAutocapitalization(.never)
       .submitLabel(.done).onSubmit(submit)
       .padding(.horizontal, Tokens.fib5)
-      .frame(height: 36)
+      .frame(height: Tokens.rowIos)
       .background(Colors.surfaceControl)
       .overlay { Rectangle().strokeBorder(Colors.accent, lineWidth: Tokens.focusWidth) }
       .task { await edit.load(vault) }
@@ -106,27 +106,39 @@ struct BaseCellActions: View {
   let submit: () -> Void
 
   var body: some View {
-    HStack {
-      Button(action: cancel) { PixelIcon(.close) }.accessibilityLabel("Cancel")
-      VStack(alignment: .leading) {
-        Text(edit.label).textStyle(.caption)
-        if let issue = edit.issue { Text(issue).textStyle(.caption).foregroundStyle(Colors.danger) }
+    GlassEffectContainer(spacing: Tokens.fib8) {
+      HStack(spacing: Tokens.fib8) {
+        HStack(spacing: Tokens.fib8) {
+          Button(action: cancel) {
+            PixelIcon(.close).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+          }
+          .accessibilityLabel("Cancel")
+          VStack(alignment: .leading) {
+            Text(edit.label).textStyle(.caption)
+            if let issue = edit.issue { Text(issue).textStyle(.caption).foregroundStyle(Colors.danger) }
+          }
+          Spacer(minLength: 0)
+          if edit.numeric {
+            Button {
+              edit.update(edit.text.hasPrefix("-") ? String(edit.text.dropFirst()) : "-" + edit.text)
+            } label: {
+              Image(systemName: "plusminus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Change Sign")
+            .disabled(!edit.ready)
+          }
+        }
+        .buttonStyle(TouchStyle())
+        .padding(.horizontal, Tokens.fib5)
+        .glassEffect()
+        Button(action: submit) { PixelIcon(.check) }
+          .buttonStyle(RoundControl(.floating, prominent: true))
+          .accessibilityLabel("Save Value").disabled(!edit.ready || edit.issue != nil)
       }
-      Spacer()
-      if edit.numeric {
-        Button {
-          edit.update(edit.text.hasPrefix("-") ? String(edit.text.dropFirst()) : "-" + edit.text)
-        } label: { Image(systemName: "plusminus") }
-        .buttonStyle(.glass)
-        .accessibilityLabel("Change Sign")
-        .disabled(!edit.ready)
-      }
-      Button(action: submit) { PixelIcon(.check) }
-        .buttonStyle(.glassProminent).tint(Colors.accent)
-        .accessibilityLabel("Save Value").disabled(!edit.ready || edit.issue != nil)
     }
-    .padding(Tokens.fib13)
-    .background(.regularMaterial)
+    .padding(.horizontal, Tokens.marginIos)
+    .padding(.vertical, Tokens.fib8)
     .disabled(edit.saving)
   }
 }
