@@ -49,34 +49,35 @@ struct FileTree: View {
         }
       }
     }
+    .contentMargins(.bottom, Tokens.barIos + Tokens.fib8, for: .scrollContent)
     .safeAreaBar(edge: .bottom, spacing: 0) {
-      VStack(alignment: .trailing, spacing: Tokens.fib8) {
-        notice
-        CreateMenu(includeFolder: true)
-        HStack {
-          Button(action: openFolder) {
-            HStack(spacing: Tokens.fib8) {
-              PixelIcon(.folder)
-              Text(folderName).textStyle(.uiStrong).lineLimit(1)
-              PixelIcon(.chevronDown, size: Tokens.iconSm)
-            }
-            .padding(.horizontal, Tokens.fib13)
-            .frame(minHeight: Tokens.rowIos)
-            .glassEffect(.regular.interactive())
+      HStack(spacing: Tokens.fib8) {
+        Button(action: openFolder) {
+          HStack(spacing: Tokens.fib8) {
+            PixelIcon(.folder)
+            Text(folderName).textStyle(.uiStrong).lineLimit(1)
+            PixelIcon(.chevronDown, size: Tokens.iconSm)
           }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Switch Vault, \(folderName)")
-          Spacer()
-          Button(action: settings) {
-            PixelIcon(.gear).frame(width: Tokens.rowIos, height: Tokens.rowIos)
-              .glassEffect(.regular.interactive(), in: .circle)
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Settings")
+          .padding(.horizontal, Tokens.fib13)
+          .frame(maxWidth: .infinity, minHeight: Tokens.barIos)
+          .glassEffect(.regular.interactive())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Switch Vault, \(folderName)")
+        Button(action: settings) { PixelIcon(.gear) }
+          .buttonStyle(RoundControl(.floating))
+          .accessibilityLabel("Settings")
       }
       .padding(Tokens.fib13)
       .padding(.bottom, bottomInset)
+    }
+    .overlay(alignment: .bottomTrailing) {
+      VStack(alignment: .trailing, spacing: Tokens.fib8) {
+        notice
+        CreateMenu(includeFolder: true)
+      }
+      .padding(.horizontal, Tokens.fib13)
+      .padding(.bottom, bottomInset + Tokens.fib13 + Tokens.barIos + Tokens.fib8)
     }
     .foregroundStyle(Colors.text)
   }
