@@ -153,6 +153,16 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         selected = active
     }
 
+    var canRetry by mutableStateOf(false)
+        private set
+
+    private fun openingFailure(uri: Uri?): String {
+        if (uri == null) return "Documentation couldn’t be opened."
+        val grants = getApplication<Application>().contentResolver.persistedUriPermissions
+        canRetry = grants.any { it.uri == uri && it.isReadPermission }
+        return if (canRetry) "This folder isn’t responding." else "This folder couldn’t be found."
+    }
+
     fun open(uri: Uri?, grant: Boolean = false, path: String? = null) {
         switcher = false
         val current = folder
@@ -192,7 +202,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                failure = if (uri == null) "Documentation couldn’t be opened." else "This folder couldn’t be found."
+                if (isActive) failure = openingFailure(uri)
             } finally {
                 pending?.close()
                 if (isActive) loading = false

@@ -201,7 +201,10 @@ fun OpeningFolder(picker: FolderPicker, choose: () -> Unit) {
         } else {
             Text(picker.failure.orEmpty(), Modifier.padding(vertical = Tokens.fib13))
             if (uri != null) {
-                Button(choose) { Text("Find the folder") }
+                if (picker.canRetry) {
+                    Button({ picker.open(uri) }) { Text("Try Again") }
+                    TextButton(choose) { Text("Find the folder") }
+                } else Button(choose) { Text("Find the folder") }
                 TextButton({ picker.remove(uri) }) { Text("Remove from Recents") }
             }
             TextButton(picker::home) { Text("Home", color = colors.text) }
