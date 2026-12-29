@@ -119,6 +119,11 @@ class SourceField(context: Context) : EditText(context) {
         palette = c
         setTextColor(c.text.toArgb())
         setHighlightColor(c.textSelection.toArgb())
+        val accent = c.accent.toArgb()
+        textCursorDrawable?.mutate()?.setTint(accent)
+        textSelectHandle?.mutate()?.setTint(accent)
+        textSelectHandleLeft?.mutate()?.setTint(accent)
+        textSelectHandleRight?.mutate()?.setTint(accent)
         highlight(text, c, yaml, text.toString())
     }
 

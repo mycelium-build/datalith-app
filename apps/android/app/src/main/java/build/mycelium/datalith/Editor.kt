@@ -51,7 +51,8 @@ fun Editor(folder: Folder, draft: Draft) {
     val navigation = WindowInsets.navigationBars
     KeyboardPosition(field, returning) { returning = false }
     val ink = colors
-    val insets = if (pad || returning) WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.safeDrawing
+    val insets = if (pad || returning) WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else WindowInsets.safeDrawing
     Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
         Box(Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
             FileTitle(draft.page.entry)
@@ -158,7 +159,7 @@ private fun Suggestions(folder: Folder, draft: Draft, field: SourceField) {
 
 @Composable
 private fun EditorBar(field: SourceField, draft: Draft, pad: Boolean, toggle: () -> Unit, find: () -> Unit, done: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
         Surface(Modifier.weight(1f), shape = CircleShape, shadowElevation = Tokens.fib3,
             color = colors.surfaceControl, contentColor = colors.text) {

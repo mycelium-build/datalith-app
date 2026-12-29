@@ -24,6 +24,7 @@ fun Gamepad(field: SourceField, draft: Draft, height: androidx.compose.ui.unit.D
     fun shift(out: Boolean) = field.applyChange(indentList(draft.source, start, end, out))
     Column(
         Modifier.fillMaxWidth().background(colors.surfaceSidebar, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom))
             .then(if (height > 0.dp) Modifier.height(height) else Modifier.heightIn(max = 350.dp)).verticalScroll(rememberScrollState()).padding(Tokens.fib13),
         verticalArrangement = Arrangement.spacedBy(Tokens.fib8),
     ) {
@@ -92,14 +93,16 @@ private fun Formatting(field: SourceField, modifier: Modifier) {
         PadGroup {
             PadKey("braces", "Code block") { field.action(CODE_BLOCK) }
             PadKey("table", "Table") { field.insert("\n|   |   |\n|---|---|\n|   |   |\n") }
-            PadKey("plus", "Insert") { more = true }
-            AppMenu(more, { more = false }) {
-                DropdownMenuItem(text = { Text("Divider") }, onClick = { field.insert("\n---\n"); more = false })
-                DropdownMenuItem(text = { Text("Web link") }, onClick = {
-                    field.insert("[]()")
-                    field.setSelection(field.selectionStart - 3)
-                    more = false
-                })
+            Row(Modifier.weight(1f)) {
+                PadKey("plus", "Insert") { more = true }
+                AppMenu(more, { more = false }) {
+                    DropdownMenuItem(text = { Text("Divider") }, onClick = { field.insert("\n---\n"); more = false })
+                    DropdownMenuItem(text = { Text("Web link") }, onClick = {
+                        field.insert("[]()")
+                        field.setSelection(field.selectionStart - 3)
+                        more = false
+                    })
+                }
             }
         }
     }

@@ -197,7 +197,7 @@ private fun ParagraphView(reader: Reader, p: Line) {
     val find = LocalFind.current
     val accent = if (find.flash != null && find.current?.item == LocalItem.current) Modifier.passageTint(find) else Modifier
     Row(Modifier.fillMaxWidth().paragraphTaps(reader, p, space).padding(start = margin + Tokens.fib21 * indent,
-        end = if (p.table.isEmpty()) margin else 0.dp, top = space).then(accent).quote(p.quoteDepth.toInt())) {
+        end = if (p.table.isEmpty()) margin else 0.dp, top = space).then(accent).quote(p, space)) {
         val checked = p.task?.checked
         when {
             p.task != null -> {
@@ -242,12 +242,15 @@ private fun FormattedParagraph(reader: Reader, p: Line, ink: Color) {
 }
 
 @Composable
-private fun Modifier.quote(depth: Int): Modifier {
-    if (depth == 0) return this
+private fun Modifier.quote(line: Line, space: androidx.compose.ui.unit.Dp): Modifier {
+    if (line.quoteDepth == 0) return this
     val tint = colors.textFaint
     return drawBehind {
-        repeat(depth) { drawRect(tint, Offset(it * Tokens.fib13.toPx(), 0f), Size(2.dp.toPx(), size.height)) }
-    }.padding(start = Tokens.fib13 * depth)
+        repeat(line.quoteDepth) {
+            val extra = if (it < line.continuedQuotes) space.toPx() else 0f
+            drawRect(tint, Offset(it * Tokens.fib13.toPx(), -extra), Size(Tokens.focusWidth.toPx(), size.height + extra))
+        }
+    }.padding(start = Tokens.fib13 * line.quoteDepth)
 }
 
 @Composable

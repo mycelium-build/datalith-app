@@ -27,7 +27,7 @@ data class Line(
     val runs: List<Inline> = emptyList(), val heading: UInt = 0u,
     val table: List<List<List<Inline>>> = emptyList(), val rule: Boolean = false, val code: Boolean = false,
     val start: Int = 0, val end: Int = 0,
-    val prefix: String = "", val task: Checkbox? = null, val listDepth: UInt = 0u, val quoteDepth: UInt = 0u,
+    val prefix: String = "", val task: Checkbox? = null, val listDepth: UInt = 0u, val quoteDepth: Int = 0, val continuedQuotes: Int = 0,
 )
 
 class NoteLayout(model: ReaderModel) {
@@ -48,12 +48,14 @@ private class ListLevel(var number: ULong?) {
 private fun lines(blocks: List<NoteBlock>): List<Line> = buildList {
     val lists = mutableMapOf<UInt, ListLevel>()
     val quotes = mutableSetOf<UInt>()
+    var continued = 0
     var prefix = ""
     var task: Checkbox? = null
     blocks.forEach { block ->
         val depth = block.depth
         lists.keys.removeAll { it >= depth }
         quotes.removeAll { it >= depth }
+        continued = minOf(continued, quotes.size)
         when (val item = block.content) {
             is BlockContent.Items -> lists[depth] = ListLevel(item.start)
             is BlockContent.Quote -> quotes.add(depth)
@@ -64,7 +66,8 @@ private fun lines(blocks: List<NoteBlock>): List<Line> = buildList {
             else -> {
                 add(item.line(block.sourceStart).copy(prefix = prefix, task = task,
                     start = block.sourceStart.toInt(), end = block.sourceEnd.toInt(),
-                    listDepth = lists.size.toUInt(), quoteDepth = quotes.size.toUInt()))
+                    listDepth = lists.size.toUInt(), quoteDepth = quotes.size, continuedQuotes = continued))
+                continued = quotes.size
                 prefix = ""
                 task = null
             }
