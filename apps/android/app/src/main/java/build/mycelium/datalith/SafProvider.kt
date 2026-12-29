@@ -307,15 +307,34 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
             return
         }
         if (nameOf(current) != name) throw VaultException.Conflict()
-        val actual = bytes(current)
         children[path] = current
-        if (actual.contentEquals(data)) return
-        val partial = actual.size < data.size && actual.indices.all { actual[it] == data[it] }
-        if (current.toString() == op.getString("upload") && (partial || digest(actual) == op.optString("old"))) {
-            overwrite(current, data)
-        } else {
+        if (!resumeUpload(op, current, data)) {
             stage(directory, freeName(directory, name), false, data)
         }
+    }
+
+    private fun resumeUpload(op: JSONObject, current: Uri, data: ByteArray): Boolean {
+        val actual = bytes(current)
+        if (actual.contentEquals(data)) return true
+        if (current.toString() != op.getString("upload")) return false
+        val partial = actual.size < data.size && actual.indices.all { actual[it] == data[it] }
+        if (!partial && digest(actual) != op.optString("old")) return false
+        overwrite(current, data)
+        return true
+    }
+
+    // The editor still holds the latest draft. Leave conflict resolution to it instead
+    // of creating a recovery copy of an earlier keystroke.
+    internal fun retryUpload(path: String, previous: String, attempted: String) = synchronized(lock) {
+        val op = journal.pending() ?: return@synchronized
+        if (!op.has("upload") || op.getString("path") != path) return@synchronized
+        val data = attempted.toByteArray()
+        if (op.optString("old") != digest(previous.toByteArray()) || op.getString("new") != digest(data)) {
+            throw VaultException.Conflict()
+        }
+        val restored = resumeUpload(op, checked(path), data)
+        journal.finish()
+        if (!restored) throw VaultException.Conflict()
     }
 
     override fun write(path: String, expected: ByteArray, data: ByteArray) = mutating {

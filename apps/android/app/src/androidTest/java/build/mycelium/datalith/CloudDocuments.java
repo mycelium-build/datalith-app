@@ -35,6 +35,8 @@ public final class CloudDocuments extends DocumentsProvider {
     private Map<String, Item> stale;
     private boolean lag, cut, offline, fixedName;
     private volatile boolean loading, cancelled;
+    private final Queue<String> interruptions = new ArrayDeque<>();
+    private Item verifying;
     private int reads;
     private File cache;
 
@@ -66,6 +68,8 @@ public final class CloudDocuments extends DocumentsProvider {
         files.clear();
         server.clear();
         uploads.clear();
+        interruptions.clear();
+        verifying = null;
         stale = null;
         lag = cut = offline = fixedName = false;
         loading = cancelled = false;
@@ -88,6 +92,8 @@ public final class CloudDocuments extends DocumentsProvider {
                 case "loading": loading = true; break;
                 case "cancelled": result.putBoolean("closed", cancelled); break;
                 case "lag": lag = true; break;
+                case "miss":
+                case "short": interruptions.add(method); break;
                 case "cut": cut = true; break;
                 case "online": offline = false; break;
                 case "offline": offline = true; break;
@@ -204,19 +210,27 @@ public final class CloudDocuments extends DocumentsProvider {
         if (mode.contains("w")) {
             // Upload to the name used when writing, even if a subsequent rename has completed.
             uploads.add(entry);
+            verifying = entry;
         } else {
             reads++;
-            if (cut && !uploads.isEmpty() && uploads.get(uploads.size() - 1) == entry) {
-                cut = false;
-                try (RandomAccessFile file = new RandomAccessFile(entry.file, "rw")) {
-                    file.setLength(3);
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-                offline = true;
-                throw new FileNotFoundException("Disconnected after three bytes");
+            if (verifying == entry) {
+                verifying = null;
+                String interruption = interruptions.poll();
+                if ("miss".equals(interruption)) throw new FileNotFoundException("Read-back failed");
+                if (cut || "short".equals(interruption)) interruptWrite(entry);
             }
         }
         return ParcelFileDescriptor.open(entry.file, ParcelFileDescriptor.parseMode(mode));
+    }
+
+    private void interruptWrite(Item entry) throws FileNotFoundException {
+        try (RandomAccessFile file = new RandomAccessFile(entry.file, "rw")) {
+            file.setLength(3);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        offline = cut;
+        cut = false;
+        throw new FileNotFoundException("Disconnected after three bytes");
     }
 }

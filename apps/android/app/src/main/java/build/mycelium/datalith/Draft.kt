@@ -18,6 +18,7 @@ class Draft(val page: Page, cursor: Int, private val local: SharedPreferences? =
     var finishing by mutableStateOf(false)
     val canAutosave get() = !finishing && error !is VaultException.Conflict
     private var expected = page.source
+    private var unconfirmed: String? = null
     private val lock = Mutex()
 
     private val key = "note/" + page.entry.path
@@ -39,7 +40,7 @@ class Draft(val page: Page, cursor: Int, private val local: SharedPreferences? =
     fun clearLocal() { local?.edit { remove(key); remove(base) } }
 
     private fun checkpoint() {
-        if (source == expected && !lock.isLocked) clearLocal()
+        if (source == expected && unconfirmed == null && !lock.isLocked) clearLocal()
         else local?.edit { putString(key, source); putString(base, expected) }
     }
 
@@ -62,8 +63,17 @@ class Draft(val page: Page, cursor: Int, private val local: SharedPreferences? =
 
     suspend fun checkForChanges(folder: Folder): Boolean = lock.withLock {
         try {
-            val current = withContext(Dispatchers.IO) { folder.vault.readText(page.entry.path) }
-            if (current != expected) throw VaultException.Conflict()
+            val attempted = unconfirmed
+            val current = withContext(Dispatchers.IO) {
+                if (attempted != null) folder.provider?.retryUpload(page.entry.path, expected, attempted)
+                folder.vault.readText(page.entry.path)
+            }
+            if (current != expected && current != attempted) throw VaultException.Conflict()
+            if (attempted != null) {
+                expected = current
+                unconfirmed = null
+                if (source == current) clearLocal() else checkpoint()
+            }
             error = null
             true
         } catch (e: CancellationException) {
@@ -76,11 +86,14 @@ class Draft(val page: Page, cursor: Int, private val local: SharedPreferences? =
 
     suspend fun flush(folder: Folder): Boolean {
         if (error is VaultException.Conflict) return false
+        if (unconfirmed != null && !checkForChanges(folder)) return false
         return try {
             save { previous, next ->
+                unconfirmed = next
                 withContext(Dispatchers.IO) {
                     folder.vault.save(page.entry.path, previous, next)
                 }
+                unconfirmed = null
             }
             true
         } catch (e: CancellationException) {
