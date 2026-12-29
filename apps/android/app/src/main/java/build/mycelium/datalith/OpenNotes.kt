@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,19 +85,11 @@ private fun NoteCard(page: Page?, active: Boolean, select: () -> Unit, close: ()
 
 @Composable
 fun EmptyTab() {
-    val assets = LocalContext.current.assets
-    val rows = remember { assets.open("logo/datalith.txt").bufferedReader().use { it.readLines() } }
     val tint = colors.text
+    val shades = mapOf('M' to .65f, '1' to .25f, '2' to .4f, 'I' to 1f, '0' to .45f)
     Box(Modifier.fillMaxSize(), Alignment.Center) {
-        Canvas(Modifier.size(224.dp).semantics { contentDescription = "Empty Tab" }) {
-            val step = size.width / rows.size
-            val shades = mapOf('M' to .65f, '1' to .25f, '2' to .4f, 'I' to 1f, '0' to .45f)
-            rows.forEachIndexed { y, row ->
-                row.forEachIndexed { x, cell ->
-                    shades[cell]?.let { drawRect(tint, Offset(x * step, y * step), Size(step, step), .24f * it) }
-                }
-            }
-        }
+        Brand(Modifier.size(224.dp).semantics { contentDescription = "Empty Tab" },
+            shades.mapValues { tint.copy(alpha = .24f * it.value) })
     }
 }
 

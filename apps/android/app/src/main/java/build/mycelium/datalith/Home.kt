@@ -109,12 +109,14 @@ fun Home(picker: FolderPicker, choose: () -> Unit) {
 }
 
 @Composable
-fun Brand() {
+fun Brand(
+    modifier: Modifier = Modifier,
+    inks: Map<Char, Color> = mapOf('M' to colors.accent, '1' to Color(0xff83b5e1),
+        '2' to Color(0xffd5e0ed), '0' to Color.White, 'I' to Color.White),
+) {
     val context = LocalContext.current
     val rows = remember { context.assets.open("logo/datalith.txt").bufferedReader().use { it.readLines() } }
-    val inks = mapOf('M' to colors.accent, '1' to Color(0xff83b5e1), '2' to Color(0xffd5e0ed),
-        '0' to Color.White, 'I' to Color.White)
-    Canvas(Modifier.size(96.dp)) {
+    Canvas(modifier.size(96.dp)) {
         val step = size.width / rows.size
         rows.forEachIndexed { y, row ->
             row.forEachIndexed { x, pixel ->
