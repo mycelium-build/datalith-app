@@ -3,6 +3,24 @@ import Testing
 
 @testable import DatalithDuo
 
+@Test func pollingSeesChangesToAnEnumeratedFile() async throws {
+  try await Task.detached {
+    let manager = FileManager.default
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try manager.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: root) }
+    let path = root.appending(path: "Note.md")
+    try Data([1]).write(to: path)
+    let keys: Set<URLResourceKey> = [.fileSizeKey]
+    let files = manager.enumerator(at: root, includingPropertiesForKeys: Array(keys))
+    let file = try #require(files?.nextObject() as? URL)
+    let before = try file.resourceValues(forKeys: keys)
+    try #require(before.fileSize == 1)
+    try Data([1, 2]).write(to: path)
+    #expect(try FolderProvider.refreshedValues(for: file, keys: keys).fileSize == 2)
+  }.value
+}
+
 @Test func savingDoesNotReplaceAnExternalChange() throws {
   let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

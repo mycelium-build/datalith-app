@@ -165,12 +165,19 @@ final class FolderProvider: DocumentProvider {
       await progress(total - pending.count, total)
       try await Task.sleep(for: .milliseconds(300))
       pending = try pending.filter { file in
-        let values = try file.resourceValues(forKeys: keys)
+        let values = try Self.refreshedValues(for: file, keys: keys)
         if let failure = values.ubiquitousItemDownloadingError { throw failure }
         return values.ubiquitousItemDownloadingStatus == .notDownloaded
       }
     }
     await progress(total, total)
+  }
+
+  static func refreshedValues(for file: URL, keys: Set<URLResourceKey>) throws -> URLResourceValues {
+    // The enumerator's cached values can outlive the download on a background task.
+    var file = file
+    file.removeAllCachedResourceValues()
+    return try file.resourceValues(forKeys: keys)
   }
 
   /// Waits for iCloud to bring the file down when it is not on the phone.
