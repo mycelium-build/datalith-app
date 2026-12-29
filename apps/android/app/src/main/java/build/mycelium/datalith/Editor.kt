@@ -116,18 +116,20 @@ private fun SaveError(editing: Editing, draft: Draft) {
             TextButton({ scope.launch { editing.finish() } }) { Text("Try Again") }
         }
     }
-    if (asking) AlertDialog(onDismissRequest = { asking = false },
-        title = { Text("“${draft.page.entry.title}” changed elsewhere") },
-        text = { Text("Another device changed this note while you were writing. Which version do you want to keep?") },
-        confirmButton = {
-            TextButton({ scope.launch { editing.finish(copy = true) } }) { Text("Keep Both") }
-        },
+    if (asking) VersionChoices(draft.page.entry.title,
+        "Another device changed this note while you were writing. Which version do you want to keep?",
+        { asking = false }) { copy -> scope.launch { editing.finish(copy = copy, useOther = !copy) } }
+}
+
+@Composable
+internal fun VersionChoices(title: String, message: String, dismiss: () -> Unit, choose: (Boolean) -> Unit) {
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text("“$title” changed elsewhere") }, text = { Text(message) },
+        confirmButton = { TextButton({ choose(true) }) { Text("Keep Both") } },
         dismissButton = {
             Column {
-                TextButton({ scope.launch { editing.finish(useOther = true) } }) {
-                    Text("Use the Other Version", color = colors.danger)
-                }
-                TextButton({ asking = false }) { Text("Keep Writing") }
+                TextButton({ choose(false) }) { Text("Use the Other Version", color = colors.danger) }
+                TextButton(dismiss) { Text("Keep Writing") }
             }
         })
 }

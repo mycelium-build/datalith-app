@@ -117,7 +117,7 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
     val context = LocalContext.current
     val mono = styles.codeResource
     val field = remember { SourceField(context, draft, yaml = true).apply { typeface = resources.getFont(mono) } }
-    var failure by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<Exception?>(null) }
     var discard by remember { mutableStateOf(false) }
     fun clear() { prefs.edit { remove(key) } }
     fun exit() { clear(); close() }
@@ -185,9 +185,16 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
         }
     }
     RejectFeedback(failure)
-    failure?.let { message ->
-        AlertDialog({ failure = null }, title = { Text("Couldn’t Save Base") }, text = { Text(message) },
-            confirmButton = { TextButton({ failure = null }) { Text("OK") } })
+    failure?.let { error ->
+        val dismiss = { failure = null }
+        if (error is VaultException.Conflict) {
+            VersionChoices(page.entry.title, "The file changed while you were writing. Which version do you want to keep?",
+                dismiss) { copy ->
+                dismiss()
+                commands.bases.resolveYaml(page, draft.source.takeIf { copy }, ::exit) { failure = it }
+            }
+        } else AlertDialog(dismiss, title = { Text("Couldn’t Save Base") }, text = { Text(error.vaultMessage()) },
+            confirmButton = { TextButton(dismiss) { Text("OK") } })
     }
     if (discard) AlertDialog({ discard = false }, title = { Text("Discard changes?") },
         confirmButton = { TextButton(::exit) { Text("Discard") } },

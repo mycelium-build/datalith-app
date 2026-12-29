@@ -37,7 +37,7 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
         }
     }
 
-    private fun perform(failure: ((String) -> Unit)? = null, action: suspend () -> Unit) {
+    private fun perform(failure: ((Exception) -> Unit)? = null, action: suspend () -> Unit) {
         if (busy) {
             folder.ui.notices.add(Notice("Wait for the current edit to finish.", true))
             return
@@ -52,7 +52,7 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
                 val message = e.vaultMessage()
                 val editing = cell
                 when {
-                    failure != null -> failure(message)
+                    failure != null -> failure(e)
                     editing != null -> editing.failure = message
                     else -> folder.ui.notices.add(Notice(message, true))
                 }
@@ -62,7 +62,7 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
         }
     }
 
-    fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit, failure: (String) -> Unit) = perform(failure) {
+    fun saveYaml(page: Page, expected: String, next: String, done: () -> Unit, failure: (Exception) -> Unit) = perform(failure) {
         val issue = withContext(Dispatchers.IO) {
             val error = validateBase(next)
             if (error == null) folder.vault.editBase(page.entry.path, expected, next).use { it.save() }
@@ -74,9 +74,22 @@ class BaseWriter(private val folder: Folder, private val scope: CoroutineScope) 
         done()
     }
 
+    fun resolveYaml(page: Page, copy: String?, done: () -> Unit, failure: (Exception) -> Unit) = perform(failure) {
+        val path = page.entry.path
+        val latest = withContext(Dispatchers.IO) { folder.vault.readText(path) }
+        val created = copy?.let { withContext(Dispatchers.IO) { folder.vault.saveCopy(path, it) } }
+        val replacement = created?.let {
+            folder.refresh()
+            folder.read(folder.files.getValue(it))
+        }
+        folder.ui.tabs.all.mapNotNull { it.page }.filter { it.entry == page.entry }.forEach { it.text = latest }
+        if (replacement != null) folder.ui.tabs.show(replacement, Visit.Open)
+        done()
+    }
+
     fun moveCard(data: BaseData, row: BaseRecord, column: Int, saved: () -> Unit, reset: () -> Unit) = perform(failure = {
         reset()
-        folder.ui.notices.add(Notice("Couldn’t move the card. $it", true))
+        folder.ui.notices.add(Notice("Couldn’t move the card. ${it.vaultMessage()}", true))
     }) {
         saveEdit(row.path) { data.request.moveCard(row.index, column.toUInt(), folder.vault.readText(row.path)) }
         saved()
