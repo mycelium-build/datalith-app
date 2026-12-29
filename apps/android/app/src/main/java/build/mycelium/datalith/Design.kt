@@ -57,6 +57,8 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         Colors(dark, custom)
     }
     val scheme = if (dark) darkColorScheme() else lightColorScheme()
+    val outline = if (contrast(c.textMuted, c.surfaceControl) >= 3f && contrast(c.textMuted, c.surface) >= 3f)
+        c.textMuted else c.text
     val palette = scheme.copy(
         primary = c.accent, onPrimary = c.textOnAccent,
         primaryContainer = c.tintSoft.compositeOver(c.surface), onPrimaryContainer = c.textLink,
@@ -64,7 +66,7 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         surfaceContainer = c.surfaceControl, surfaceContainerHigh = c.surfaceControl,
         surfaceContainerHighest = c.surfaceControl, surfaceContainerLowest = c.surface,
         surfaceContainerLow = c.surfaceSidebar, surfaceVariant = c.surfaceSunken,
-        onSurfaceVariant = c.textMuted, outline = c.border, outlineVariant = c.hairline,
+        onSurfaceVariant = c.textMuted, outline = outline, outlineVariant = c.hairline,
         secondaryContainer = c.selection, onSecondaryContainer = c.textSelected,
         error = c.danger, onError = c.textOnAccent, scrim = c.scrim,
     )
