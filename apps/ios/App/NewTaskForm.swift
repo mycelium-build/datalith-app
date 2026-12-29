@@ -7,7 +7,9 @@ struct TaskComposerPresented: PreferenceKey {
 
 struct TaskComposer: View {
   @Environment(\.verticalSizeClass) private var verticalSize
-  private var compact: Bool { verticalSize == .compact }
+  @Environment(\.dynamicTypeSize) private var textSize
+  private var stacked: Bool { textSize >= .xxxLarge }
+  private var compact: Bool { verticalSize == .compact && !stacked }
   let calendarBottom: CGFloat
   let tags: [String]
   @Binding var draft: NewTask
@@ -135,29 +137,41 @@ struct TaskComposer: View {
     .padding(.horizontal, Tokens.fib21)
   }
 
-  private var options: some View {
-    fittingRow {
-      HStack(spacing: Tokens.fib5) {
-        ForEach(Option.allCases, id: \.self) { item in
-          let value = label(item)
-          let filled = value != item.rawValue
-          let ink = item == .priority ? priorityInk(value) : Colors.textSelected
-          Button { choose(item) } label: {
-            Text(value).font(.subheadline.weight(filled ? .semibold : .regular))
-              .foregroundStyle(filled ? ink : Colors.text)
-              .frame(minWidth: Tokens.fib34, minHeight: Tokens.fib34)
-              .fixedSize()
-              .frame(maxWidth: .infinity)
-          }
-          .buttonStyle(.bordered)
-          .controlSize(.small)
-          .tint(filled ? Colors.accent : Colors.textMuted)
-          .accessibilityLabel(item.rawValue)
-          .accessibilityValue(filled ? value : "")
+  @ViewBuilder private var options: some View {
+    if stacked {
+      Grid(horizontalSpacing: Tokens.fib8, verticalSpacing: Tokens.fib8) {
+        GridRow { optionButton(.priority); optionButton(.due) }
+        GridRow { optionButton(.project); optionButton(.context) }
+      }
+      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    } else {
+      fittingRow {
+        HStack(spacing: Tokens.fib8) {
+          ForEach(Option.allCases, id: \.self) { optionButton($0) }
+          if compact && draft.editing { actions }
         }
-        if compact && draft.editing { actions }
       }
     }
+  }
+
+  private func optionButton(_ item: Option) -> some View {
+    let value = label(item)
+    let filled = value != item.rawValue
+    let ink = item == .priority ? priorityInk(value) : Colors.textSelected
+    return Button { choose(item) } label: {
+      Text(value).font(.subheadline.weight(filled ? .semibold : .regular))
+        .foregroundStyle(filled ? ink : Colors.text)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(minWidth: Tokens.fib34, minHeight: Tokens.fib34)
+        .fixedSize(horizontal: !stacked, vertical: true)
+        .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.bordered)
+    .controlSize(.small)
+    .tint(filled ? Colors.accent : Colors.textMuted)
+    .accessibilityLabel(item.rawValue)
+    .accessibilityValue(filled ? value : "")
   }
 
   @ViewBuilder private var field: some View {

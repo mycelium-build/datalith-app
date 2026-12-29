@@ -230,11 +230,12 @@ struct PropertyCard: View {
 
 struct CheckMark: View {
   let checked: Bool
+  var size = Tokens.checkbox
   @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
     Rectangle()
       .fill(checked ? Colors.accent : .clear)
-      .frame(width: Tokens.checkbox, height: Tokens.checkbox)
+      .frame(width: size, height: size)
       .overlay { Rectangle().strokeBorder(Colors.textMuted, lineWidth: Tokens.checkboxBorder) }
       .overlay {
         PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent)

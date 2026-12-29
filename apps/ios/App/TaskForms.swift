@@ -193,6 +193,10 @@ struct FilterTasks: View {
 }
 
 struct TaskLine: View {
+  @Environment(\.dynamicTypeSize) private var textSize
+  @ScaledMetric(relativeTo: .body) private var box = Tokens.checkbox
+  private var stacked: Bool { textSize >= .xxxLarge }
+
   let row: TaskRow
   let collapsed: Bool
   let toggle: () -> Void
@@ -202,9 +206,11 @@ struct TaskLine: View {
   var body: some View {
     HStack(alignment: .top, spacing: 0) {
       Button(action: toggle) {
-        CheckMark(checked: row.done).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+        CheckMark(checked: row.done, size: stacked ? box : Tokens.checkbox)
+          .frame(minWidth: Tokens.rowIos, minHeight: Tokens.rowIos).contentShape(Rectangle())
       }
       .accessibilityLabel(row.done ? "Reopen Task" : "Complete Task")
+      .padding(.trailing, stacked ? Tokens.fib8 : 0)
       Button(action: edit) {
         HStack(alignment: .top, spacing: Tokens.fib8) {
           if !row.priority.isEmpty { Text(row.priority).textStyle(.uiStrong).foregroundStyle(priorityInk(row.priority)) }
@@ -212,9 +218,10 @@ struct TaskLine: View {
             Text(row.description).textStyle(.body).strikethrough(row.done)
               .foregroundStyle(row.done ? Colors.textMuted : Colors.text)
             if !row.tags.isEmpty { Text(row.tags).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted) }
+            if stacked { dates }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
-          dates
+          if !stacked { dates }
         }
         .multilineTextAlignment(.leading).padding(.vertical, Tokens.fib13)
         .frame(minHeight: Tokens.rowRecent, alignment: .top)
@@ -234,7 +241,7 @@ struct TaskLine: View {
   }
 
   private var dates: some View {
-    VStack(alignment: .trailing, spacing: Tokens.fib3) {
+    VStack(alignment: stacked ? .leading : .trailing, spacing: Tokens.fib3) {
       if !row.due.isEmpty {
         Text(TaskDate.short(row.due)).textStyle(.uiSecondary)
           .foregroundStyle(!row.done && row.due < TaskDate.today ? Colors.danger : Colors.text)
@@ -242,6 +249,6 @@ struct TaskLine: View {
       if !row.date.isEmpty {
         Text("created \(TaskDate.short(row.date))").textStyle(.caption).foregroundStyle(Colors.textMuted)
       }
-    }.fixedSize(horizontal: true, vertical: false)
+    }.fixedSize(horizontal: !stacked, vertical: stacked)
   }
 }
