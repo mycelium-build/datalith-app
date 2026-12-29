@@ -259,7 +259,7 @@ private fun ChildPreview(form: TaskForm) {
     val parent = form.row ?: return
     val indent = Tokens.fib21 * (parent.depth.toInt() + 1)
     Row(Modifier.fillMaxWidth().padding(start = indent).taskSelection(), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(false, null, Modifier.padding(12.dp), enabled = false)
+        TaskMark(false, Modifier.size(Tokens.rowAndroid))
         val title = form.fields.title
         Text(title.ifEmpty { "Subtask" }, style = styles.ui, color = if (title.isEmpty()) colors.textMuted else colors.text)
     }
@@ -301,7 +301,7 @@ fun FilterButton(active: Boolean, click: () -> Unit) {
 
 @Composable
 fun FilterChips(filters: Map<String, () -> Unit>) {
-    FlowRow(Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5)) {
+    FlowRow(Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         filters.forEach { (name, clear) ->
             InputChip(true, clear, { Text(name) }, trailingIcon = { PixelIcon("close", "Remove", small = true) })
         }
@@ -343,18 +343,17 @@ private fun TaskItem(row: TaskRow, writable: Boolean, options: TaskOptions, edit
     HorizontalDivider(color = colors.hairline)
     Row(Modifier.fillMaxWidth().clickable(enabled = writable, onClick = edit)
         .padding(start = Tokens.fib21 * row.depth.toInt(), top = Tokens.fib3, bottom = Tokens.fib3)) {
-        val change = toggleAction(row.done, toggle)
-        Checkbox(row.done, { change() }, enabled = writable)
-        if (row.priority.isNotEmpty()) Text(row.priority, Modifier.padding(top = 12.dp, end = 7.dp),
+        TaskMark(row.done, Modifier.size(Tokens.rowAndroid), enabled = writable, toggle = toggle)
+        if (row.priority.isNotEmpty()) Text(row.priority, Modifier.padding(top = Tokens.fib13, end = Tokens.fib8),
             color = priorityColor(row.priority), style = styles.uiStrong)
-        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = Tokens.fib13)) {
             var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
             val ink = if (row.done) colors.textMuted else colors.text
             Text(highlighted(androidx.compose.ui.text.AnnotatedString(row.description)), Modifier.strike(row.done, ink) { layout },
                 color = ink, onTextLayout = { layout = it })
             if (row.tags.isNotEmpty()) Text(row.tags, color = colors.textMuted, style = styles.uiSecondary)
         }
-        Column(Modifier.padding(top = 12.dp, start = 6.dp, end = 6.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.padding(top = Tokens.fib13, start = Tokens.fib8, end = Tokens.fib8), horizontalAlignment = Alignment.End) {
             if (row.due.isNotEmpty()) Text(shortDate(row.due), style = styles.uiSecondary,
                 color = if (!row.done && row.due < LocalDate.now().toString()) colors.danger else colors.text)
             if (row.date.isNotEmpty()) Text("created " + shortDate(row.date), color = colors.textMuted, style = styles.caption)

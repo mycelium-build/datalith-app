@@ -202,7 +202,9 @@ private fun ParagraphView(reader: Reader, p: Line) {
         when {
             p.task != null -> {
                 val files = LocalFiles.current
-                TaskMark(p.task.checked) { files.toggle(reader.page, p.task) }
+                TaskMark(p.task.checked, Modifier.padding(top = Tokens.fib2, end = Tokens.fib13)) {
+                    files.toggle(reader.page, p.task)
+                }
             }
             p.prefix.isNotEmpty() -> Text(p.prefix, Modifier.widthIn(min = Tokens.iconMd), style = styles.body)
         }
@@ -254,16 +256,21 @@ private fun Modifier.quote(line: Line, space: androidx.compose.ui.unit.Dp): Modi
 }
 
 @Composable
-private fun TaskMark(done: Boolean, toggle: () -> Unit) {
-    val fill = if (done) colors.accent else Color.Transparent
-    val click = if (LocalFiles.current.folder.writable) toggleAction(done, toggle) else toggle
-    val progress by androidx.compose.animation.core.animateFloatAsState(if (done) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec())
-    Box(Modifier.toggleable(done, role = Role.Checkbox) { click() }
-        .padding(top = Tokens.fib2, end = Tokens.fib13).size(Tokens.checkbox)
-        .background(fill).border(Tokens.checkboxBorder, colors.textMuted)
-        .semantics { contentDescription = if (done) "Completed" else "Not completed" }, Alignment.Center) {
-        if (progress > 0f) Box(Modifier.drawWithContent {
-            clipRect(right = size.width * progress) { this@drawWithContent.drawContent() }
-        }) { PixelIcon("check", tint = colors.textOnAccent, small = true) }
+internal fun TaskMark(done: Boolean, modifier: Modifier,
+    enabled: Boolean = true, toggle: (() -> Unit)? = null) {
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        if (done) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec())
+    val target = if (toggle == null) Modifier else {
+        val click = if (LocalFiles.current.folder.writable) toggleAction(done, toggle) else toggle
+        Modifier.toggleable(done, enabled = enabled, role = Role.Checkbox) { click() }
+            .semantics { contentDescription = if (done) "Completed" else "Not completed" }
+    }
+    Box(target.then(modifier), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(Tokens.checkbox).background(if (done) colors.accent else Color.Transparent)
+            .border(Tokens.checkboxBorder, colors.textMuted), Alignment.Center) {
+            if (progress > 0f) Box(Modifier.drawWithContent {
+                clipRect(right = size.width * progress) { this@drawWithContent.drawContent() }
+            }) { PixelIcon("check", tint = colors.textOnAccent, small = true) }
+        }
     }
 }

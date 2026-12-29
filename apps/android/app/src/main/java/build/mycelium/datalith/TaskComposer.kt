@@ -111,7 +111,7 @@ internal fun TaskComposer(editor: TaskEditor, form: TaskForm, rows: List<TaskRow
     val padding = if (compact) 1.dp else Tokens.fib8
     Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = padding)) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), shape = RoundedCornerShape(28.dp),
-            color = colors.surfaceControl, contentColor = colors.text, shadowElevation = 4.dp) {
+            color = colors.surfaceControl, contentColor = colors.text, shadowElevation = Tokens.fib3) {
             FlowRow(Modifier.padding(horizontal = Tokens.fib8, vertical = padding),
                 itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth(if (compact) .43f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
