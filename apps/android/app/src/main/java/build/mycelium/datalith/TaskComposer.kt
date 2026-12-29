@@ -109,13 +109,13 @@ internal fun TaskComposer(editor: TaskEditor, form: TaskForm, rows: List<TaskRow
         }
     }
     val padding = if (compact) 1.dp else Tokens.fib8
-    Column(modifier.then(if (compact) Modifier else Modifier.centeredWidth())
+    Column(modifier.centeredWidth(640.dp)
         .verticalScroll(rememberScrollState()).padding(top = padding, bottom = if (option == Option.Date) 0.dp else padding)) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), shape = RoundedCornerShape(28.dp),
             color = colors.surfaceControl, contentColor = colors.text, shadowElevation = Tokens.fib3) {
             FlowRow(Modifier.padding(horizontal = Tokens.fib8, vertical = padding),
                 itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(Modifier.fillMaxWidth(if (compact) .43f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(if (compact) Modifier.weight(1f) else Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     FilledTonalIconButton(form::discard, Modifier.offset(x = (-4).dp), enabled = !form.busy,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = colors.text.copy(alpha = .06f), contentColor = colors.text)) {
@@ -228,13 +228,13 @@ private fun TaskChips(
     var last by remember { mutableStateOf(Option.Priority) }
     var origin by remember { mutableStateOf(0f to 0) }
     val fill = colors.text.copy(alpha = .06f)
-    BoxWithConstraints(Modifier.fillMaxWidth(if (compact) .56f else 1f)) {
+    BoxWithConstraints(if (compact) Modifier.width(340.dp) else Modifier.fillMaxWidth()) {
         if (active == null) {
             val measurer = rememberTextMeasurer()
             val style = styles.uiSecondary.copy(fontSize = 14.sp)
             val labels = Option.entries.map { it.label(fields) }
             val total = labels.sumOf { measurer.measure(it, style).size.width }
-            val space = with(LocalDensity.current) { ((if (compact) minOf(maxWidth, 340.dp) else maxWidth) - total.toDp() - 18.dp) / 8 }
+            val space = with(LocalDensity.current) { (maxWidth - total.toDp() - 18.dp) / 8 }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Option.entries.forEachIndexed { index, option ->
                     var rect by remember { mutableStateOf(0f to 0) }

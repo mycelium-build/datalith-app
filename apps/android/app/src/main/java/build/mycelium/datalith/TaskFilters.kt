@@ -39,7 +39,7 @@ fun TaskFilters(options: TaskOptions, rows: List<TaskRow>, close: () -> Unit) {
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = page == null)) {
         BackHandler(page != null) { page = null }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Column(Modifier.heightIn(max = maxHeight * .84f).padding(horizontal = Tokens.marginAndroid).centeredWidth()) {
+            Column(Modifier.heightIn(max = maxHeight * .84f).padding(horizontal = Tokens.marginAndroid)) {
                 FilterHeader(page, options) { page = null }
                 Spacer(Modifier.height(Tokens.fib8))
                 key(page) {

@@ -103,7 +103,7 @@ fun SectionTitle(title: String) {
 @Composable
 fun Segments(labels: List<String>, index: Int, select: (Int) -> Unit) {
     val tick = selectionTick()
-    Box(Modifier.centeredWidth().padding(vertical = Tokens.fib8).selectableGroup()) {
+    Box(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8).selectableGroup()) {
         ConnectedChoices("", labels, labels[index], { colors.text }) { value ->
             val next = labels.indexOf(value)
             if (next != index) tick()
