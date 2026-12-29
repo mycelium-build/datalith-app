@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DatalithDuo
@@ -217,4 +218,27 @@ private final class SlowNote: NSObject, NSFilePresenter {
   let file = try #require(provider.list().first { $0.path == "Garden.md" })
   try #require(file.sizeBytes == 3 && file.modifiedNs != nil)
   #expect(file.weakMetadata)
+}
+
+@MainActor @Test func searchPicksUpADownloadWithoutAnotherFolderChange() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let path = "Signal blue.md"
+  try Data("Sailboat".utf8).write(to: root.appending(path: path))
+  let pending = Mutex(true)
+  let provider = try FolderProvider(root: root) { _, _ in pending.withLock { $0 } }
+  let folder = try OpenFolder(root: root, provider: provider)
+  var results: [[String]] = []
+  try await folder.searchUpdates(retry: true) {
+    results.append(try folder.catalog.search(query: "Sailboat").map { $0.item.path })
+    if results.count == 1 {
+      #expect(folder.files[path] != nil)
+      #expect(folder.catalog.skippedFiles() == [path])
+      #expect(folder.searchIncomplete)
+      pending.withLock { $0 = false }
+    }
+  }
+  #expect(results == [[], [path]])
+  #expect(!folder.searchIncomplete)
 }

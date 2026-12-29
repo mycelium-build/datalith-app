@@ -44,6 +44,20 @@ private extension MatchRange {
 extension OpenFolder {
   var searchIncomplete: Bool { provider.incompleteListing || !catalog.skippedFiles().isEmpty }
 
+  @concurrent func searchUpdates(retry: Bool, publish: @MainActor @Sendable () async throws -> Void) async throws {
+    try await prepareSearch(retry: retry)
+    try Task.checkCancellation()
+    let skipped = catalog.skippedFiles()
+    try await publish()
+    try await provider.followDownloads(skipped) {
+      try Task.checkCancellation()
+      try catalog.refresh()
+      try await prepareSearch(retry: false)
+      try Task.checkCancellation()
+      try await publish()
+    }
+  }
+
   @concurrent func prepareSearch(retry: Bool = true) async throws {
     while catalog.state() == .loading {
       try await Task.sleep(for: .milliseconds(150))
@@ -185,18 +199,19 @@ struct VaultSearch: View {
       rows = names.map { SearchRow(entry: $0) }
     }
     do {
-      try await folder.prepareSearch(retry: prepared != folder.revision)
-      try Task.checkCancellation()
-      prepared = folder.revision
-      let ranked = try await SearchRow.ranked(names, query: text, folder: folder, highlight: Colors.highlight)
-      guard !Task.isCancelled else { return }
-      displayedTerm = text
-      rows = ranked
+      try await folder.searchUpdates(retry: prepared != folder.revision) {
+        prepared = folder.revision
+        let ranked = try await SearchRow.ranked(names, query: text, folder: folder, highlight: Colors.highlight)
+        try Task.checkCancellation()
+        displayedTerm = text
+        rows = ranked
+        loading = false
+      }
     } catch {
       guard !Task.isCancelled else { return }
       failure = (error as? VaultError)?.message ?? error.localizedDescription
+      loading = false
     }
-    loading = false
   }
 
   private func open(_ item: SearchRow) {

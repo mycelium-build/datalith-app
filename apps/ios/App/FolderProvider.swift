@@ -7,12 +7,14 @@ final class FolderProvider: DocumentProvider {
   private let root: URL
   let inICloud: Bool
   let local: Bool
-  private let missingFolders = Mutex(false)
-  var incompleteListing: Bool { missingFolders.withLock { $0 } }
+  private let downloadRequired: (@Sendable (URL, URLResourceValues) -> Bool)?
+  private let unavailable = Mutex<[DocumentInfo]>([])
+  var incompleteListing: Bool { unavailable.withLock { $0.contains(where: \.folder) } }
   private let scoped: Bool
   let embedded: MobileCatalog?
 
   init(documentation: MobileCatalog) {
+    downloadRequired = nil
     embedded = documentation
     scoped = false
     inICloud = false
@@ -20,11 +22,12 @@ final class FolderProvider: DocumentProvider {
     root = Self.documentationRoot
   }
 
-  init(root: URL) throws {
+  init(root: URL, downloadRequired: (@Sendable (URL, URLResourceValues) -> Bool)? = nil) throws {
     embedded = nil
     scoped = root.startAccessingSecurityScopedResource()
     let home = URL(filePath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"
     local = root.resolvingSymlinksInPath().path.hasPrefix(home)
+    self.downloadRequired = downloadRequired ?? (local ? nil : { Self.needsDownload($0, $1) })
     guard scoped || local else { throw VaultError.Unavailable }
     self.root = root
     inICloud = FileManager.default.isUbiquitousItem(at: root)
@@ -37,8 +40,8 @@ final class FolderProvider: DocumentProvider {
       return documentationPaths().map { DocumentInfo(path: $0, folder: false) }
     }
     let entries = try coordinatedRead(root) { try self.documents(in: $0, prefix: "") }
-    let missing = entries.contains { $0.folder && !$0.available }
-    missingFolders.withLock { $0 = missing }
+    let missing = entries.filter { !$0.available }
+    unavailable.withLock { $0 = missing }
     return entries
   }
 
@@ -149,7 +152,7 @@ final class FolderProvider: DocumentProvider {
           let modified = values.contentModificationDate.flatMap {
             Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
           }
-          let available = local || (values.ubiquitousItemDownloadingError == nil && !Self.needsDownload(child, values))
+          let available = values.ubiquitousItemDownloadingError == nil && downloadRequired?(child, values) != true
           let size = values.fileSize.flatMap { UInt64(exactly: $0) }
           found.append(DocumentInfo(path: path, folder: false, sizeBytes: size, modifiedNs: modified,
             available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0))
@@ -204,7 +207,7 @@ final class FolderProvider: DocumentProvider {
   }
 
   private func download(_ files: [URL], total: Int, keys: Set<URLResourceKey>,
-    progress: @Sendable (Int, Int) async -> Void) async throws {
+    progress: (Int, Int) async throws -> Void) async throws {
     var pending = files
     // Bound concurrent requests even when the provider handles transfers synchronously.
     var failed: Set<URL> = []
@@ -219,29 +222,45 @@ final class FolderProvider: DocumentProvider {
           catch { return file }
         }
         if .now >= nextUpdate {
-          pending = try Self.stillDownloading(pending, keys: keys, failed: &failed)
-          await progress(total - pending.count - failed.count, total)
+          pending = try stillDownloading(pending, keys: keys, failed: &failed)
+          try await progress(total - pending.count - failed.count, total)
           nextUpdate = .now.advanced(by: .milliseconds(300))
         }
       }
       for try await failure in requests { if let failure { failed.insert(failure) } }
     }
     while !pending.isEmpty {
-      pending = try Self.stillDownloading(pending, keys: keys, failed: &failed)
-      await progress(total - pending.count - failed.count, total)
+      pending = try stillDownloading(pending, keys: keys, failed: &failed)
+      try await progress(total - pending.count - failed.count, total)
       if !pending.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
     }
   }
 
-  private static func stillDownloading(_ pending: [URL], keys: Set<URLResourceKey>, failed: inout Set<URL>) throws -> [URL] {
+  // A download can finish between listing and showing the results, without a presenter notification.
+  func followDownloads(_ skipped: [String], onArrival: () async throws -> Void) async throws {
+    guard downloadRequired != nil, !skipped.isEmpty else { return }
+    let paths = Set(skipped)
+    let listed = unavailable.withLock { $0 }
+    let files = listed.filter { !$0.folder && paths.contains($0.path) }.compactMap { try? location($0.path) }
+    guard !files.isEmpty else { return }
+    let keys: Set<URLResourceKey> = [.ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey]
+    var indexed = 0
+    try await download(files, total: files.count, keys: keys) { done, _ in
+      guard done > indexed else { return }
+      try await onArrival()
+      indexed = done
+    }
+  }
+
+  private func stillDownloading(_ pending: [URL], keys: Set<URLResourceKey>, failed: inout Set<URL>) throws -> [URL] {
     try pending.filter { file in
       try Task.checkCancellation()
-      guard !failed.contains(file), let values = try? refreshedValues(for: file, keys: keys),
+      guard !failed.contains(file), let values = try? Self.refreshedValues(for: file, keys: keys),
         values.ubiquitousItemDownloadingError == nil else {
         failed.insert(file)
         return false
       }
-      return needsDownload(file, values)
+      return downloadRequired?(file, values) == true
     }
   }
 
