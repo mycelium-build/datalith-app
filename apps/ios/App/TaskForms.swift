@@ -270,7 +270,7 @@ struct TaskLine: View {
     VStack(alignment: stacked ? .leading : .trailing, spacing: Tokens.fib3) {
       if !row.due.isEmpty {
         Text(TaskDate.short(row.due)).textStyle(.uiSecondary)
-          .foregroundStyle(!row.done && row.due < TaskDate.today ? Colors.danger : Colors.text)
+          .foregroundStyle(!row.done && row.due < TaskDate.today ? Colors.prioAInk : Colors.text)
       }
       if !row.date.isEmpty {
         Text("created \(TaskDate.short(row.date))").textStyle(.caption).foregroundStyle(Colors.textMuted)
