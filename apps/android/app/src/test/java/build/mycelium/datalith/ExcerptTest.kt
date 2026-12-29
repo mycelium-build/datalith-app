@@ -52,6 +52,8 @@ class ExcerptTest {
         check(literal, literal, "#budget")
         check("…téléphone (C) 2026-05-09 Prendre des tomates et du basilic +jardin",
             "…téléphone · Prendre des tomates et du basilic +jardin", "basilic", "todo")
+        check("…The orchard in June](Orchard%20in%20June.png) > Water", "…The orchard in June Water", "orchard")
+        check("look at [the forecast](https://example…", "look at the forecast…", "forecast")
         check("A | B", "A | B", "B")
     }
 }
