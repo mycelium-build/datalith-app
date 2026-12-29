@@ -94,10 +94,6 @@ struct TaskFilters: Equatable {
     }
   }
 
-  var active: Bool {
-    status != .all || !priority.isEmpty || !project.isEmpty || !context.isEmpty || deadline != .all
-  }
-
   func list(_ source: String, collapsed: Set<UInt64>, query: String, doneLast: Bool) -> TaskList {
     let range = deadline.bounds
     let options = TaskViewOptions(project: project, context: context, dueFrom: range.from,
