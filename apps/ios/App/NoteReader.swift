@@ -191,10 +191,14 @@ struct PropertyCard: View {
 
   @ViewBuilder private func values(_ property: NoteProperty, row: Int) -> some View {
     if property.name.lowercased() == "tags" {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: Tokens.fib5) { tags(property, row: row) }.fixedSize()
-        VStack(alignment: .leading, spacing: Tokens.fib5) { tags(property, row: row) }
+      TagRows {
+        ForEach(property.values.indices, id: \.self) { i in
+          value(property.values[i], row: row, column: i)
+            .padding(.horizontal, Tokens.fib8).padding(.vertical, Tokens.fib2)
+            .background(Colors.hairline)
+        }
       }
+      .padding(.vertical, Tokens.fib8)
     } else {
       VStack(alignment: .leading, spacing: Tokens.fib3) {
         ForEach(property.values.indices, id: \.self) { i in
@@ -208,7 +212,7 @@ struct PropertyCard: View {
     let label = Text(marks.text(item.displayText, row: row, column: column))
     if case .link(_, let destination) = item {
       if let url = destination.url(target: nil) {
-        label.underline().foregroundStyle(Colors.textLink)
+        label.underline().foregroundStyle(Colors.textSelected)
           .modifier(ReadingLink(destination: destination, url: url, label: item.displayText))
       } else {
         label.underline(pattern: .dot).foregroundStyle(Colors.textMuted)
@@ -218,13 +222,36 @@ struct PropertyCard: View {
       label
     }
   }
+}
 
-  private func tags(_ property: NoteProperty, row: Int) -> some View {
-    ForEach(property.values.indices, id: \.self) { i in
-      value(property.values[i], row: row, column: i)
-        .padding(.horizontal, Tokens.fib5).padding(.vertical, Tokens.fib2)
-        .background(Colors.hairline)
+private struct TagRows: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    arrange(subviews, width: proposal.width ?? .infinity)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+  }
+
+  private func arrange(_ tags: Subviews, width: CGFloat, origin: CGPoint? = nil) -> CGSize {
+    var size = CGSize.zero
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    let proposal = ProposedViewSize(width: width.isFinite ? width : nil, height: nil)
+    for tag in tags {
+      let tagSize = tag.sizeThatFits(proposal)
+      if x > 0 && x + tagSize.width > width {
+        x = 0
+        y = size.height + Tokens.fib8
+      }
+      if let origin {
+        tag.place(at: CGPoint(x: origin.x + x, y: origin.y + y), anchor: .topLeading, proposal: proposal)
+      }
+      size.width = max(size.width, x + tagSize.width)
+      size.height = max(size.height, y + tagSize.height)
+      x += tagSize.width + Tokens.fib8
     }
+    return size
   }
 }
 
