@@ -89,7 +89,7 @@ struct VaultSearch: View {
       .padding(.top, Tokens.fib34)
     }
     .scrollDismissesKeyboard(.interactively)
-    .safeAreaInset(edge: .bottom) { field }
+    .safeAreaBar(edge: .bottom, spacing: 0) { field }
     .task(id: term) { await search(term) }
     .presentationBackground(Colors.surfaceSidebar)
     .presentationDetents(expanded ? [.large] : [.fraction(0.25)])

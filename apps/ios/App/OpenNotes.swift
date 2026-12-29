@@ -18,9 +18,8 @@ struct OpenNotes: View {
       }
       .padding(.horizontal, Tokens.fib13)
       .padding(.top, Tokens.fib34)
-      .padding(.bottom, Tokens.barIos + Tokens.fib34)
     }
-    .overlay(alignment: .bottomTrailing) {
+    .safeAreaBar(edge: .bottom, alignment: .trailing, spacing: Tokens.fib8) {
       Button(action: add) {
         PixelIcon(.plus)
           .frame(width: Tokens.fib34, height: Tokens.fib34)

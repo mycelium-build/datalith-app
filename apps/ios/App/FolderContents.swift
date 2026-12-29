@@ -191,8 +191,6 @@ struct FolderContents: View {
             .padding(.top, layout.insets.top)
         }
       }
-    .scrollEdgeEffectHidden(layout.phone, for: .bottom)
-    .scrollEdgeEffectStyle(layout.duoBar ? .soft : nil, for: .bottom)
     .safeAreaBar(edge: .bottom, spacing: 0) {
       if layout.duoBar && preview == nil && draft == nil && cell == nil {
         DuoBar(toolbar: toolbar(layout))
