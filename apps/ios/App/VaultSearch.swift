@@ -296,7 +296,9 @@ func searchExcerpt(_ raw: String, task: Bool = false, terms: [String] = []) -> S
   words = words
     .replacing(/!\[\[[^\]|]+\|\d+(?:x\d+)?\]\]/, with: "")
     .replacing(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/) { String($0.2) }
-    .replacing(/!?\[([^\]]+)\]\([^)]+\)/) { String($0.1) }
+    .replacing(/(?:!?\[|^…)([^\[\]]*)\]\([^)]+…$/) { ($0.0.hasPrefix("…") ? "…" : "") + $0.1 + "…" }
+    .replacing(/^…([^\[\]]*)\]\([^)]+\)(?:\s+>+(?=\s))?/) { "…" + $0.1 }
+    .replacing(/!?\[([^\]]+)\]\([^)]+\)(?:\s+>+(?=\s))?/) { String($0.1) }
     .replacing(/^…([^\[\]]*)\]\]/) { "…" + String($0.1) }
     .replacing(/(?:!?\[\[|!\[)([^\]]*…)$/) { String($0.1) }
   if words.filter({ $0 == "|" }).count >= 2 {

@@ -4,6 +4,8 @@ import Testing
 
 @Test func searchExcerptsKeepValuesAndCleanClippedMarkup() {
   let pairs = [
+    ("…The orchard in June](Orchard%20in%20June.png) > Water", "…The orchard in June Water"),
+    ("look at [the forecast](https://example…", "look at the forecast…"),
     ("![[photo.png|300]] légende", "légende"),
     ("…Balcon]], et la suite est dans [[Hiver]].", "…Balcon, et la suite est dans Hiver."),
     ("## Au jardin Voir [[Jardin]] et [[Basilic…", "Au jardin Voir Jardin et Basilic…"),
