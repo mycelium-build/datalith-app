@@ -19,13 +19,21 @@ import kotlinx.coroutines.delay
 class Notice(val text: String, val error: Boolean, val undo: ((() -> Unit) -> Unit)? = null)
 
 @Composable
-fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = commands.messages) {
+fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = commands.messages, inFiles: Boolean = false) {
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(items.size) {
         while (items.size > 3) items.removeAt(0)
     }
-    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
-        .padding(start = 16.dp, end = 16.dp, bottom = maxOf(commands.findHeight, barClearance))
+    if (items.isEmpty()) return
+    val position = if (inFiles) Modifier.align(Alignment.BottomStart).padding(end = Tokens.barAndroid)
+        .widthIn(max = DrawerDefaults.MaximumDrawerWidth) else Modifier.align(Alignment.BottomCenter)
+    val clearance = if (inFiles) {
+        val scroll = commands.folder.ui.treeScroll
+        val foot by remember(scroll) { derivedStateOf { scroll.layoutInfo.afterContentPadding } }
+        with(androidx.compose.ui.platform.LocalDensity.current) { foot.toDp() } - listBottom() + Tokens.fib8
+    } else commands.findHeight
+    Column(position.fillMaxWidth().safeDrawingPadding()
+        .padding(start = 16.dp, end = 16.dp, bottom = maxOf(clearance, barClearance))
         .centeredWidth(560.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         items.takeLast(3).forEach { notice ->

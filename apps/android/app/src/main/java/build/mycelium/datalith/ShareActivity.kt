@@ -254,7 +254,7 @@ private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Uni
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
             Text("Vault", Modifier.weight(1f))
             Text(all.find { it.uri == tree }?.name ?: "Choose a vault", Modifier.widthIn(max = 190.dp),
-                color = colors.textMuted, maxLines = 1)
+                color = colors.textMuted, style = styles.uiSecondary, maxLines = 1)
             PixelIcon("chevron-down", small = true)
         }
         AppMenu(menu, { menu = false }) {

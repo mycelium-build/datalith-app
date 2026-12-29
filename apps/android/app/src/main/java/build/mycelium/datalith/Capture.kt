@@ -25,8 +25,8 @@ import androidx.compose.ui.window.DialogProperties
 private fun CaptureDialog(
     title: String, close: () -> Unit, confirm: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = colors.surface) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(close) { PixelIcon("close", "Cancel") }

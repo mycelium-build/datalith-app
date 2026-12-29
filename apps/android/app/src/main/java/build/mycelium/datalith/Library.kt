@@ -32,7 +32,7 @@ fun Library(folder: Folder, picker: FolderPicker) {
                 panel = it
             }
             FileDialog(files)
-            Messages(files)
+            Messages(files, inFiles = panel == Panel.Files && !moving)
             IncomingLinkDialog(picker, files)
         }
     }
