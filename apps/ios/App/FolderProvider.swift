@@ -146,8 +146,9 @@ final class FolderProvider: DocumentProvider {
             Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
           }
           let available = values.ubiquitousItemDownloadingError == nil && !Self.needsDownload(child, values)
-          found.append(DocumentInfo(path: path, folder: false,
-            sizeBytes: values.fileSize.flatMap { UInt64(exactly: $0) }, modifiedNs: modified, available: available))
+          let size = values.fileSize.flatMap { UInt64(exactly: $0) }
+          found.append(DocumentInfo(path: path, folder: false, sizeBytes: size, modifiedNs: modified,
+            available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0))
         }
       } catch {
         try Task.checkCancellation()

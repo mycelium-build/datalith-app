@@ -206,3 +206,15 @@ private final class SlowNote: NSObject, NSFilePresenter {
   #expect(restored.source == "Draft")
   #expect(restored.error == .Conflict)
 }
+
+@Test func filesWithSizeAndDateOfferWeakMetadata() throws {
+  let manager = FileManager.default
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try manager.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? manager.removeItem(at: root) }
+  try Data("Sow".utf8).write(to: root.appending(path: "Garden.md"))
+  let provider = try FolderProvider(root: root)
+  let file = try #require(provider.list().first { $0.path == "Garden.md" })
+  try #require(file.sizeBytes == 3 && file.modifiedNs != nil)
+  #expect(file.weakMetadata)
+}
