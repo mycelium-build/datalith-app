@@ -100,16 +100,30 @@ extension BaseKind {
   @ObservationIgnored private(set) var horizontal: CGFloat = 0
   @ObservationIgnored private(set) var vertical: CGFloat = 0
   @ObservationIgnored private(set) var columns: [String: CGFloat] = [:]
-  @ObservationIgnored private var source: String?
+  @ObservationIgnored private var fields: [String] = []
   @ObservationIgnored private(set) var barsHidden = false
 
   var settings: Binding<BaseOptions> {
     Binding(get: { self.options }, set: { self.options = $0 })
   }
 
-  func load(_ source: String) {
-    if let previous = self.source, source != previous { select(nil) }
-    self.source = source
+  func load(columns: [String]) {
+    guard fields != columns else { return }
+    defer { fields = columns }
+    guard !fields.isEmpty else { return }
+    // A changed definition can move or drop columns while the view stays open.
+    func index(_ old: Int) -> Int? {
+      guard fields.indices.contains(old) else { return nil }
+      return columns.firstIndex(of: fields[old])
+    }
+    var filters: [Int: String] = [:]
+    for (old, value) in options.filters {
+      if let key = index(old) { filters[key] = value }
+    }
+    options.filters = filters
+    options.hidden = Set(options.hidden.compactMap(index))
+    options.sort = options.sort.flatMap(index)
+    if let group = options.group, group >= 0 { options.group = index(group) }
   }
 
   func hideBars(_ hide: Bool) { barsHidden = hide }

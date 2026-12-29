@@ -27,6 +27,7 @@ struct CloudVersions: View {
   let navigation: ReaderNavigation
   @Binding var draft: NoteDraft?
   @Binding var saving: Bool
+  let composingTask: Bool
   let available: Bool
   let refresh: (Bool) -> Void
   @Environment(\.scenePhase) private var phase
@@ -45,6 +46,7 @@ struct CloudVersions: View {
       .task(id: active) {
         if active { await observe() }
       }
+      .onChange(of: composingTask) { if !composingTask { check += 1 } }
       .onChange(of: draft == nil) { check += 1 }
       .onChange(of: draft?.error) { if draft?.error == nil { check += 1 } }
       .task(id: active ? check : 0) {
@@ -75,6 +77,7 @@ struct CloudVersions: View {
       guard !Task.isCancelled else { return }
       NSFileCoordinator.addFilePresenter(observer)
       defer { NSFileCoordinator.removeFilePresenter(observer) }
+      if check > 0 { notice = .change }
       check += 1
       for await event in events.stream {
         switch event {
@@ -107,7 +110,7 @@ struct CloudVersions: View {
         if next != nil { check += 1 }
         return
       }
-      guard let pair = next else { return }
+      guard !composingTask, let pair = next else { return }
       await present(pair)
     } catch {
       if !Task.isCancelled { failure = error.localizedDescription }
@@ -196,13 +199,14 @@ extension VersionObserver.Event {
     let versions = try await pending {
       try await Task.detached { try folder.provider.conflicts(entry.path) }.value
     }
-    guard case .change = self, versions.isEmpty, entry.icon == "note", !editing() else { return versions }
+    guard case .change = self, versions.isEmpty, !editing() else { return versions }
     // A provider can notify the presenter before its coordinated read sees the new bytes.
     try await Task.sleep(for: .milliseconds(250))
-    let previous = reader.document?.source?.text
+    guard let previous = reader.document?.fileText, reader.document?.entry == entry else { return versions }
     let updated = try? await Task.detached { try OpenDocument(entry: entry, folder: folder) }.value
     if !Task.isCancelled, !editing(), let updated, reader.document?.entry == entry,
-      reader.document?.source?.text == previous, updated.source?.text != previous {
+      reader.document?.fileText?.utf8.elementsEqual(previous.utf8) == true,
+      let text = updated.fileText, !text.utf8.elementsEqual(previous.utf8) {
       reader.update(updated)
     }
     return versions

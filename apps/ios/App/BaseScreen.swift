@@ -201,7 +201,6 @@ struct BaseScreen: View {
 
   private func load() async {
     issue = nil
-    place.load(source)
     if !place.options.query.isEmpty { finding = true }
     let request = folder.catalog.graphView(source: source, selectedName: place.name)
     while request.state() == .loading && !Task.isCancelled {
@@ -211,6 +210,7 @@ struct BaseScreen: View {
     let result = await Task.detached { BaseSnapshot(request) }.value
     if Task.isCancelled { request.cancel(); return }
     moving = false
+    if let result { place.load(columns: result.info.columns.map(\.source)) }
     data = result
     if let error = request.issue() {
       issue = "Line \(error.line) · \(error.message)"

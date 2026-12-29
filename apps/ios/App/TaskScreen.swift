@@ -54,6 +54,7 @@ struct TaskScreen: View {
     .onChange(of: draft) { _, value in
       if let value { storedDraft.save(value) }
     }
+    .onChange(of: source) { old, new in writes.refresh(from: old, to: new) }
     .onChange(of: draft?.target?.line) { _, _ in revealEditor() }
     .scrollPosition($position)
     .task(id: inserted) { await showNewTask() }
@@ -70,7 +71,7 @@ struct TaskScreen: View {
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars) { finding = true })
     .safeAreaBar(edge: .bottom, spacing: 0) { bottom }
     .documentTools(layout, tabletToolbar) { tools }
-    .preference(key: FileEditorBusy.self, value: draft != nil || filtering || writes.pending != nil)
+    .preference(key: FileEditorBusy.self, value: filtering || writes.pending != nil)
     .preference(key: TaskComposerPresented.self, value: draft != nil)
     .onChange(of: failure) { if failure != nil { Feedback.reject() } }
     .alert("Couldn’t Save Task", isPresented: errorAlert) { retry } message: {
@@ -79,7 +80,8 @@ struct TaskScreen: View {
   }
 
   private func rows(_ list: TaskList) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let target = draftLine
+    return VStack(alignment: .leading, spacing: 0) {
       if finding {
         FindInView(query: $query) { finding = false }.padding(.bottom, Tokens.fib13)
       }
@@ -91,13 +93,13 @@ struct TaskScreen: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(list.rows.map { IdentifiedTask(row: $0, id: writes.id(for: $0.line)) }) { task in
           let row = task.row
-          TaskLine(row: preview(row), collapsed: collapsed.contains(row.line),
+          TaskLine(row: target == row.line ? preview(row) : row, collapsed: collapsed.contains(row.line),
             toggle: { toggle(row) },
             edit: { draft = NewTask(editing: row, source: current) },
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
             .disabled(folder.readOnly || draft != nil)
             .background {
-              if draft?.target?.line == row.line {
+              if target == row.line {
                 Colors.selection.overlay(alignment: .leading) { Colors.accent.frame(width: Tokens.fib3) }
               } else if glowing && inserted == task.id {
                 Colors.accent.opacity(0.25)
@@ -117,8 +119,14 @@ struct TaskScreen: View {
     .frame(maxWidth: Tokens.measure)
   }
 
+  private var draftLine: UInt64? {
+    guard let target = draft?.target else { return nil }
+    if target.original == current { return target.line }
+    return target.fields()?.line(in: current)
+  }
+
   private func preview(_ row: TaskRow) -> TaskRow {
-    guard let draft, draft.editing, draft.target?.line == row.line else { return row }
+    guard let draft, draft.editing else { return row }
     var preview = row
     preview.description = draft.title
     preview.priority = draft.priority
@@ -258,7 +266,7 @@ struct TaskScreen: View {
 
   private func revealEditor() {
     if glowing, let inserted { position.scrollTo(id: inserted, anchor: .center) }
-    else if let line = draft?.target?.line { position.scrollTo(id: writes.id(for: line), anchor: .center) }
+    else if let line = draftLine { position.scrollTo(id: writes.id(for: line), anchor: .center) }
   }
 
   private func showNewTask() async {
@@ -362,7 +370,14 @@ final class TaskWrites {
     line < lineIDs.count ? lineIDs[Int(line)] : nextID + (line - UInt64(lineIDs.count))
   }
 
+  private var tracked: String?
+
+  func refresh(from old: String, to new: String) {
+    if pending == nil && tracked != new { keepIdentities(from: old, to: new) }
+  }
+
   private func keepIdentities(from old: String, to new: String) {
+    tracked = new
     let before = old.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     let after = new.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     guard before.count != after.count else { return }

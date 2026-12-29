@@ -10,6 +10,14 @@ struct OpenDocument {
   let entry: Entry
   let content: Content
   let headings: [Heading]?
+  var fileText: String? {
+    switch content {
+    case .note(let note): note.text
+    case .text(let text): text
+    case .image: nil
+    }
+  }
+
   var pendingText: String? {
     guard case .note(let note) = content, note.waitingForIndex else { return nil }
     return note.text

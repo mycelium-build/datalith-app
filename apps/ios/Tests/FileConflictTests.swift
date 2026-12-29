@@ -109,3 +109,51 @@ import Testing
   _ = try await event.inspect(entry, in: folder, reader: reader) { true }
   #expect(reader.document?.source?.text == "Sun")
 }
+
+@MainActor @Test func changesReloadTaskAndBaseTabsWithoutReplacingTheirState() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let examples = [
+    ("Garden.todotxt", "Sow +Garden\n", "Water +Garden\nSow +Garden\n"),
+    ("Plants.base", "views:\n  - type: table\n    name: Seeds\n", "views:\n  - type: table\n    name: Seeds\n    limit: 3\n")
+  ]
+  for (path, initial, _) in examples { try Data(initial.utf8).write(to: root.appending(path: path)) }
+  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  for (path, initial, changed) in examples {
+    let entry = try #require(folder.files[path])
+    var tabs = NoteTabs()
+    tabs.open(try OpenDocument(entry: entry, folder: folder), for: .open(entry))
+    let reader = ReaderNavigation(tabs: tabs)
+    let id = reader.tabs.current.id
+    let place = reader.tabs.current.base
+    place.select("Seeds")
+    place.load(columns: ["file.name", "file.folder"])
+    place.settings.wrappedValue.filters[1] = "Garden"
+    place.scrollY(74)
+    place.settings.wrappedValue.query = "Sow"
+    try Data(changed.utf8).write(to: root.appending(path: path), options: .atomic)
+    _ = try await VersionObserver.Event.change.inspect(entry, in: folder, reader: reader) { false }
+    guard case .text(let current) = reader.document?.content else { Issue.record("Missing content"); return }
+    #expect(current == changed)
+    #expect(reader.tabs.current.id == id)
+    reader.tabs.current.base.load(columns: ["file.folder", "file.name"])
+    #expect(reader.tabs.current.base.name == "Seeds")
+    #expect(reader.tabs.current.base.options.filters == [0: "Garden"])
+    #expect(reader.tabs.current.base.vertical == 74)
+    #expect(reader.tabs.current.base.options.query == "Sow")
+    if entry.icon == "todo" {
+      let filters = TaskFilters(project: "+Garden")
+      let first = try #require(filters.list(initial, collapsed: [], query: "", doneLast: false).rows.first)
+      var draft = NewTask(editing: first, source: initial)
+      draft.text = "Sow basil"
+      let writes = TaskWrites()
+      let id = writes.id(for: first.line)
+      writes.refresh(from: initial, to: current)
+      let moved = try #require(draft.target?.fields()?.line(in: current))
+      #expect(moved == 1)
+      #expect(writes.id(for: moved) == id)
+      #expect(draft.editedFields()?.apply(to: current) == "Water +Garden\nSow basil +Garden\n")
+    }
+  }
+}
