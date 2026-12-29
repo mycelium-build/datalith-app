@@ -155,8 +155,7 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         try {
             if (nameOf(uri) != name) throw VaultException.Conflict()
             if (!folder) {
-                resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
-                if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
+                overwrite(uri, data)
             }
             return uri
         } catch (failure: Throwable) {
@@ -189,6 +188,11 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         val name = path.substringAfterLast('/')
         val directory = path.substringBeforeLast('/', "").split('/').filter { it.isNotEmpty() }
             .fold(root) { folder, part -> child(folder, part) ?: throw VaultException.Unavailable() }
+        if (op.has("upload")) {
+            recoverUpload(op, directory, name)
+            journal.finish()
+            return
+        }
         val listing = siblings(directory)
         val draft = child(listing, op.getString("draft"))
         val backup = child(listing, op.getString("backup"))
@@ -224,9 +228,46 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
             .first { key(it) !in taken }
     }
 
+    private fun overwrite(uri: Uri, data: ByteArray) {
+        resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
+        if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
+    }
+
+    private fun upload(path: String, uri: Uri, expected: ByteArray, data: ByteArray) {
+        if (!bytes(uri).contentEquals(expected)) throw VaultException.Conflict()
+        journal.beginUpload(path, uri, expected, data)
+        if (!bytes(uri).contentEquals(expected)) {
+            journal.finish()
+            throw VaultException.Conflict()
+        }
+        overwrite(uri, data)
+        journal.finish()
+    }
+
+    private fun recoverUpload(op: JSONObject, directory: Uri, name: String) {
+        val path = op.getString("path")
+        val data = journal.uploadBytes(op)
+        val current = child(directory, name)
+        if (current == null) {
+            children[path] = stage(directory, name, false, data)
+            return
+        }
+        if (nameOf(current) != name) throw VaultException.Conflict()
+        val actual = bytes(current)
+        children[path] = current
+        if (actual.contentEquals(data)) return
+        val partial = actual.size < data.size && actual.indices.all { actual[it] == data[it] }
+        if (current.toString() == op.getString("upload") && (partial || digest(actual) == op.optString("old"))) {
+            overwrite(current, data)
+        } else {
+            stage(directory, freeName(directory, name), false, data)
+        }
+    }
+
     override fun write(path: String, expected: ByteArray, data: ByteArray) = mutating {
         if (!preservesName(path)) throw VaultException.ReadOnly()
         val original = checked(path)
+        if (!local) return@mutating upload(path, original, expected, data)
         val backup: Uri
         val installed: Uri
         val op = journal.begin(path, expected, data)
@@ -237,10 +278,10 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
             backup = renamed(original, op.getString("backup"))
             if (!bytes(backup).contentEquals(expected)) throw VaultException.Conflict()
             // ExternalStorageProvider resolves collisions with buildUniqueFile. renamed()
-            // rejects and rolls back an adjusted name. Other providers need a fresh listing.
-            if ((!local || original == backup) && lookup(path) != null) throw VaultException.Conflict()
+            // rejects and rolls back an adjusted name.
+            if (original == backup && lookup(path) != null) throw VaultException.Conflict()
             installed = renamed(staged, path.substringAfterLast('/'))
-            if (local && installed != original) throw VaultException.Conflict()
+            if (installed != original) throw VaultException.Conflict()
             children[path] = installed
         } catch (failure: Throwable) {
             // The caller still has this text. Only a kill leaves the draft to the journal.
@@ -267,6 +308,17 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         val name = path.substringAfterLast('/')
         if (folder || data.isEmpty()) {
             children[path] = stage(directory, name, folder, data)
+            return@mutating
+        }
+        if (!local) {
+            journal.beginUpload(path, null, null, data)
+            val created = DocumentsContract.createDocument(resolver, directory, "application/octet-stream", name)
+                ?: throw VaultException.Unavailable()
+            if (nameOf(created) != name) throw VaultException.Conflict()
+            journal.bindUpload(created)
+            overwrite(created, data)
+            children[path] = created
+            journal.finish()
             return@mutating
         }
         val op = journal.begin(path, null, data)
@@ -305,7 +357,7 @@ class SafProvider(context: Context, val tree: Uri) : DocumentProvider {
         val uri = checked(path)
         val op = journal.begin(path, expected, null)
         try {
-            val staged = renamed(uri, op.getString("backup"))
+            val staged = if (local) renamed(uri, op.getString("backup")) else uri
             val unchanged = if (expected != null) bytes(staged).contentEquals(expected) else siblings(staged).isEmpty()
             if (!unchanged) throw VaultException.Conflict()
             remove(staged)

@@ -28,6 +28,7 @@ internal class FileJournal(private val directory: File, tree: Uri) {
     private val key = digest(tree.toString().toByteArray())
     private val record = File(directory, "$key.json")
     private val removed = File(directory, "$key.bin")
+    private val incoming = File(directory, "$key.incoming")
     private val partial = File(directory, "$key.new")
 
     /** Without [data], a delete. It keeps the bytes until [finish], for a kill after the removal. */
@@ -42,6 +43,25 @@ internal class FileJournal(private val directory: File, tree: Uri) {
         if (hash == null && expected != null) replace(removed, expected)
         replace(record, op.toString().toByteArray())
         return op
+    }
+
+    fun beginUpload(path: String, uri: Uri?, expected: ByteArray?, data: ByteArray) {
+        check(!record.exists())
+        directory.mkdirs()
+        if (expected != null) replace(removed, expected)
+        replace(incoming, data)
+        val op = JSONObject().put("path", path).put("upload", uri?.toString().orEmpty())
+            .put("old", expected?.let(::digest)).put("new", digest(data))
+        replace(record, op.toString().toByteArray())
+    }
+
+    fun bindUpload(uri: Uri) {
+        val op = checkNotNull(pending()).put("upload", uri.toString())
+        replace(record, op.toString().toByteArray())
+    }
+
+    fun uploadBytes(op: JSONObject): ByteArray = incoming.readBytes().also {
+        if (digest(it) != op.getString("new")) throw IOException(incoming.name)
     }
 
     // The rename is atomic: a kill leaves the whole file or none.
@@ -60,6 +80,7 @@ internal class FileJournal(private val directory: File, tree: Uri) {
     /** The record goes first: without it the other files mean nothing. */
     fun finish() {
         if (!record.delete() && record.exists()) throw IOException(record.name)
+        incoming.delete()
         removed.delete()
         partial.delete()
     }

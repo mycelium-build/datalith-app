@@ -1,0 +1,71 @@
+package build.mycelium.datalith
+
+import build.mycelium.datalith.core.VaultException
+import org.junit.Assert.*
+import org.junit.Test
+
+class CloudSaveTest : CloudFixture() {
+    @Test fun delayedUploadUpdatesTheSameDocument() {
+        val files = open()
+        val original = files.uri("Note.md")
+        files.write("Note.md", old, next)
+        assertArrayEquals(next, files.read("Note.md"))
+        val remote = cloud("flush")
+        assertEquals("Second", remote.getString("Note.md"))
+        assertEquals(setOf("Note.md"), remote.keySet())
+        assertEquals(original, files.uri("Note.md"))
+        assertNull(journal.pending())
+    }
+
+    @Test fun staleListingAfterRenameCannotBlockSaving() {
+        val files = open()
+        cloud("lag")
+        files.write("Note.md", old, next)
+        assertEquals("Second", cloud("flush").getString("Note.md"))
+    }
+
+    @Test fun anExternalEditIsNeverOverwritten() {
+        val files = open()
+        cloud("outside")
+        assertThrows(VaultException.Conflict::class.java) { files.write("Note.md", old, next) }
+        assertEquals("Outside", files.read("Note.md").decodeToString())
+    }
+
+    @Test fun interruptedUploadRecoversAfterReopening() {
+        val files = open()
+        cloud("cut")
+        assertTrue(runCatching { files.write("Note.md", old, next) }.isFailure)
+        assertNotNull(journal.pending())
+        cloud("online")
+        assertArrayEquals(next, open().read("Note.md"))
+        assertEquals("Second", cloud("flush").getString("Note.md"))
+        assertNull(journal.pending())
+    }
+
+    @Test fun createUploadsToItsFinalName() {
+        val files = open()
+        files.create("New.md", false, next)
+        val remote = cloud("flush")
+        assertEquals("Second", remote.getString("New.md"))
+        assertEquals(setOf("Note.md", "New.md"), remote.keySet())
+    }
+
+    @Test fun deleteDoesNotRequireRenamePermission() {
+        cloud("fixed")
+        val files = open()
+        files.delete("Note.md", old)
+        assertTrue(cloud("flush").isEmpty)
+    }
+
+    @Test fun recoveryKeepsAnOutsideEditAndACopyOfTheDraft() {
+        val files = open()
+        cloud("cut")
+        assertTrue(runCatching { files.write("Note.md", old, next) }.isFailure)
+        cloud("online")
+        cloud("outside")
+        val reopened = open()
+        assertEquals("Outside", reopened.read("Note.md").decodeToString())
+        assertArrayEquals(next, reopened.read("Note 1.md"))
+        assertNull(journal.pending())
+    }
+}
