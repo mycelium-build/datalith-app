@@ -73,15 +73,46 @@ struct BaseScreen: View {
   }
 
   private func rows(_ size: CGSize, underBar: CGFloat) -> some View {
+    Group {
+      if let data, data.view.kind == .table {
+        // The lazy stack needs the vertical viewport as its nearest scroll view.
+        ScrollView(.horizontal) {
+          verticalRows(size, underBar: underBar)
+        }
+        .modifier(BaseScroll(view: data.view.name, horizontal: true, offset: place.horizontal, remember: place.scrollX))
+        .onScrollPhaseChange { _, phase in
+          if phase == .interacting { finishCell {} }
+        }
+      } else {
+        verticalRows(size, underBar: underBar)
+      }
+    }
+    .onChange(of: cell?.key) { _, value in if value == nil { cellY = nil } }
+    .safeAreaInset(edge: .bottom) {
+      if let cell {
+        BaseCellActions(edit: cell, cancel: { setCell(nil) }, submit: { finishCell {} })
+          .id(ObjectIdentifier(cell))
+          .padding(.bottom, layout.inputBottom)
+      }
+    }
+  }
+
+  private func verticalRows(_ size: CGSize, underBar: CGFloat) -> some View {
     let table = data?.view.kind == .table
     let pinned = table ? top : 0
     let board = data?.view.kind == .kanban
     return ScrollView {
       VStack(alignment: .leading, spacing: Tokens.fib13) {
-        if finding {
-          FindInView(query: place.settings.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
+        VStack(alignment: .leading, spacing: Tokens.fib13) {
+          if finding {
+            FindInView(query: place.settings.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
+          }
+          header(data)
         }
-        header(data)
+        .frame(width: size.width, alignment: .leading)
+        .visualEffect { view, proxy in
+          view.offset(x: table ? -proxy.frame(in: .scrollView(axis: .horizontal)).minX : 0)
+        }
         if let data {
           BaseRows(data: data, place: place, options: place.settings, edit: cell, vault: folder.vault, select: { key in
             guard key != cell?.key else { return }
@@ -112,14 +143,6 @@ struct BaseScreen: View {
     }, onDrag: { finishCell {} }) {
       finding = true
     })
-    .onChange(of: cell?.key) { _, value in if value == nil { cellY = nil } }
-    .safeAreaInset(edge: .bottom) {
-      if let cell {
-        BaseCellActions(edit: cell, cancel: { setCell(nil) }, submit: { finishCell {} })
-          .id(ObjectIdentifier(cell))
-          .padding(.bottom, layout.inputBottom)
-      }
-    }
   }
 
   private func header(_ snapshot: BaseSnapshot?) -> some View {

@@ -72,12 +72,12 @@ struct BaseRows: View {
 
   private func table(_ sections: [BaseSection], _ grid: [GridItem]) -> some View {
     let visible = columns
-    return ScrollView(.horizontal) {
+    return VStack(spacing: 0) {
+      line(nil, visible).zIndex(2)
+        .visualEffect { view, proxy in
+          view.offset(y: max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY))
+        }
       LazyVStack(spacing: 0) {
-        line(nil, visible).zIndex(2)
-          .visualEffect { view, proxy in
-            view.offset(y: max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY))
-          }
         ForEach(sections) { section in
           group(section, grid).frame(width: width, alignment: .leading)
             .visualEffect { view, proxy in
@@ -89,14 +89,10 @@ struct BaseRows: View {
           }
         }
       }
-      .id(visible)
-      .id(data.view.name)
-      .frame(minWidth: width, alignment: .leading)
     }
-    .modifier(BaseScroll(view: data.view.name, horizontal: true, offset: place.horizontal, remember: place.scrollX))
-    .onScrollPhaseChange { _, phase in
-      if phase == .interacting { endEditing() }
-    }
+    .id(visible)
+    .id(data.view.name)
+    .frame(minWidth: width, alignment: .leading)
   }
 
   private func line(_ row: BaseRecord?, _ columns: [Int]) -> some View {
