@@ -242,3 +242,25 @@ private final class SlowNote: NSObject, NSFilePresenter {
   #expect(results == [[], [path]])
   #expect(!folder.searchIncomplete)
 }
+
+@Test func materializedFilesSkipDownloadStatusDuringOpen() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  for name in ["Tree.md", "Field.md", "List.todotxt"] {
+    try Data("Expedition".utf8).write(to: root.appending(path: name))
+  }
+  let requests = Mutex(0)
+  let provider = try FolderProvider(root: root) { file, values in
+    try FolderProvider.needsDownload(file, values) { url in
+      requests.withLock { $0 += 1 }
+      return try FolderProvider.downloadStatus(url)
+    }
+  }
+  try await provider.download { _, _ in }
+  let folder = try OpenFolder(root: root, provider: provider)
+  try await folder.prepareSearch()
+  #expect(try folder.catalog.search(query: "Expedition").count == 3)
+  #expect(!folder.searchIncomplete)
+  #expect(requests.withLock { $0 } == 0)
+}
