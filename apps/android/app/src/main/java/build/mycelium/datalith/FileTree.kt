@@ -162,10 +162,11 @@ private fun DestinationTree(files: FileCommands, entry: Entry) {
                 selected?.let { files.relocate(entry, parent = it) }
             }
         }
-        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+        ListWithControls(Modifier.weight(1f).fillMaxWidth().padding(top = Tokens.fib8), controls = {
+            val surface = if (colors.dark) colors.surfaceControl else colors.surface
             TextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = Tokens.fib8), placeholder = { Text("Find a folder") },
                 leadingIcon = { PixelIcon("search") }, singleLine = true,
-                keyboardOptions = searchKeyboard, colors = findColors(), shape = androidx.compose.foundation.shape.CircleShape)
+                keyboardOptions = searchKeyboard, colors = findColors(surface), shape = androidx.compose.foundation.shape.CircleShape)
         }) { bottom ->
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
                 if (folder.name.contains(query.trim(), true)) item {
@@ -195,7 +196,7 @@ private fun DestinationRow(
     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
         .background(if (chosen) colors.selection else Color.Transparent)
         .clickable(enabled = enabled, onClick = choose).padding(start = Tokens.fib8 + Tokens.fib21 * depth),
-        horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib13), verticalAlignment = Alignment.CenterVertically) {
         PixelIcon(if (expanded && children) "folder-open" else "folder", tint = color)
         Column(Modifier.weight(1f)) {
             Text(name, color = color, style = styles.ui)

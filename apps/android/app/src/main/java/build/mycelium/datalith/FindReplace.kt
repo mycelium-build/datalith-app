@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.EditorChange
 
 private class Hit(color: Int) : BackgroundColorSpan(color)
@@ -58,12 +60,14 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
             files.notifyUser("${matches.size} $label", false)
         }
     }
-    Column(Modifier.onSizeChanged { files.findHeight = with(density) { it.height.toDp() } }.padding(Tokens.fib8), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+    Column(Modifier.onSizeChanged { files.findHeight = with(density) { it.height.toDp() } }.padding(horizontal = 16.dp, vertical = Tokens.fib8),
+        verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
                 keyboardOptions = searchKeyboard,
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { step(1) }),
                 singleLine = true, placeholder = { Text("Find") }, shape = CircleShape, colors = findColors())
+            Spacer(Modifier.width(Tokens.fib8))
             Text(if (current == null) "0/0" else "${results.position(matches) + 1}/${matches.size}", style = styles.caption)
             IconButton({ step(-1) }, enabled = current != null) { PixelIcon("chevron-up", "Previous") }
             IconButton({ step(1) }, enabled = current != null) { PixelIcon("chevron-down", "Next") }
@@ -113,8 +117,8 @@ private fun SourceField.reveal(range: IntRange) {
 }
 
 @Composable
-fun findColors() = TextFieldDefaults.colors(
-    focusedContainerColor = colors.surfaceControl, unfocusedContainerColor = colors.surfaceControl,
+fun findColors(surface: Color = colors.surfaceControl) = TextFieldDefaults.colors(
+    focusedContainerColor = surface, unfocusedContainerColor = surface,
     focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
     unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
 )

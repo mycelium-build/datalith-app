@@ -18,7 +18,9 @@ internal fun AppMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     DropdownMenu(expanded, onDismissRequest, modifier, offset = offset, scrollState = scrollState,
-        shape = MaterialTheme.shapes.large, containerColor = colors.surfaceControl, content = content)
+        shape = MaterialTheme.shapes.large, containerColor = colors.surfaceControl) {
+        MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = styles.ui)) { content() }
+    }
 }
 
 @Composable
@@ -31,7 +33,7 @@ private fun FilterMenu(close: () -> Unit, content: @Composable (String, (String)
 
 @Composable
 fun MenuPage(title: String, back: () -> Unit) {
-    DropdownMenuItem({ Text(title, style = styles.uiStrong) }, back, Modifier.fillMaxWidth(),
+    DropdownMenuItem({ Text(title, style = styles.ui) }, back, Modifier.fillMaxWidth(),
         leadingIcon = { PixelIcon("chevron-left", "Back", small = true) })
     HorizontalDivider()
 }

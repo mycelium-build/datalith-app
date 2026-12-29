@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.text.*
@@ -70,14 +71,14 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
         loading = false
     }
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar) {
-        Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height).padding(horizontal = Tokens.fib13)) {
+        Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height)) {
             val state = remember(displayed) { LazyListState() }
             ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
                 TextField(query, {
                     query = it
                     folder.ui.lastSearch = it.text
                     if (it.text.isNotEmpty()) raised = true
-                }, Modifier.fillMaxWidth().padding(vertical = Tokens.fib8).focusRequester(focus),
+                }, Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8).focusRequester(focus),
                     keyboardOptions = searchKeyboard,
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
                     singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
@@ -93,9 +94,9 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                         }) { PixelIcon("close", if (query.text.isEmpty()) "Close search" else "Clear search") }
                     })
             }) { bottom ->
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom), state = state) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Tokens.fib13, bottom = bottom), state = state) {
                     if (term.isEmpty()) {
-                        item { Text("Recents", Modifier.padding(Tokens.fib13), style = styles.uiSection) }
+                        item { Text("Recents", Modifier.padding(horizontal = Tokens.marginAndroid).padding(bottom = Tokens.fib13), style = styles.uiSection) }
                         items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
                             NameResult(entry, term) { show(entry, null) }
                         }
@@ -104,9 +105,15 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                             if (row.hit != null) SearchResult(row.hit, displayed) { open(row) }
                             else NameResult(row.entry, displayed) { open(row) }
                         }
-                        if (loading && rows.isEmpty()) item { LinearProgressIndicator() }
-                        else if (error != null) item { Text(error.orEmpty(), color = colors.danger) }
-                        else if (rows.isEmpty()) item { Text("No Results") }
+                        if (rows.isEmpty()) item {
+                            Box(Modifier.padding(horizontal = Tokens.marginAndroid)) {
+                                when {
+                                    loading -> LinearProgressIndicator()
+                                    error != null -> Text(error.orEmpty(), color = colors.danger)
+                                    else -> Text("No Results")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -118,20 +125,28 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
 @Composable
 private fun NameResult(entry: Entry, term: String, open: () -> Unit) {
     ListItem(onClick = open, leadingContent = { PixelIcon(entry.icon) },
-        supportingContent = { Text(entry.parent) }) { Text(matchedName(entry.displayTitle, term)) }
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        contentPadding = PaddingValues(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8),
+        supportingContent = if (entry.parent.isEmpty()) null else ({ Text(entry.parent) })
+    ) { Text(matchedName(entry.displayTitle, term)) }
+    HorizontalDivider(color = colors.hairline)
 }
 
 @Composable
 private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
     val tint = colors.highlight
-    val snippet = remember(hit, tint) {
+    val ink = colors.text
+    val snippet = remember(hit, tint, ink) {
         val raw = buildAnnotatedString {
             append(hit.snippet)
-            hit.highlights.forEach { addStyle(SpanStyle(background = tint), it.start.toInt(), it.end.toInt()) }
+            hit.highlights.forEach { addStyle(SpanStyle(background = tint, color = ink), it.start.toInt(), it.end.toInt()) }
         }
         readableExcerpt(raw, hit.item.icon)
     }
-    ListItem(onClick = open, leadingContent = { PixelIcon(hit.item.icon) }, trailingContent = {
+    ListItem(onClick = open, leadingContent = { PixelIcon(hit.item.icon) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        contentPadding = PaddingValues(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8),
+        trailingContent = {
         val tint = when {
             hit.displayScore >= 66u -> colors.prioCInk
             hit.displayScore >= 33u -> colors.prioBInk

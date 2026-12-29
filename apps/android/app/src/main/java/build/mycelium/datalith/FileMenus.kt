@@ -132,7 +132,7 @@ private fun NameDialog(title: String, before: String, close: () -> Unit, submit:
             TextField(input, { input = it }, Modifier.focusRequester(focus), singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (valid) submit(name) }),
-                label = { Text("Name") }, shape = MaterialTheme.shapes.medium, colors = findColors())
+                label = { Text("Name") }, shape = MaterialTheme.shapes.medium, colors = findColors(colors.surface))
             if (name.isNotEmpty() && error != null) Text(error, style = styles.caption, color = colors.danger)
         }
     }, confirmButton = {
