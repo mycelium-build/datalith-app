@@ -198,12 +198,12 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
 fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
     val summaries = summaryColumns(actions.data)
     LazyColumn(Modifier.fillMaxSize(), state = scroll,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = pageBottom()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = pageBottom()),
+        verticalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
         sections.forEach { section ->
             if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
             if (section.name !in options.collapsed) items(section.rows.chunked(2)) { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
                     pair.forEach { row ->
                         Box(Modifier.weight(1f)) { RecordCard(actions, row, options) }
                     }
@@ -265,23 +265,33 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
         }
     }
     val find = LocalFind.current
-    Column(Modifier.width(width).fillMaxHeight().then(tint).padding(start = 10.dp, top = 10.dp, end = 10.dp).pointerInput(scroll, find) {
+    Column(Modifier.width(width).fillMaxHeight().then(tint).pointerInput(scroll, find) {
         awaitEachGesture {
             awaitFirstDown(false, PointerEventPass.Initial)
             find.insideColumn()
         }
     }) {
-        Text(section.name + "  " + rows.size, Modifier.padding(bottom = 10.dp), style = styles.uiStrong)
-        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+        Row(Modifier.padding(Tokens.fib13), horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+            Text(section.name, Modifier.weight(1f, fill = false), style = styles.uiStrong)
+            Text(rows.size.toString(), style = styles.uiStrong)
+        }
+        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controlsColor = colors.surfaceSidebar, controls = {
             if (column != null && board != null && board.createReason == null && actions.writable) {
-                TextButton({ actions.writer.newCard(actions, column) }, enabled = !actions.writer.busy,
-                    colors = ButtonDefaults.textButtonColors(containerColor = colors.surfaceSidebar)) {
-                    PixelIcon("plus", small = true)
-                    Text("  New")
-                }
+                NewCardButton(!actions.writer.busy) { actions.writer.newCard(actions, column) }
             }
             Spacer(Modifier.height(barClearance))
         }) { bottom -> BoardRows(actions, section, options, drag, target, scroll, bottom) }
+    }
+}
+
+@Composable
+private fun NewCardButton(enabled: Boolean, create: () -> Unit) {
+    Row(Modifier.fillMaxWidth()
+        .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = create)
+        .heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.fib13),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+        PixelIcon("plus", small = true)
+        Text("New", style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -309,7 +319,7 @@ fun CardBody(actions: BaseActions, row: BaseRecord, options: BaseOptions, modifi
         colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.text)) {
         val path = (row.image as? Destination.Local)?.path
         if (path != null) key(path) { Cover(actions, path, row.path) }
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(Tokens.fib13)) {
             Text(row.cells.getOrNull(data.first)?.text.orEmpty().ifEmpty { row.path.substringAfterLast('/') },
                 style = styles.uiStrong, maxLines = 3, overflow = TextOverflow.Ellipsis)
             row.cells.forEachIndexed { index, cell ->
@@ -376,8 +386,8 @@ private fun BoardRows(actions: BaseActions, section: Section, options: BaseOptio
         else rows.toMutableList<BaseRecord?>().apply { add(index, null) }
     }
     val motion = MaterialTheme.motionScheme
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
         items(display, key = { it?.path ?: path.orEmpty() }) { row ->
             val modifier = Modifier.animateItem(placementSpec = motion.fastSpatialSpec())
             if (row == null) drag.Slot(modifier)

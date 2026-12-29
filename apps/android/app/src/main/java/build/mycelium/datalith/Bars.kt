@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -176,13 +177,14 @@ internal fun pageBottom() = listBottom() + barClearance
 @Composable
 fun ListWithControls(
     modifier: Modifier,
+    controlsColor: Color = Color.Transparent,
     controls: @Composable ColumnScope.() -> Unit,
     content: @Composable (Dp) -> Unit,
 ) {
     var height by remember { mutableIntStateOf(0) }
     Box(modifier) {
         content(with(LocalDensity.current) { height.toDp() })
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { height = it.height }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(controlsColor).onSizeChanged { height = it.height }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)), content = controls)
     }
 }
