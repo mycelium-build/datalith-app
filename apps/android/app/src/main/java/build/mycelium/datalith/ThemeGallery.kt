@@ -129,7 +129,7 @@ private fun ThemeTile(theme: ThemeVariant, selected: String, choose: () -> Unit)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(theme.name, Modifier.weight(1f), style = styles.uiSecondary)
-            if (selected == theme.name) PixelIcon("check", "Selected", colors.accent, small = true)
+            if (selected == theme.name) SelectionMark("Selected", colors.surface)
         }
     }
 }

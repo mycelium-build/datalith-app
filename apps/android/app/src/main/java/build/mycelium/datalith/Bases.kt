@@ -193,10 +193,11 @@ private fun ViewPicker(data: BaseData, choose: (String) -> Unit) {
             Text(data.view.name, style = styles.uiStrong)
             PixelIcon("chevron-down", "Choose view", small = true)
         }
-        DropdownMenu(menu, { menu = false }) {
+        AppMenu(menu, { menu = false }) {
             data.views.forEach { view ->
                 DropdownMenuItem({ Text(view.name) }, { menu = false; if (view.name != data.view.name) choose(view.name) },
-                    leadingIcon = { PixelIcon(if (view.name == data.view.name) "check" else view.icon) })
+                    leadingIcon = { PixelIcon(view.icon) },
+                    trailingIcon = { if (view.name == data.view.name) SelectionMark() })
             }
         }
     }

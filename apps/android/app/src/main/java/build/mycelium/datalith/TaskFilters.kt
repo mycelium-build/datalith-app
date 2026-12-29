@@ -197,7 +197,7 @@ private fun <T> FilterChoices(values: List<T>, current: T, label: (T) -> String,
                     selectedContainerColor = colors.surfaceControl, selectedContentColor = colors.text),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(30.dp)) { if (checked) PixelIcon("check", small = true) }
+                    Box(Modifier.width(30.dp)) { if (checked) SelectionMark() }
                     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
                         itemVerticalAlignment = Alignment.CenterVertically) {
                         Text(label(item), Modifier.padding(end = 8.dp), style = styles.ui)

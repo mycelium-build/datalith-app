@@ -256,7 +256,7 @@ private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Uni
                 color = colors.textMuted, maxLines = 1)
             PixelIcon("chevron-down", small = true)
         }
-        DropdownMenu(menu, { menu = false }) {
+        AppMenu(menu, { menu = false }) {
             all.forEach { recent ->
                 MenuRow(recent.name + " · " + recent.location, "folder") { menu = false; select(recent.uri) }
             }
@@ -269,7 +269,7 @@ private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Uni
 private fun FolderChoice(children: List<String>, parent: String, choose: (String) -> Unit) {
     var picking by remember(children) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(picking) { picking = false }
-    if (!picking) OptionRow("Folder", parent.ifEmpty { "Root" }) { picking = true }
+    if (!picking) OptionRow("Folder", parent.ifEmpty { "Root" }, inset = false) { picking = true }
     else {
         MenuPage("Folder") { picking = false }
         children.forEach { folder ->

@@ -7,52 +7,59 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 
 @Composable
-fun FilterMenu(close: () -> Unit, content: @Composable (String, (String) -> Unit) -> Unit) {
+internal fun AppMenu(
+    expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset.Zero, scrollState: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DropdownMenu(expanded, onDismissRequest, modifier, offset = offset, scrollState = scrollState,
+        shape = MaterialTheme.shapes.large, containerColor = colors.surfaceControl, content = content)
+}
+
+@Composable
+private fun FilterMenu(close: () -> Unit, content: @Composable (String, (String) -> Unit) -> Unit) {
     var page by remember { mutableStateOf("") }
-    DropdownMenu(true, close, Modifier.width(312.dp), scrollState = remember(page) { ScrollState(0) },
-        shape = MaterialTheme.shapes.large, containerColor = colors.surfaceControl) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            content(page) { page = it }
-        }
+    AppMenu(true, close, Modifier.width(312.dp), scrollState = remember(page) { ScrollState(0) }) {
+        content(page) { page = it }
     }
 }
 
 @Composable
 fun MenuPage(title: String, back: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = back).heightIn(min = Tokens.rowAndroid),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        PixelIcon("chevron-left", "Back", small = true)
-        Text(title, style = styles.uiStrong)
-    }
+    DropdownMenuItem({ Text(title, style = styles.uiStrong) }, back, Modifier.fillMaxWidth(),
+        leadingIcon = { PixelIcon("chevron-left", "Back", small = true) })
     HorizontalDivider()
 }
 
 @Composable
-fun OptionRow(title: String, value: String, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = open).heightIn(min = Tokens.rowAndroid),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = styles.ui)
-        Text(value, Modifier.weight(1f), color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End, style = styles.uiSecondary)
-        PixelIcon("chevron-right", small = true)
-    }
+fun OptionRow(title: String, value: String, inset: Boolean = true, open: () -> Unit) {
+    DropdownMenuItem({
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+            Text(title, style = styles.ui)
+            Text(value, Modifier.weight(1f), color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End, style = styles.uiSecondary)
+        }
+    }, open, Modifier.fillMaxWidth(), trailingIcon = { PixelIcon("chevron-right", small = true) },
+        contentPadding = PaddingValues(horizontal = if (inset) 16.dp else 0.dp))
 }
 
 @Composable
 fun Option(label: String, checked: Boolean, reverse: Boolean? = null, enabled: Boolean = true, toggle: Boolean = false, pick: () -> Unit) {
     val tick = selectionTick()
-    Row(Modifier.fillMaxWidth().semantics { selected = checked }.clickable(enabled) {
+    DropdownMenuItem({ Text(label, style = styles.ui) }, {
         if (toggle || !checked || reverse != null) tick()
         pick()
-    }.heightIn(min = Tokens.rowAndroid), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(30.dp)) { if (checked) PixelIcon("check", tint = colors.accent, small = true) }
-        Text(label, Modifier.weight(1f), color = if (enabled) colors.text else colors.textMuted)
-        if (checked && reverse != null) Text(direction(reverse), color = colors.textMuted, style = styles.uiSecondary)
-    }
+    }, Modifier.fillMaxWidth().semantics { selected = checked }, enabled = enabled, trailingIcon = {
+        if (checked) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
+            if (reverse != null) Text(direction(reverse), color = colors.textMuted, style = styles.uiSecondary)
+            SelectionMark()
+        }
+    })
 }
 
 private fun BaseOptions.filterSummary() = filters.values.joinToString { it.ifBlank { "Empty" } }.ifEmpty { "All" }
@@ -96,8 +103,8 @@ fun BaseMenu(data: BaseData, options: BaseOptions, writable: Boolean, close: () 
                 if (data.view.kind != BaseKind.KANBAN) OptionRow("Group By", groups.getValue(options.group)) { go("Group By") }
                 OptionRow("Columns", (fields.size - options.hidden.size).toString()) { go("Columns") }
                 HorizontalDivider()
-                if (options.active) TextButton({ options.reset(); find.close() }) { Text("Reset") }
-                if (writable) TextButton({ close(); yaml() }) { Text("Edit the YAML File") }
+                if (options.active) DropdownMenuItem({ Text("Reset") }, { options.reset(); find.close() }, Modifier.fillMaxWidth())
+                if (writable) DropdownMenuItem({ Text("Edit the YAML File") }, { close(); yaml() }, Modifier.fillMaxWidth())
             }
         }
     }

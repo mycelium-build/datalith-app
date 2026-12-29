@@ -157,7 +157,7 @@ private fun FindInput(find: ViewFind) {
         TextField(find.query, { find.query = it; find.index = 0 }, Modifier.weight(1f).focusRequester(focus),
             keyboardOptions = searchKeyboard, keyboardActions = KeyboardActions(onSearch = { find.step(1) }),
             enabled = find.visible, singleLine = true, colors = findColors(), shape = androidx.compose.foundation.shape.CircleShape,
-            leadingIcon = { PixelIcon("search", small = true) }, placeholder = { Text("Find") })
+            leadingIcon = { PixelIcon("search") }, placeholder = { Text("Find") })
         if (find.page?.note != null) {
             Text(if (find.current == null) "0/0" else "${find.index + 1}/${find.matches.size}", style = styles.caption)
             IconButton({ find.step(-1) }, enabled = find.matches.isNotEmpty()) { PixelIcon("chevron-up", "Previous") }

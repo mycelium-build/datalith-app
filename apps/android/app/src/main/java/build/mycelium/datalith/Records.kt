@@ -323,7 +323,7 @@ fun CardBody(actions: BaseActions, row: BaseRecord, options: BaseOptions, modifi
 
 @Composable
 private fun MoveCard(actions: BaseActions, row: BaseRecord, current: Int?, destinations: Set<Int>, close: () -> Unit) {
-    DropdownMenu(true, close, shape = MaterialTheme.shapes.large) {
+    AppMenu(true, close) {
         MenuRow("Open", "note") { close(); actions.open(row.path) }
         HorizontalDivider()
         actions.data.groups.forEachIndexed { index, group ->
@@ -331,7 +331,7 @@ private fun MoveCard(actions: BaseActions, row: BaseRecord, current: Int?, desti
                 close()
                 if (index != current) actions.move(row, index)
             }, enabled = !actions.writer.busy && (index == current || index in destinations),
-                trailingIcon = { if (index == current) PixelIcon("check", "Current column") })
+                trailingIcon = { if (index == current) SelectionMark("Current column") })
         }
     }
 }

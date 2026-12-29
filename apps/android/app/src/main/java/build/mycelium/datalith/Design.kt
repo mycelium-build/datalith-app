@@ -85,6 +85,16 @@ fun DatalithTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
+internal fun SelectionMark(label: String? = null, background: Color = colors.surfaceControl) {
+    val tint = when {
+        contrast(colors.accent, background) >= 3f -> colors.accent
+        contrast(colors.textLink, background) >= 3f -> colors.textLink
+        else -> colors.text
+    }
+    PixelIcon("check", label, tint, small = true)
+}
+
+@Composable
 fun ConfirmButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     FilledIconButton(onClick, modifier = Modifier.size(Tokens.barAndroid), enabled = enabled,
         shapes = IconButtonDefaults.shapes(shape = FloatingActionButtonDefaults.shape)) {

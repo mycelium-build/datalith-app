@@ -158,13 +158,14 @@ private fun DestinationTree(files: FileCommands, entry: Entry) {
                 Text("Move " + entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = styles.uiSection)
                 Text(selected?.ifEmpty { folder.name } ?: "Choose a folder", style = styles.caption, maxLines = 1)
             }
-            FilledIconButton({ selected?.let { files.relocate(entry, parent = it) } },
-                enabled = selected != null && !files.busy) { PixelIcon("check", "Confirm move") }
+            ConfirmButton("Confirm move", enabled = selected != null && !files.busy) {
+                selected?.let { files.relocate(entry, parent = it) }
+            }
         }
         ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
             TextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = Tokens.fib8), placeholder = { Text("Find a folder") },
-                leadingIcon = { PixelIcon("search", small = true) }, singleLine = true,
-                keyboardOptions = searchKeyboard, colors = findColors(), shape = MaterialTheme.shapes.extraLarge)
+                leadingIcon = { PixelIcon("search") }, singleLine = true,
+                keyboardOptions = searchKeyboard, colors = findColors(), shape = androidx.compose.foundation.shape.CircleShape)
         }) { bottom ->
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
                 if (folder.name.contains(query.trim(), true)) item {
@@ -200,7 +201,7 @@ private fun DestinationRow(
             Text(name, color = color, style = styles.ui)
             if (searching && '/' in path) Text(path.substringBeforeLast('/'), style = styles.caption, color = colors.textMuted)
         }
-        if (chosen) PixelIcon("check", "Selected", colors.textLink)
+        if (chosen) SelectionMark("Selected", colors.surface)
         if (!searching && children) IconButton(toggle) {
             PixelIcon(if (expanded) "chevron-down" else "chevron-right", "Toggle " + name, small = true)
         }

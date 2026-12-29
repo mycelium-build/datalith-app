@@ -141,7 +141,7 @@ private fun LinkMenu(reader: Reader, run: Inline, offset: DpOffset, close: () ->
     val target = run.link.orEmpty()
     val path = run.path
     val external = target.startsWith("https://") || target.startsWith("http://") || target.startsWith("mailto:")
-    DropdownMenu(true, close, offset = offset) {
+    AppMenu(true, close, offset = offset) {
         MenuRow("Open", if (external) "share" else "link") {
             close()
             when {

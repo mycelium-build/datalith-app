@@ -66,10 +66,10 @@ private fun HeadingMenu(field: SourceField, current: NoteAction?) {
         Text(current?.name ?: "Body")
         PixelIcon("chevron-down", small = true)
     }
-    DropdownMenu(open, { open = false }) {
+    AppMenu(open, { open = false }) {
         listOf(PLAIN, H1, H2, H3, H4, H5).forEach { level ->
             DropdownMenuItem(text = { Text(if (level == PLAIN) "Body" else level.name) },
-                trailingIcon = { if (level == (current ?: PLAIN)) PixelIcon("check", "Selected", colors.textLink) },
+                trailingIcon = { if (level == (current ?: PLAIN)) SelectionMark("Selected") },
                 onClick = { field.action(level); open = false })
         }
     }
@@ -93,7 +93,7 @@ private fun Formatting(field: SourceField, modifier: Modifier) {
             PadKey("braces", "Code block") { field.action(CODE_BLOCK) }
             PadKey("table", "Table") { field.insert("\n|   |   |\n|---|---|\n|   |   |\n") }
             PadKey("plus", "Insert") { more = true }
-            DropdownMenu(more, { more = false }) {
+            AppMenu(more, { more = false }) {
                 DropdownMenuItem(text = { Text("Divider") }, onClick = { field.insert("\n---\n"); more = false })
                 DropdownMenuItem(text = { Text("Web link") }, onClick = {
                     field.insert("[]()")

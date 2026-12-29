@@ -162,7 +162,7 @@ private fun FontList(prefs: Preferences, role: FontRole) {
                 prefs.set("font" + role.name, family)
             }, verticalAlignment = Alignment.CenterVertically) {
                 Text(family, Modifier.weight(1f), fontFamily = FontCatalog.families.getValue(family))
-                if (prefs.font(role) == family) PixelIcon("check", "Selected", colors.accent)
+                if (prefs.font(role) == family) SelectionMark("Selected", colors.surface)
             }
         }
     }

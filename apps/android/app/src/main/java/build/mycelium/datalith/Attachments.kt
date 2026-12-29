@@ -85,7 +85,7 @@ fun RowScope.Attachments(field: SourceField, draft: Draft) {
         }
     }
     Key("paperclip", "Attach") { menu = true }
-    DropdownMenu(menu, { menu = false }) {
+    AppMenu(menu, { menu = false }) {
         MenuRow("Drawing", "pen") { menu = false; drawing = true }
         MenuRow("Scan", "fit") { menu = false; capture(true) }
         MenuRow("Camera", "image") { menu = false; capture(false) }

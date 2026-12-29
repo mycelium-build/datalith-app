@@ -148,7 +148,7 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically) {
                 PixelIcon("book", large = true)
                 Text("  Documentation", Modifier.weight(1f), style = styles.uiStrong)
-                if (picker.folder?.documentation == true) PixelIcon("check", "Current", colors.accent)
+                if (picker.folder?.documentation == true) SelectionMark("Current", colors.surface)
             }
             RecentList(picker) {
                 OpenFolderButton(choose)
@@ -180,7 +180,7 @@ private fun ColumnScope.RecentList(picker: FolderPicker, controls: @Composable C
                         Text(item.name, style = styles.uiStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item.location, color = colors.textMuted, maxLines = 1, style = styles.uiSecondary)
                     }
-                    if (item.uri == picker.selected) PixelIcon("check", "Current", colors.accent, small = true)
+                    if (item.uri == picker.selected) SelectionMark("Current", colors.surface)
                     IconButton({ picker.remove(item.uri) }) { PixelIcon("close", "Remove " + item.name, small = true) }
                 }
                 HorizontalDivider(color = colors.hairline)

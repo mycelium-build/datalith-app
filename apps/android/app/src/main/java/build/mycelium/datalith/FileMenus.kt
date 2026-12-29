@@ -26,8 +26,7 @@ fun CreateButton(includeFolder: Boolean, modifier: Modifier = Modifier) {
     Box(modifier) {
         FloatingActionButton(onClick = { commands.bases.finishCell { open = true } }, containerColor = colors.accent,
             contentColor = colors.textOnAccent) { PixelIcon("plus", "Create") }
-        DropdownMenu(open, { open = false }, containerColor = colors.surfaceControl,
-            shape = MaterialTheme.shapes.large) {
+        AppMenu(open, { open = false }) {
             CreateOptions("", includeFolder) { open = false }
         }
     }
@@ -53,9 +52,7 @@ fun FileMenu(entry: Entry, open: Boolean, dismiss: () -> Unit) {
     val files = LocalFiles.current
     val context = LocalContext.current
     val writable = files.folder.writable
-    DropdownMenu(expanded = open, onDismissRequest = dismiss, modifier = Modifier.widthIn(min = 292.dp),
-            containerColor = colors.surfaceControl,
-            shape = MaterialTheme.shapes.large) {
+    AppMenu(expanded = open, onDismissRequest = dismiss, modifier = Modifier.widthIn(min = 292.dp)) {
         if (writable) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib8), horizontalArrangement = Arrangement.SpaceEvenly) {
                 MenuAction("Rename", "pen") { dismiss(); files.dialog = FileCommand.Rename(entry) }
@@ -132,15 +129,13 @@ private fun NameDialog(title: String, before: String, close: () -> Unit, submit:
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         LaunchedEffect(Unit) { focus.requestFocus() }
         Column {
-            OutlinedTextField(input, { input = it }, Modifier.focusRequester(focus), singleLine = true,
+            TextField(input, { input = it }, Modifier.focusRequester(focus), singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (valid) submit(name) }),
-                label = { Text("Name") })
+                label = { Text("Name") }, shape = MaterialTheme.shapes.medium, colors = findColors())
             if (name.isNotEmpty() && error != null) Text(error, style = styles.caption, color = colors.danger)
         }
     }, confirmButton = {
-        IconButton(onClick = { submit(name) }, enabled = valid) {
-            PixelIcon("check", "Confirm")
-        }
+        TextButton(onClick = { submit(name) }, enabled = valid) { Text("Confirm") }
     }, dismissButton = { TextButton(close) { Text("Cancel") } })
 }

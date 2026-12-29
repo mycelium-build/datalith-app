@@ -31,7 +31,7 @@ private fun CaptureDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(close) { PixelIcon("close", "Cancel") }
                     Text(title, Modifier.weight(1f), style = styles.uiStrong)
-                    IconButton({ confirm?.invoke() }, enabled = confirm != null) { PixelIcon("check", "Attach") }
+                    ConfirmButton("Attach", enabled = confirm != null) { confirm?.invoke() }
                 }
                 content()
             }
