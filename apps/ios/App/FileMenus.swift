@@ -93,7 +93,11 @@ struct FileMenu: View {
       }
       if entry.folder {
         if !commands.readOnly {
-          Menu("Create Here") { CreationItems(parent: entry.path, includeFolder: true) }
+          Menu {
+            CreationItems(parent: entry.path, includeFolder: true)
+          } label: {
+            Label { Text("Create Here") } icon: { Icon.plus.image() }
+          }
         }
       } else {
         item("Open in a New Tab", .plus, .newTab(entry))
@@ -119,7 +123,6 @@ struct FileMenu: View {
 }
 
 struct CreateMenu: View {
-  // The regular glass button adds 7 points on each side of its label.
   let includeFolder: Bool
   var compactMenu = false
   var tabletBar = false
@@ -160,7 +163,7 @@ private struct CreationItems: View {
 
   private func item(_ kind: TextKey, _ title: LocalizedStringKey, _ icon: Icon) -> some View {
     Button { commands?.perform(.create(parent, kind)) } label: {
-      Label { Text(title) } icon: { icon.image() }
+      Label { Text(title) } icon: { icon.image(ink: UIColor(Colors.text)) }
     }
   }
 }

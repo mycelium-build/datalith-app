@@ -320,9 +320,9 @@ private struct DestinationPicker: View {
           ForEach(rows) { item in
             row(item.id, title: item.entry.title, depth: query.isEmpty ? item.depth + 1 : 0)
           }
-        }.padding(.horizontal, Tokens.fib13)
+        }.padding(.horizontal, Tokens.marginIos)
       }
-      .safeAreaInset(edge: .bottom) {
+      .safeAreaBar(edge: .bottom) {
         HStack {
           PixelIcon(.search)
           TextField("Find a Folder", text: $query, prompt: Text("Find a Folder").foregroundStyle(Colors.textMuted))
@@ -335,7 +335,8 @@ private struct DestinationPicker: View {
         .padding(.horizontal, Tokens.fib13)
         .frame(minHeight: Tokens.rowIos)
         .glassEffect()
-        .padding(Tokens.fib13)
+        .padding(.horizontal, Tokens.marginIos)
+        .padding(.vertical, Tokens.fib13)
       }
       .navigationTitle("Move “\(entry.title)”")
       .navigationBarTitleDisplayMode(.inline)
