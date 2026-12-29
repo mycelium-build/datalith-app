@@ -38,9 +38,9 @@ struct BaseScreen: View {
             .id(ObjectIdentifier(graph))
         }
         .padding(.top, top)
-        .padding(.bottom, layout.insets.bottom)
+        .padding(.bottom, layout.duoBar ? 0 : layout.insets.bottom)
       } else {
-        rows(proxy.size)
+        rows(proxy.size, underBar: layout.duoBar ? proxy.safeAreaInsets.bottom : 0)
       }
     }
     .foregroundStyle(Colors.text)
@@ -71,7 +71,7 @@ struct BaseScreen: View {
     (cell == nil ? layout.insets.bottom : 0) + Tokens.fib13
   }
 
-  private func rows(_ size: CGSize) -> some View {
+  private func rows(_ size: CGSize, underBar: CGFloat) -> some View {
     let table = data?.view.kind == .table
     let pinned = table ? top : 0
     let board = data?.view.kind == .kanban
@@ -88,7 +88,7 @@ struct BaseScreen: View {
             finishCell { setCell(BaseCellEdit(key, in: data, scrollOffset: offset)) }
           }, endEditing: { finishCell {} }, open: open,
             create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
-            writable: !folder.readOnly, width: size.width, bottomInset: bottom, wide: layout.split, moving: moving,
+            writable: !folder.readOnly, width: size.width, bottomInset: bottom + underBar, wide: layout.split, moving: moving,
             cellY: { cellY = $0 })
           if data.info.omitted > 0 {
             Text("\(data.info.omitted) rows omitted").textStyle(.caption).padding(.horizontal, Tokens.marginIos)
@@ -100,10 +100,10 @@ struct BaseScreen: View {
       }
       .coordinateSpace(name: "baseRows")
       .padding(.bottom, board ? 0 : bottom)
-      .frame(height: board ? max(Tokens.rowIos * 5, size.height - top) : nil, alignment: .top)
+      // The board scrolls each column independently, all the way behind the bar.
+      .frame(height: board ? max(Tokens.rowIos * 5, size.height + underBar - top) : nil, alignment: .top)
     }
     .contentMargins(.top, table ? 0 : top, for: .scrollContent)
-    .clipped()
     .padding(.top, pinned)
     .modifier(BaseScroll(view: data?.view.name, horizontal: false, offset: place.vertical, remember: place.scrollY, focus: cellY, editingOffset: cell?.scrollOffset))
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: { hidden in

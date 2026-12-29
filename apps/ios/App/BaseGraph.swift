@@ -22,6 +22,7 @@ struct BaseGraph: View {
     let matches = matches()
     GraphInput(graph: graph, model: model, fit: fit, destination: destination,
       selection: matches.map { .matches(Set($0)) } ?? selection, select: { selection = $0 }, open: open)
+      .ignoresSafeArea(.container, edges: .bottom)
       .overlay(alignment: .topLeading) {
         VStack(alignment: .leading, spacing: Tokens.fib8) {
           ForEach(model.legend.indices, id: \.self) { i in

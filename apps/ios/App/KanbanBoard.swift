@@ -94,7 +94,7 @@ struct KanbanBoard<Card: View>: View {
       .modifier(BaseScroll(view: section.id, horizontal: false, offset: place.columns[section.id] ?? 0) {
         place.scroll(section.id, to: $0)
       })
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+      .safeAreaBar(edge: .bottom, spacing: 0) {
         VStack {
           if writable, let column = section.board, let target = request.boardColumn(column: column) {
             if let reason = target.createReason {
