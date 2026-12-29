@@ -44,14 +44,22 @@ private extension MatchRange {
 private struct SearchRow: Identifiable {
   let entry: Entry
   var hit: RankedHit?
+  var excerpt: AttributedString?
   var id: String { entry.path }
 
-  static func ranked(_ names: [Entry], _ hits: [RankedHit], folder: OpenFolder) -> [SearchRow] {
+  @concurrent static func ranked(_ names: [Entry], query: String, folder: OpenFolder,
+    highlight: Color
+  ) async throws -> [SearchRow] {
+    let hits = try folder.catalog.search(query: query)
+    func row(_ entry: Entry, _ hit: RankedHit?) throws -> SearchRow {
+      try Task.checkCancellation()
+      return SearchRow(entry: entry, hit: hit, excerpt: hit?.excerpt(highlight: highlight))
+    }
     var byName = Dictionary(hits.map { ($0.item.path, $0) }, uniquingKeysWith: { first, _ in first })
-    let matches = names.map { SearchRow(entry: $0, hit: byName.removeValue(forKey: $0.path)) }
-    return matches + hits.compactMap { hit in
+    let matches = try names.map { try row($0, byName.removeValue(forKey: $0.path)) }
+    return try matches + hits.compactMap { hit in
       guard byName[hit.item.path] != nil, let file = folder.files[hit.item.path] else { return nil }
-      return SearchRow(entry: file, hit: hit)
+      return try row(file, hit)
     }
   }
 }
@@ -66,6 +74,7 @@ struct VaultSearch: View {
   @State private var selection: TextSelection?
   @State private var expanded = false
   @State private var displayedTerm = ""
+  @State private var position = ScrollPosition()
   @State private var rows: [SearchRow] = []
   @State private var loading = false
   @State private var failure: String?
@@ -84,11 +93,12 @@ struct VaultSearch: View {
           else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
         }
       }
-      .id(displayedTerm)
       .padding(.horizontal, Tokens.marginIos)
       .padding(.top, Tokens.fib34)
     }
     .scrollDismissesKeyboard(.interactively)
+    .scrollPosition($position)
+    .onChange(of: displayedTerm) { position.scrollTo(edge: .top) }
     .safeAreaBar(edge: .bottom, spacing: 0) { field }
     .task(id: term) { await search(term) }
     .presentationBackground(Colors.surfaceSidebar)
@@ -149,10 +159,7 @@ struct VaultSearch: View {
       while folder.catalog.state() == .loading {
         try await Task.sleep(for: .milliseconds(150))
       }
-      let ranked = try await Task.detached { [folder] in
-        let hits = try folder.catalog.search(query: text)
-        return SearchRow.ranked(names, hits, folder: folder)
-      }.value
+      let ranked = try await SearchRow.ranked(names, query: text, folder: folder, highlight: Colors.highlight)
       guard !Task.isCancelled else { return }
       displayedTerm = text
       rows = ranked
@@ -184,8 +191,8 @@ struct VaultSearch: View {
                 .background(color.opacity(0.13))
             }
           }
-          if let hit = item.hit, !hit.snippet.isEmpty {
-            Text(snippet(hit)).lineLimit(3).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+          if let excerpt = item.excerpt {
+            Text(excerpt).lineLimit(3).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
           } else if !item.entry.parent.isEmpty {
             Text(item.entry.parent).lineLimit(1).textStyle(.caption).foregroundStyle(Colors.textMuted)
           }
@@ -208,9 +215,11 @@ struct VaultSearch: View {
     }
     return result
   }
+}
 
-  private func readable(_ entry: Entry, body: String, terms: [String]) -> String {
-    if entry.path.hasSuffix(".base") {
+private extension RankedHit {
+  func readable(body: String, terms: [String]) -> String {
+    if item.path.hasSuffix(".base") {
       let names = body.matches(of: /\bname:\s*["']?([^"'\[\]{}:]+?)(?=\s+[\w.-]+:|\s+- |["'…]|$)/)
         .map { String($0.1) }
       return (names + terms.filter { word in !names.contains { $0.localizedStandardContains(word) } })
@@ -219,16 +228,16 @@ struct VaultSearch: View {
     return body
   }
 
-  private func snippet(_ hit: RankedHit) -> AttributedString {
-    let raw = hit.snippet
-    let terms = hit.highlights.map { (raw as NSString).substring(with: $0.bounds) }
-    let body = raw.replacing(/^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)/, with: "")
-    let words = readable(hit.item, body: body, terms: terms)
-    let text = searchExcerpt(words, task: hit.item.icon == "todo", terms: terms)
+  func excerpt(highlight: Color) -> AttributedString? {
+    guard !snippet.isEmpty else { return nil }
+    let terms = highlights.map { (snippet as NSString).substring(with: $0.bounds) }
+    let body = snippet.replacing(/^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)/, with: "")
+    let words = readable(body: body, terms: terms)
+    let text = searchExcerpt(words, task: item.icon == "todo", terms: terms)
     var result = AttributedString(text)
     for word in Set(terms) where !word.isEmpty {
       for range in TextMatches(word, in: text, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
-        result.highlight(range)
+        if let bounds = Range(range, in: result) { result[bounds].backgroundColor = highlight }
       }
     }
     return result
