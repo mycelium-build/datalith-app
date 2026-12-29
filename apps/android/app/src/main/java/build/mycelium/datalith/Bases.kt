@@ -177,9 +177,17 @@ private fun BaseContent(page: Page, scroll: LazyListState, actions: BaseActions,
         BaseKind.GRAPH -> Box(Modifier.safeDrawingPadding()) { Graph(actions, graph) }
         else -> Records(actions, sections, options, scroll)
     }
-    if (menu && data.view.kind == BaseKind.GRAPH) ModalBottomSheet({ menu = false }) {
-        TextButton({ menu = false; find.visible = true }) { Text("Find a Note") }
-        if (actions.writable) TextButton({ menu = false; yaml() }) { Text("Edit the YAML File") }
+    if (menu && data.view.kind == BaseKind.GRAPH) ModalBottomSheet({ menu = false }, containerColor = colors.surface) {
+        GraphAction("Find a Note") { menu = false; find.visible = true }
+        if (actions.writable) GraphAction("Edit the YAML File") { menu = false; yaml() }
+    }
+}
+
+@Composable
+private fun GraphAction(title: String, click: () -> Unit) {
+    Box(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = Tokens.rowAndroid)
+        .padding(horizontal = Tokens.marginAndroid), contentAlignment = Alignment.CenterStart) {
+        Text(title, style = styles.ui)
     }
 }
 

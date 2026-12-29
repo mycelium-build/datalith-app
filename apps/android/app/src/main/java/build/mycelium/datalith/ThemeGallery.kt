@@ -88,7 +88,8 @@ fun ThemeGallery(prefs: Preferences) {
                     Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
                     colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceControl, contentColor = colors.text)) {
                     PixelIcon("download")
-                    Text("  Import…")
+                    Spacer(Modifier.width(Tokens.fib8))
+                    Text("Import…")
                 }
                 Segments(listOf("Light", "Dark"), if (dark) 1 else 0) { dark = it == 1 }
             }

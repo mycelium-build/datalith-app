@@ -92,7 +92,7 @@ class RecentFolders(private val context: Context) {
 
 @Composable
 fun Home(picker: FolderPicker, choose: () -> Unit) {
-    Column(Modifier.fillMaxSize().listInsets().padding(horizontal = Tokens.marginAndroid),
+    Column(Modifier.fillMaxSize().listInsets(),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(Tokens.fib21))
         Brand()
@@ -102,7 +102,8 @@ fun Home(picker: FolderPicker, choose: () -> Unit) {
             TextButton({ picker.open(null) }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
                 colors = ButtonDefaults.textButtonColors(containerColor = colors.surface)) {
                 PixelIcon("book", tint = colors.text)
-                Text("  Open Documentation", color = colors.text, style = styles.uiStrong)
+                Spacer(Modifier.width(Tokens.fib8))
+                Text("Open Documentation", color = colors.text)
             }
         }
     }
@@ -130,7 +131,8 @@ fun Brand(
 private fun OpenFolderButton(choose: () -> Unit) {
     Button(choose, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid)) {
         PixelIcon("folder")
-        Text("  Open a Folder", style = styles.uiStrong)
+        Spacer(Modifier.width(Tokens.fib8))
+        Text("Open a Folder")
     }
 }
 
@@ -138,16 +140,16 @@ private fun OpenFolderButton(choose: () -> Unit) {
 fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
     val close = { picker.switcher = false }
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surface) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Tokens.marginAndroid)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.padding(horizontal = Tokens.marginAndroid), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { PixelIcon("close", "Close") }
                 Text("Vaults", Modifier.weight(1f), style = styles.uiSection)
                 TextButton(picker::home) { Text("Home", color = colors.text) }
             }
-            Row(Modifier.fillMaxWidth().clickable { picker.open(null) }.heightIn(min = Tokens.rowRecent),
+            Row(Modifier.fillMaxWidth().clickable { picker.open(null) }.heightIn(min = Tokens.rowRecent).padding(horizontal = Tokens.marginAndroid),
                 verticalAlignment = Alignment.CenterVertically) {
                 PixelIcon("book", large = true)
-                Text("  Documentation", Modifier.weight(1f), style = styles.uiStrong)
+                Text("Documentation", Modifier.weight(1f).padding(start = Tokens.fib13), style = styles.uiStrong)
                 if (picker.folder?.documentation == true) SelectionMark("Current", colors.surface)
             }
             RecentList(picker) {
@@ -162,18 +164,22 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
 private fun ColumnScope.RecentList(picker: FolderPicker, controls: @Composable ColumnScope.() -> Unit) {
     val all = picker.recents.all
     picker.removal?.let { uri ->
-        Text("Removed from the list. No files were deleted.", Modifier.padding(vertical = Tokens.fib13),
+        Text("Removed from the list. No files were deleted.", Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib13),
             color = colors.text, style = styles.uiSecondary)
         LaunchedEffect(uri) {
             kotlinx.coroutines.delay(5000)
             picker.removal = null
         }
     }
-    ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls) { bottom ->
+    ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+        Column(Modifier.padding(horizontal = Tokens.marginAndroid), content = controls)
+    }) { bottom ->
+        val end = Tokens.marginAndroid - (Tokens.rowAndroid - Tokens.iconSm) / 2
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
-            if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(vertical = Tokens.fib8), style = styles.uiSection) }
+            if (all.isNotEmpty()) item { Text("Recents", Modifier.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8), style = styles.uiSection) }
             items(all, key = { it.uri.toString() }) { item ->
-                Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowRecent).clickable { picker.open(item.uri) },
+                Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowRecent).clickable { picker.open(item.uri) }
+                    .padding(start = Tokens.marginAndroid, end = end),
                     verticalAlignment = Alignment.CenterVertically) {
                     PixelIcon("folder", large = true)
                     Column(Modifier.weight(1f).padding(horizontal = Tokens.fib13)) {
@@ -183,7 +189,7 @@ private fun ColumnScope.RecentList(picker: FolderPicker, controls: @Composable C
                     if (item.uri == picker.selected) SelectionMark("Current", colors.surface)
                     IconButton({ picker.remove(item.uri) }) { PixelIcon("close", "Remove " + item.name, small = true) }
                 }
-                HorizontalDivider(color = colors.hairline)
+                HorizontalDivider(Modifier.padding(horizontal = Tokens.marginAndroid), color = colors.hairline)
             }
         }
     }

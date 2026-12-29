@@ -220,7 +220,8 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
         enabled = !saving && children.isNotEmpty() && titleIssue == null) {
         PixelIcon("check")
-        Text(if (saving) "  Saving…" else "  Save")
+        Spacer(Modifier.width(Tokens.fib8))
+        Text(if (saving) "Saving…" else "Save")
     }
 }
 

@@ -143,7 +143,7 @@ private fun FilterGroup(title: String, values: List<String>, current: String,
 }
 
 @Composable
-private fun ConnectedChoices(title: String, values: List<String>, current: String,
+internal fun ConnectedChoices(title: String, values: List<String>, current: String,
     ink: @Composable (String) -> Color, choose: (String) -> Unit) {
     ButtonGroup(overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
         modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
@@ -172,7 +172,7 @@ private fun FilterToggle(title: String, value: String, active: Boolean, modifier
         modifier = modifier.heightIn(min = Tokens.rowAndroid).semantics {
             role = Role.RadioButton
             selected = active
-            contentDescription = "$title, $value"
+            contentDescription = if (title.isEmpty()) value else "$title, $value"
         }, contentPadding = PaddingValues(0.dp),
         colors = ToggleButtonDefaults.colors(containerColor = colors.surfaceControl, contentColor = ink,
             checkedContainerColor = colors.accent, checkedContentColor = colors.textOnAccent)) {

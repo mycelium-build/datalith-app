@@ -2,6 +2,7 @@
 package build.mycelium.datalith
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -33,8 +34,10 @@ fun Settings(close: () -> Unit) {
     }
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surface) {
         BackHandler { back() }
-        Column(Modifier.fillMaxSize().padding(horizontal = Tokens.marginAndroid)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize()) {
+            val inset = Tokens.marginAndroid - (Tokens.rowAndroid - Tokens.iconMd) / 2
+            Row(Modifier.padding(start = inset, end = Tokens.marginAndroid).heightIn(min = Tokens.barAndroid),
+                horizontalArrangement = Arrangement.spacedBy(Tokens.fib13), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(::back) {
                     if (page == SettingsPage.Main) PixelIcon("close", "Close settings")
                     else PixelIcon("chevron-left", "Back")
@@ -42,10 +45,10 @@ fun Settings(close: () -> Unit) {
                 Text(role?.title ?: page.title, style = styles.uiSection)
             }
             prefs.error?.let { problem ->
-                Text(problem, Modifier.clickable { prefs.error = null }.padding(12.dp), color = colors.danger)
+                Text(problem, Modifier.padding(horizontal = Tokens.marginAndroid).clickable { prefs.error = null }.padding(vertical = Tokens.fib13), color = colors.danger)
             }
             val positions = rememberSaveableStateHolder()
-            AnimatedContent(page to role, modifier = Modifier.fillMaxSize(), transitionSpec = {
+            AnimatedContent(page to role, modifier = Modifier.padding(horizontal = Tokens.marginAndroid).fillMaxSize(), transitionSpec = {
                 val forward = targetState.second != null || initialState.first == SettingsPage.Main
                 val ease = CubicBezierEasing(.2f, .8f, .2f, 1f)
                 val slide = slideInHorizontally(tween(300, easing = ease)) {
@@ -73,9 +76,10 @@ private fun MainSettings(prefs: Preferences, go: (SettingsPage) -> Unit) {
         SectionTitle("General")
         Text("Open documents in", style = styles.uiStrong)
         Segments(listOf("Reading", "Writing"), prefs.opening.mode.ordinal) { prefs.mode(OpeningMode.entries[it]) }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
             PixelIcon("todo")
-            Text("  Done tasks at the bottom", Modifier.weight(1f))
+            Text("Done tasks at the bottom", Modifier.weight(1f))
             Switch(prefs.doneLast, { prefs.set("doneLast", it.toString()) })
         }
         SectionTitle("Appearance")
@@ -99,16 +103,11 @@ fun SectionTitle(title: String) {
 @Composable
 fun Segments(labels: List<String>, index: Int, select: (Int) -> Unit) {
     val tick = selectionTick()
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8)) {
-        labels.forEachIndexed { i, label ->
-            SegmentedButton(selected = i == index, onClick = { if (index != i) tick(); select(i) },
-                shape = SegmentedButtonDefaults.itemShape(i, labels.size),
-                modifier = Modifier.heightIn(min = Tokens.rowAndroid),
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = colors.surface, activeContentColor = colors.text, activeBorderColor = colors.border,
-                    inactiveContainerColor = colors.surfaceSunken, inactiveContentColor = colors.text,
-                    inactiveBorderColor = colors.surfaceSunken),
-                icon = {}, label = { Text(label, style = if (i == index) styles.uiStrong else styles.ui) })
+    Box(Modifier.fillMaxWidth().padding(vertical = Tokens.fib8).selectableGroup()) {
+        ConnectedChoices("", labels, labels[index], { colors.text }) { value ->
+            val next = labels.indexOf(value)
+            if (next != index) tick()
+            select(next)
         }
     }
 }
@@ -187,9 +186,9 @@ private fun About() {
         }
     }
     license?.let { document ->
-        ModalBottomSheet({ license = null }, sheetState = expandedSheet()) {
+        ModalBottomSheet({ license = null }, sheetState = expandedSheet(), containerColor = colors.surface) {
             val lines = remember(document) { licenseText(document).lines() }
-            LazyColumn(Modifier.padding(16.dp)) { items(lines) { Text(it, style = styles.uiSecondary) } }
+            LazyColumn(contentPadding = PaddingValues(horizontal = Tokens.marginAndroid, vertical = Tokens.fib13)) { items(lines) { Text(it, style = styles.uiSecondary) } }
         }
     }
 }
