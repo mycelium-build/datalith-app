@@ -161,7 +161,8 @@ struct FolderContents: View {
       SettingsView().preferredColorScheme(appearance)
     }
     .sheet(isPresented: $searching) {
-      VaultSearch(folder: folder, query: $lastQuery, recents: navigation.recent.compactMap { folder.files[$0] }) {
+      VaultSearch(folder: folder, query: $lastQuery, recents: navigation.recent.compactMap { folder.files[$0] },
+        retry: { directory.refresh(navigation, excluding: draft, retryDownloads: true) }) {
         navigate($0, layout)
       }
     }

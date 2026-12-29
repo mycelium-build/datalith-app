@@ -47,13 +47,14 @@ final class FolderIndex {
     current = folder
   }
 
-  func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?) {
+  func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?, retryDownloads: Bool = false) {
     refreshing?.cancel()
     var opened = navigation.tabs.opened
     if let draft { opened.remove(draft.entry.path) }
     refreshing = Task { [current, opened] in
       let result = await Task.detached {
         var next = FileChange.Result(folder: current)
+        if retryDownloads { try? await current.provider.download { _, _ in } }
         try? current.catalog.refresh()
         try? next.reload(opened)
         return next

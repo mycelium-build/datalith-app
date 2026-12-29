@@ -42,12 +42,14 @@ private extension MatchRange {
 }
 
 extension OpenFolder {
+  var searchIncomplete: Bool { provider.incompleteListing || !catalog.skippedFiles().isEmpty }
+
   @concurrent func prepareSearch(retry: Bool = true) async throws {
     while catalog.state() == .loading {
       try await Task.sleep(for: .milliseconds(150))
     }
     // A provider can still be servicing a coordinated read when the catalog times out.
-    if retry, !catalog.skippedFiles().isEmpty {
+    if retry, searchIncomplete {
       try Task.checkCancellation()
       try catalog.refresh()
       try await prepareSearch(retry: false)
@@ -82,6 +84,7 @@ struct VaultSearch: View {
   let folder: OpenFolder
   @Binding var query: String
   let recents: [Entry]
+  let retry: () -> Void
   let pick: (NoteTabs.Action) -> Void
   @Environment(\.dismiss) private var dismiss
   @FocusState private var focused: Bool
@@ -98,6 +101,7 @@ struct VaultSearch: View {
   // A second iPad window can change the palette while these results stay on screen.
   private struct Request: Equatable {
     let term: String
+    let revision: UUID
     let light = Preferences.shared.light?.variant.colors.highlight
     let dark = Preferences.shared.dark?.variant.colors.highlight
   }
@@ -112,7 +116,10 @@ struct VaultSearch: View {
           ForEach(rows) { item in row(item) }
           if loading { ProgressView().frame(maxWidth: .infinity) }
           else if let failure { Text(failure).foregroundStyle(Colors.danger) }
-          else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
+          else if folder.searchIncomplete {
+            Text("Some files weren’t searched.").foregroundStyle(Colors.textMuted)
+            Button("Try Again", action: retry)
+          } else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
         }
       }
       .padding(.horizontal, Tokens.marginIos)
@@ -122,7 +129,7 @@ struct VaultSearch: View {
     .scrollPosition($position)
     .onChange(of: displayedTerm) { position.scrollTo(edge: .top) }
     .safeAreaBar(edge: .bottom, spacing: 0) { field }
-    .task(id: Request(term: term)) { await search(term) }
+    .task(id: Request(term: term, revision: folder.revision)) { await search(term) }
     .presentationBackground(Colors.surfaceSidebar)
     .presentationDetents(expanded ? [.large] : [.fraction(0.25)])
     .onChange(of: query) { if !query.isEmpty { expanded = true } }

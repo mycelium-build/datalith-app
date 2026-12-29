@@ -1,10 +1,13 @@
 import Foundation
+import Synchronization
 
 /// File coordination and security-scoped access stay on the Apple side.
 final class FolderProvider: DocumentProvider {
   static let documentationRoot = URL.cachesDirectory.appending(path: "Documentation")
   private let root: URL
   let inICloud: Bool
+  private let missingFolders = Mutex(false)
+  var incompleteListing: Bool { missingFolders.withLock { $0 } }
   private let scoped: Bool
   let embedded: MobileCatalog?
 
@@ -30,7 +33,10 @@ final class FolderProvider: DocumentProvider {
     if embedded != nil {
       return documentationPaths().map { DocumentInfo(path: $0, folder: false) }
     }
-    return try coordinatedRead(root) { try self.documents(in: $0, prefix: "") }
+    let entries = try coordinatedRead(root) { try self.documents(in: $0, prefix: "") }
+    let missing = entries.contains { $0.folder && !$0.available }
+    missingFolders.withLock { $0 = missing }
+    return entries
   }
 
   func read(path: String) throws -> Data {
@@ -119,26 +125,34 @@ final class FolderProvider: DocumentProvider {
   }
 
   private func documents(in directory: URL, prefix: String) throws -> [DocumentInfo] {
-    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
+      .ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey]
     var found: [DocumentInfo] = []
     for child in try FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: Array(keys), options: [])
     {
-      // Listing a folder that is still in iCloud can take minutes.
       try Task.checkCancellation()
-      let values = try child.resourceValues(forKeys: keys)
       let path = prefix + child.lastPathComponent
-      if values.isSymbolicLink == true || child.lastPathComponent.hasPrefix(".") {
-        found.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
-        continue
+      do {
+        let values = try child.resourceValues(forKeys: keys)
+        if values.isSymbolicLink == true || child.lastPathComponent.hasPrefix(".") {
+          found.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
+        } else if values.isDirectory == true {
+          let children = try documents(in: child, prefix: path + "/")
+          found.append(DocumentInfo(path: path, folder: true))
+          found += children
+        } else {
+          let modified = values.contentModificationDate.flatMap {
+            Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
+          }
+          let available = values.ubiquitousItemDownloadingError == nil && !Self.needsDownload(child, values)
+          found.append(DocumentInfo(path: path, folder: false,
+            sizeBytes: values.fileSize.flatMap { UInt64(exactly: $0) }, modifiedNs: modified, available: available))
+        }
+      } catch {
+        try Task.checkCancellation()
+        found.append(DocumentInfo(path: path, folder: child.hasDirectoryPath, available: false, canRecreate: false))
       }
-      let folder = values.isDirectory == true
-      let modified = values.contentModificationDate.flatMap {
-        Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
-      }
-      found.append(DocumentInfo(path: path, folder: folder,
-        sizeBytes: values.fileSize.flatMap { UInt64(exactly: $0) }, modifiedNs: modified))
-      if folder { found += try documents(in: child, prefix: path + "/") }
     }
     return found
   }
@@ -173,7 +187,7 @@ final class FolderProvider: DocumentProvider {
     var pending: [URL] = []
     while let file = entries.nextObject() as? URL {
       try Task.checkCancellation()
-      let values = try file.resourceValues(forKeys: keys)
+      guard let values = try? file.resourceValues(forKeys: keys) else { continue }
       if values.isDirectory == true || values.isSymbolicLink == true { continue }
       total += 1
       if Self.needsDownload(file, values) { pending.append(file) }
@@ -181,36 +195,47 @@ final class FolderProvider: DocumentProvider {
     await progress(total - pending.count, total)
     guard !pending.isEmpty else { return }
 
+    try await download(pending, total: total, keys: keys, progress: progress)
+  }
+
+  private func download(_ files: [URL], total: Int, keys: Set<URLResourceKey>,
+    progress: @Sendable (Int, Int) async -> Void) async throws {
+    var pending = files
     // Bound concurrent requests even when the provider handles transfers synchronously.
-    try await withThrowingTaskGroup(of: Void.self) { requests in
+    var failed: Set<URL> = []
+    try await withThrowingTaskGroup(of: URL?.self) { requests in
       var nextUpdate = ContinuousClock.now.advanced(by: .milliseconds(300))
-      for (index, file) in pending.enumerated() {
+      for (index, file) in files.enumerated() {
         try Task.checkCancellation()
-        if index >= 8 { _ = try await requests.next() }
+        if index >= 8, let result = try await requests.next(), let failure = result { failed.insert(failure) }
         requests.addTask {
           try Task.checkCancellation()
-          try self.requestDownload(file)
+          do { try self.requestDownload(file); return nil }
+          catch { return file }
         }
         if .now >= nextUpdate {
-          pending = try Self.stillDownloading(pending, keys: keys)
-          await progress(total - pending.count, total)
+          pending = try Self.stillDownloading(pending, keys: keys, failed: &failed)
+          await progress(total - pending.count - failed.count, total)
           nextUpdate = .now.advanced(by: .milliseconds(300))
         }
       }
-      try await requests.waitForAll()
+      for try await failure in requests { if let failure { failed.insert(failure) } }
     }
     while !pending.isEmpty {
-      pending = try Self.stillDownloading(pending, keys: keys)
-      await progress(total - pending.count, total)
+      pending = try Self.stillDownloading(pending, keys: keys, failed: &failed)
+      await progress(total - pending.count - failed.count, total)
       if !pending.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
     }
   }
 
-  private static func stillDownloading(_ pending: [URL], keys: Set<URLResourceKey>) throws -> [URL] {
+  private static func stillDownloading(_ pending: [URL], keys: Set<URLResourceKey>, failed: inout Set<URL>) throws -> [URL] {
     try pending.filter { file in
       try Task.checkCancellation()
-      let values = try refreshedValues(for: file, keys: keys)
-      if let failure = values.ubiquitousItemDownloadingError { throw failure }
+      guard !failed.contains(file), let values = try? refreshedValues(for: file, keys: keys),
+        values.ubiquitousItemDownloadingError == nil else {
+        failed.insert(file)
+        return false
+      }
       return needsDownload(file, values)
     }
   }

@@ -127,3 +127,28 @@ private final class SlowNote: NSObject, NSFilePresenter {
   #expect(folder.catalog.skippedFiles().isEmpty)
   #expect(try folder.catalog.search(query: "Wintermarker").count == 1)
 }
+
+@Test func unreadableFolderIsReportedBySearch() async throws {
+  let manager = FileManager.default
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  let denied = root.appending(path: "Offline")
+  try manager.createDirectory(at: denied, withIntermediateDirectories: true)
+  defer {
+    try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path)
+    try? manager.removeItem(at: root)
+  }
+  try Data("Available".utf8).write(to: root.appending(path: "Garden.md"))
+  try Data("Wintermarker".utf8).write(to: denied.appending(path: "Seeds.md"))
+  try manager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: denied.path)
+  try #require(throws: (any Error).self) { try manager.contentsOfDirectory(atPath: denied.path) }
+  let folder = try OpenFolder(root: root, provider: FolderProvider(root: root))
+  try await folder.prepareSearch()
+  #expect(folder.files["Garden.md"] != nil)
+  #expect(folder.files["Offline/Seeds.md"] == nil)
+  #expect(try folder.catalog.search(query: "Available").count == 1)
+  #expect(folder.searchIncomplete)
+  try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path)
+  try await folder.prepareSearch()
+  #expect(!folder.searchIncomplete)
+  #expect(try folder.catalog.search(query: "Wintermarker").count == 1)
+}
