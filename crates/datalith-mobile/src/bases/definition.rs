@@ -173,3 +173,51 @@ fn property_issue_counts_from_the_opening_fence() {
         Some((3, 1))
     );
 }
+
+#[derive(uniffi::Record)]
+pub struct BaseYamlHelp {
+    pub prefix: u32,
+    pub words: Vec<String>,
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn base_yaml_help(source: &str, cursor: u32, properties: &[String]) -> BaseYamlHelp {
+    let (prefix, words) = crate::editing::byte_at(source, cursor).map_or_else(
+        || ("", Vec::new()),
+        |offset| datalith_core::base::yaml::suggestions(source, offset, properties),
+    );
+    BaseYamlHelp {
+        prefix: number(prefix.encode_utf16().count()),
+        words,
+    }
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn base_yaml_view_line(source: &str, index: u32) -> u32 {
+    number(datalith_core::base::yaml::view_line(
+        source,
+        usize::try_from(index).unwrap_or_default(),
+    ))
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn base_yaml_continuation(line: &str) -> Option<String> {
+    datalith_core::base::yaml::continuation(line)
+}
+
+#[test]
+fn yaml_completion_measures_the_replacement_in_utf16() {
+    let source = "views:\n  - image: 🌱";
+    let cursor = number(source.encode_utf16().count());
+    let properties = ["🌱 notes".to_owned()];
+    let help = base_yaml_help(source, cursor, &properties);
+    assert_eq!(help.prefix, 2);
+    assert_eq!(help.words, properties);
+    assert_eq!(
+        base_yaml_help(source, cursor.saturating_sub(1), &properties).words,
+        Vec::<String>::new()
+    );
+}

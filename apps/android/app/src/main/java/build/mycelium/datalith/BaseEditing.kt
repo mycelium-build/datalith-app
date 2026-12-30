@@ -111,7 +111,7 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
     val draft = remember {
         val source = pending?.getString("draft") ?: original
         val error = validateBase(source)
-        val cursor = if (error == null) yamlViewEnd(source, info?.selected?.toInt() ?: 0) else yamlLineEnd(source, error.line.toInt() - 1)
+        val cursor = if (error == null) yamlViewEnd(source, info?.selected ?: 0u) else yamlLineEnd(source, error.line.toInt() - 1)
         Draft(Page(page.entry, source = source), cursor)
     }
     val context = LocalContext.current
@@ -162,7 +162,8 @@ fun YamlEditor(page: Page, info: BaseInfo?, close: () -> Unit, saved: () -> Unit
                     })
                 val words = remember(draft.source, draft.start, draft.end, info) {
                     if (draft.start == draft.end) {
-                        yamlWords(draft.source, draft.start, info?.columns.orEmpty().map { it.source })
+                        val help = baseYamlHelp(draft.source, draft.start.toUInt(), info?.columns.orEmpty().map { it.source })
+                        help.words.map { YamlWord(draft.start - help.prefix.toInt(), it) }
                     } else emptyList()
                 }
                 YamlSuggestions(field, words)

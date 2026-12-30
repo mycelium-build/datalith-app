@@ -14,6 +14,7 @@ mod kanban;
 mod list;
 mod parse;
 mod table;
+pub mod yaml;
 
 // Re-exports give the rest of the crate a stable path; the source modules stay private.
 pub use cards::CardsConfig;
