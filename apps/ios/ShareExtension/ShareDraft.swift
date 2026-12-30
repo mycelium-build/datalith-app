@@ -79,7 +79,9 @@ import SwiftUI
       vault = next
       folders = paths
     } catch {
-      if destination == choice { failure = "Folder not found. Open it again in Datalith Duo." }
+      guard destination == choice else { return }
+      failure = SavedFolder.recovery(for: error)
+        ?? "The share extension can’t access this folder. Reopen it in Datalith Duo or choose another vault."
     }
   }
 

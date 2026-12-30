@@ -53,6 +53,26 @@ import Testing
   #expect(throws: CocoaError.self) { try saved.resolve() }
 }
 
+@Test func recentlyDeletedFoldersAreRejectedFromFilesAndRecents() throws {
+  let manager = FileManager.default
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? manager.removeItem(at: root) }
+  for directory in [".Trash", ".Trashes/501"] {
+    let folder = root.appending(path: directory).appending(path: "Garden")
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    #expect(SavedFolder.isTrashed(folder))
+    let saved = try SavedFolder(folder, cloud: false)
+    do {
+      _ = try saved.resolve()
+      Issue.record("A deleted folder was reopened")
+    } catch {
+      #expect(SavedFolder.recovery(for: error) == SavedFolder.restoreMessage)
+    }
+  }
+  #expect(!SavedFolder.isTrashed(root.appending(path: ".Trashcan/Garden")))
+  #expect(SavedFolder.recovery(for: CocoaError(.fileReadNoPermission)) == nil)
+}
+
 @MainActor @Test func editsAfterConflictSurviveWithoutOverwritingTheOtherVersion() async throws {
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
