@@ -1,6 +1,7 @@
 use gpui_kit::component::tree::TreeItem;
 use gpui_kit::{App, AppContext, Context, Task, Window};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::app::{
     settings,
@@ -9,6 +10,37 @@ use crate::app::{
 use crate::ui::{DatalithView, PendingOpen};
 use datalith_ui::handler::ViewMode;
 use datalith_vault::VaultCatalog;
+
+fn open_catalog(root: PathBuf, window: &Window, cx: &App) -> Task<anyhow::Result<VaultCatalog>> {
+    window.spawn(cx, async move |cx| {
+        let mut notice = None;
+        loop {
+            let root = root.clone();
+            let result = cx
+                .background_spawn(async move {
+                    anyhow::ensure!(
+                        datalith_vault::source::is_dir(&root),
+                        "Vault folder is unavailable"
+                    );
+                    let file_types = datalith_core::file_types::registered_file_types();
+                    VaultCatalog::open(&root, file_types)
+                })
+                .await;
+            if !result
+                .as_ref()
+                .is_err_and(datalith_vault::is_database_in_use)
+            {
+                return result;
+            }
+            if notice.is_none() {
+                notice = Some(cx.update(super::notifications::vault_in_use_until_dropped)?);
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+        }
+    })
+}
 
 fn same_vault_path(left: &Path, right: &Path) -> bool {
     match (left.canonicalize(), right.canonicalize()) {
@@ -143,15 +175,7 @@ impl DatalithView {
         let source_root = self.root_path.clone();
         self.pending_vault_path = Some(path.clone());
         self.pending_vault_open = pending_open;
-        let catalog_root = path.clone();
-        let file_types = datalith_core::file_types::registered_file_types();
-        let catalog_load = cx.background_spawn(async move {
-            anyhow::ensure!(
-                datalith_vault::source::is_dir(&catalog_root),
-                "Vault folder is unavailable"
-            );
-            VaultCatalog::open(&catalog_root, file_types)
-        });
+        let catalog_load = open_catalog(path.clone(), window, cx);
         let window_handle = window.window_handle();
         self.vault_transition_task = cx.spawn(async move |this, cx| {
             let catalog_result = catalog_load.await;
@@ -383,15 +407,7 @@ impl DatalithView {
         if let Some(catalog) = catalog {
             self.use_vault_catalog(catalog, cx);
         } else {
-            let file_types = datalith_core::file_types::registered_file_types();
-            let catalog_root = path.clone();
-            let catalog_load = cx.background_spawn(async move {
-                anyhow::ensure!(
-                    datalith_vault::source::is_dir(&catalog_root),
-                    "Vault folder is unavailable"
-                );
-                VaultCatalog::open(&catalog_root, file_types)
-            });
+            let catalog_load = open_catalog(path.clone(), window, cx);
             self.catalog_load_task = cx.spawn(async move |this, cx| {
                 let result = catalog_load.await;
                 if let Err(error) = this.update(cx, |view, cx| {
