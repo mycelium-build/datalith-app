@@ -65,15 +65,13 @@ extension OpenDocument {
 // so files that arrive in the vault leave the open note alone.
 struct NoteScreen: View, @MainActor Equatable {
   static func == (old: Self, new: Self) -> Bool {
-    old.document.id == new.document.id && old.layout == new.layout && old.position == new.position && old.initial == new.initial
+    old.document.id == new.document.id && old.layout == new.layout && old.initial == new.initial
   }
 
   let document: OpenDocument
   let layout: PanelLayout
   let initial: ReadingPlace
-  let position: ScrollPosition
-  let onScroll: (ScrollPosition) -> Void
-  let onPlace: (ReadingPlace) -> Void
+  let navigation: ReaderNavigation
   let edit: (Int) -> Void
   let hideBars: (Bool) -> Void
   @Environment(\.fileCommands) private var commands
@@ -109,11 +107,11 @@ struct NoteScreen: View, @MainActor Equatable {
       .padding(.bottom, Tokens.fib13 + bottom)
     }
     .coordinateSpace(name: viewport)
-    .scrollPosition(Binding(get: { position }, set: onScroll), anchor: .top)
+    .modifier(NotePosition(navigation: navigation, line: line))
     .task {
       guard initial != .offset(0) else { return }
       await Task.yield()
-      if !Task.isCancelled { onScroll(initial.position) }
+      if !Task.isCancelled { navigation.scroll(initial.position) }
     }
     .modifier(scroll(top))
     .overlay(alignment: .top) {
@@ -124,7 +122,7 @@ struct NoteScreen: View, @MainActor Equatable {
           transaction.scrollContentOffsetAdjustmentBehavior = .disabled
           withTransaction(transaction) {
             finding = false
-            if onTop { onScroll(ScrollPosition(edge: .top)) }
+            if onTop { navigation.scroll(ScrollPosition(edge: .top)) }
           }
         }
         .padding(.horizontal, Tokens.fib13)
@@ -147,31 +145,30 @@ struct NoteScreen: View, @MainActor Equatable {
       line.resized(width)
       keepLine()
     }
-    .onChange(of: position) { _, next in line.placed(next) }
     .contentMargins(.top, margin, for: .scrollContent)
     .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
     .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
   }
 
   private func moved(_ offset: CGFloat) {
-    if offset < -1 && !position.isPositionedByUser {
-      onScroll(ScrollPosition(edge: .top))
+    if offset < -1 && !navigation.position.isPositionedByUser {
+      navigation.scroll(ScrollPosition(edge: .top))
     }
     let offset = max(0, offset)
     if onTop != (offset == 0) { onTop = offset == 0 }
-    if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
+    if offset == 0 || navigation.position.viewID(type: Int.self) == nil { navigation.remember(.offset(offset)) }
   }
 
   private func track(_ row: ReadingLine.Row?) {
     guard !onTop else { return }
     // Lazy stacks estimate earlier rows. Restore the visible paragraph at its own anchor.
-    if let row, row.first { onPlace(.paragraph(row.paragraph, anchor: row.travel > 0 ? row.top / row.travel : 0)) }
+    if let row, row.first { navigation.remember(.paragraph(row.paragraph, anchor: row.travel > 0 ? row.top / row.travel : 0)) }
     if let row { line.moved(row) }
     keepLine()
   }
 
   private func keepLine() {
-    if !onTop, let place = line.correction() { onScroll(place) }
+    if !onTop, let place = line.correction() { navigation.scroll(place) }
   }
 
   private func scroll(_ top: CGFloat) -> DocumentScroll {
@@ -201,9 +198,9 @@ struct NoteScreen: View, @MainActor Equatable {
 
   private func show(_ paragraph: Int) {
     if paragraph < 0 {
-      if !onTop { onScroll(ScrollPosition(edge: .top)) }
+      if !onTop { navigation.scroll(ScrollPosition(edge: .top)) }
     } else {
-      onScroll(ReadingPlace.paragraph(paragraph, anchor: 0.35).position)
+      navigation.scroll(ReadingPlace.paragraph(paragraph, anchor: 0.35).position)
     }
   }
 

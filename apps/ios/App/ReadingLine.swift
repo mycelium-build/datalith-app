@@ -118,3 +118,15 @@ struct LineTracking: ViewModifier {
       }
   }
 }
+
+/// Only this reads where the page is. Moving it must not redraw the paragraphs.
+struct NotePosition: ViewModifier {
+  let navigation: ReaderNavigation
+  let line: ReadingLine
+
+  func body(content: Content) -> some View {
+    content
+      .scrollPosition(Binding(get: { navigation.position }, set: navigation.scroll), anchor: .top)
+      .onChange(of: navigation.position) { _, next in line.placed(next) }
+  }
+}
