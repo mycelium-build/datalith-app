@@ -336,3 +336,39 @@ private final class SlowNote: NSObject, NSFilePresenter {
   #expect(try vault.readText(path: "Tree.md") == "Changed elsewhere")
   #expect(try vault.readText(path: copy) == "Oak")
 }
+
+@MainActor @Test func searchDuringFinalRefresh() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  let manager = FileManager.default
+  try manager.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? manager.removeItem(at: root) }
+  let listing = AsyncStream<Void>.makeStream()
+  let resume = DispatchSemaphore(value: 0)
+  let provider = try FolderProvider(root: root) { _, _ in
+    listing.continuation.yield()
+    _ = resume.wait(timeout: .now() + 2)
+    return false
+  }
+  let folder = try await OpenFolder(root: root, provider: provider)
+  var refresh: Task<Void, Error>?
+  var hits: [RankedHit] = []
+  try await folder.searchUpdates(retry: false) {
+    if refresh == nil {
+      try Data("Sailboat".utf8).write(to: root.appending(path: "Last.md"))
+      refresh = Task.detached {
+        defer { listing.continuation.finish() }
+        try folder.catalog.refresh()
+      }
+      for await _ in listing.stream { break }
+    }
+    defer { resume.signal() }
+    hits = try folder.catalog.search(query: "Sailboat")
+  }
+  try await refresh?.value
+  #expect(hits.map { $0.item.path } == ["Last.md"])
+  try manager.removeItem(at: root)
+  #expect(throws: VaultError.Unavailable) { try folder.catalog.refresh() }
+  await #expect(throws: VaultError.Unavailable) {
+    try await folder.searchUpdates(retry: false) { _ = try folder.catalog.search(query: "Sailboat") }
+  }
+}

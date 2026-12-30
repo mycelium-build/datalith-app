@@ -45,17 +45,28 @@ extension OpenFolder {
   var searchIncomplete: Bool { provider.incompleteListing || !catalog.skippedFiles().isEmpty }
 
   @concurrent func searchUpdates(retry: Bool, publish: @MainActor @Sendable () async throws -> Void) async throws {
-    try await prepareSearch(retry: retry)
-    try Task.checkCancellation()
-    let skipped = catalog.skippedFiles()
-    try await publish()
+    func results(retry: Bool) async throws -> [String] {
+      try await prepareSearch(retry: retry)
+      try Task.checkCancellation()
+      let skipped = catalog.skippedFiles()
+      do {
+        try await publish()
+        return skipped
+      } catch VaultError.Unavailable where catalog.state() != .error {
+        // A refresh can start between the readiness check and the query, and finish before this catch.
+        try await prepareSearch(retry: false)
+        try Task.checkCancellation()
+        try await publish()
+        return catalog.skippedFiles()
+      }
+    }
+
+    let skipped = try await results(retry: retry)
     if await downloads?.needsIndex == true { return }
     try await provider.followDownloads(skipped) {
       try Task.checkCancellation()
       try catalog.refresh()
-      try await prepareSearch(retry: false)
-      try Task.checkCancellation()
-      try await publish()
+      _ = try await results(retry: false)
     }
   }
 
