@@ -97,3 +97,24 @@ import Testing
   let children = ["Water", "Label", "Cover"].map { "  (B) 2026-03-13 " + $0 }
   #expect(result == ([parent, "  Dig"] + children + ["Next"]).joined(separator: "\r\n"))
 }
+
+@MainActor @Test func queuedAdditionsRecognizeAPartialSave() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let file = root.appending(path: "Garden.todotxt")
+  let base = "Garden\n"
+  let first = addTask(source: base, input: "Water")
+  let both = addTask(source: first, input: "Call")
+  try first.write(to: file, atomically: true, encoding: .utf8)
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+  let entry = try #require(folder.files["Garden.todotxt"])
+  let writes = TaskWrites()
+  for (input, next) in [("Water", first), ("Call", both)] {
+    writes.submit(next, original: base, reapply: { addTask(source: $0, input: input) },
+      entry: entry, vault: folder.vault, updated: { _ in }, failed: { Issue.record($0) })
+  }
+  for _ in 0..<100 where writes.pending != nil { try await Task.sleep(for: .milliseconds(20)) }
+  #expect(writes.pending == nil)
+  #expect(try String(contentsOf: file, encoding: .utf8) == both)
+}

@@ -157,6 +157,9 @@ struct TaskScreen: View {
     if writes.failedSave {
       Button("Try Again") { if let pending = writes.pending { persist(pending) } }
       Button("Keep Editing", role: .cancel) {}
+    } else if let unsaved = writes.unsaved {
+      Button("Copy My List") { UIPasteboard.general.string = unsaved; writes.clearUnsaved() }
+      Button("Discard My Changes", role: .destructive) { writes.clearUnsaved() }
     }
   }
 
@@ -406,70 +409,77 @@ final class TaskWrites {
 
   private(set) var pending: String?
   private(set) var failedSave = false
+  private(set) var unsaved: String?
+  func clearUnsaved() { unsaved = nil }
   private var running = false
-  private var expected: String?
-
-  private var changes: [(String) -> String?] = []
+  private var queue = MobileTaskWrites()
 
   func submit(_ next: String, original: String, reapply: ((String) -> String?)? = nil,
     entry: Entry, vault: MobileVault, updated: @escaping (OpenDocument) -> Void,
     saved onSave: @escaping () -> Void = {}, failed: @escaping (Error) -> Void) {
-    keepIdentities(from: pending ?? original, to: next)
-    pending = next
-    if let reapply { changes.append(reapply) }
+    if let reapply {
+      queue.submit(original: original, after: next, edit: TaskEdit(reapply))
+      keepIdentities(from: pending ?? original, to: next)
+      pending = next
+    }
     guard !running else { return }
     running = true
     failedSave = false
     Task {
       defer { running = false }
-      var saved = expected ?? original
-      var retried = false
       do {
-        while let snapshot = pending {
-          let count = changes.count
-          do {
-            try await Task.detached { [saved] in
-              try vault.save(path: entry.path, expected: saved, data: snapshot)
-            }.value
-          } catch VaultError.Conflict {
-            saved = try await Task.detached { try vault.readText(path: entry.path) }.value
-            guard !retried, let merged = replay(on: saved) else {
-              keepIdentities(from: pending ?? snapshot, to: saved)
-              pending = nil
-              changes.removeAll()
-              expected = nil
-              updated(OpenDocument(entry: entry, content: .text(saved), headings: nil))
-              failed(VaultError.Conflict)
-              return
-            }
-            keepIdentities(from: pending ?? snapshot, to: merged)
-            pending = merged
-            retried = true
-            continue
-          }
-          saved = snapshot
-          retried = false
-          expected = nil
-          changes.removeFirst(count)
-          if changes.isEmpty { pending = nil; onSave() }
-          updated(OpenDocument(entry: entry, content: .text(snapshot), headings: nil))
+        while let batch = queue.batch() {
+          let (saved, conflict) = try await save(batch, path: entry.path, vault: vault)
+          if !conflict && queue.isEmpty() { pending = nil; onSave() }
+          updated(OpenDocument(entry: entry, content: .text(saved), headings: nil))
+          if conflict { failed(VaultError.Conflict); return }
         }
       } catch {
-        expected = saved
         failedSave = true
         failed(error)
       }
     }
   }
 
-  private func replay(on source: String) -> String? {
-    var result = source
-    for change in changes {
-      guard let next = change(result) else { return nil }
-      result = next
+  private func save(_ first: TaskWriteBatch, path: String, vault: MobileVault) async throws -> (String, Bool) {
+    var batch = first
+    var retried = false
+    while true {
+      do {
+        try await Task.detached { [batch] in
+          try vault.save(path: path, expected: batch.expected, data: batch.data)
+        }.value
+        queue.confirm(count: batch.count)
+        return (batch.data, false)
+      } catch VaultError.Conflict {
+        let latest = try await Task.detached { try vault.readText(path: path) }.value
+        switch queue.reconcile(latest: latest) {
+        case .saved:
+          return (latest, false)
+        case .conflict:
+          keepIdentities(from: pending ?? batch.data, to: latest)
+          unsaved = pending
+          pending = nil
+          queue = MobileTaskWrites()
+          return (latest, true)
+        case .retry:
+          guard let merged = queue.batch() else { throw VaultError.Conflict }
+          keepIdentities(from: pending ?? batch.data, to: merged.data)
+          pending = merged.data
+          guard !retried else { throw VaultError.Conflict }
+          retried = true
+          batch = merged
+        }
+      }
     }
-    return result
   }
+}
+
+// Reconciliation calls the edit synchronously on the queue owner's actor.
+private final class TaskEdit: TaskReapply, @unchecked Sendable {
+  private let edit: (String) -> String?
+  init(_ edit: @escaping (String) -> String?) { self.edit = edit }
+  func apply(source: String) -> String? { edit(source) }
 }
 
 private struct IdentifiedTask: Identifiable {
