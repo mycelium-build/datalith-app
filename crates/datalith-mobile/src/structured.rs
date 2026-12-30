@@ -23,6 +23,13 @@ pub enum InlineStyle {
     Code,
 }
 
+/// References and the corresponding definition share a document-local number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Footnote {
+    pub number: u32,
+    pub definition: bool,
+}
+
 #[derive(Clone, Default, Debug, uniffi::Record)]
 pub struct NoteSpan {
     pub source_start: u32,
@@ -35,6 +42,7 @@ pub struct NoteSpan {
     pub media: Option<Destination>,
     pub embed: bool,
     pub wiki: bool,
+    pub footnote: Option<Footnote>,
 }
 
 #[derive(Debug, uniffi::Enum)]
@@ -169,7 +177,8 @@ impl MobileCatalog {
         let mut builder = Builder {
             targets: self.destinations(current, &doc),
             block_ranges: ranges(doc.positions.blocks),
-            span_ranges: ranges(doc.positions.spans),
+            span_ranges: ranges(doc.positions.spans).enumerate(),
+            footnotes: doc.positions.footnotes,
             cells: ranges(doc.positions.cells),
             source,
             syntax: doc.positions.targets.into_iter(),
@@ -237,7 +246,8 @@ impl MobileCatalog {
 
 struct Builder<'a> {
     block_ranges: std::vec::IntoIter<SourceRange>,
-    span_ranges: std::vec::IntoIter<SourceRange>,
+    span_ranges: std::iter::Enumerate<std::vec::IntoIter<SourceRange>>,
+    footnotes: HashMap<usize, markdown::Footnote>,
     cells: std::vec::IntoIter<SourceRange>,
     source: &'a str,
     syntax: std::vec::IntoIter<(String, bool)>,
@@ -467,9 +477,14 @@ impl Builder<'_> {
                     continue;
                 }
             }
-            let range = self.span_ranges.next().unwrap_or_default();
-            span.source_start = range.start;
-            span.source_end = range.end;
+            if let Some((index, range)) = self.span_ranges.next() {
+                span.source_start = range.start;
+                span.source_end = range.end;
+                span.footnote = self.footnotes.get(&index).map(|marker| Footnote {
+                    number: marker.number,
+                    definition: marker.definition,
+                });
+            }
             out.push(span);
         }
     }

@@ -1,5 +1,6 @@
 mod blockquote;
 pub mod editing;
+mod footnotes;
 mod frontmatter;
 mod links;
 mod parse;
@@ -7,6 +8,7 @@ mod parse;
 pub use self::frontmatter::{
     Frontmatter, FrontmatterValue, build_note_document, extract_frontmatter, parse_frontmatter,
 };
+pub use footnotes::Footnote;
 pub use frontmatter::{PropertyValue, TypedProperty};
 pub use links::{find_link_at_offset, is_external_url};
 
@@ -95,6 +97,8 @@ pub struct SourcePositions {
     pub blocks: Vec<std::ops::Range<usize>>,
     pub spans: Vec<std::ops::Range<usize>>,
     pub cells: Vec<std::ops::Range<usize>>,
+    /// Numbered references and definition labels by span index in reading order.
+    pub footnotes: std::collections::HashMap<usize, Footnote>,
     /// Original byte offset of the opening bracket, one slot per list item in preorder.
     pub markers: Vec<Option<usize>>,
     /// Link and media destinations in preorder, with their original wiki syntax flag.
@@ -144,6 +148,7 @@ fn options() -> pulldown_cmark::Options {
     pulldown_cmark::Options::ENABLE_STRIKETHROUGH
         | pulldown_cmark::Options::ENABLE_TABLES
         | pulldown_cmark::Options::ENABLE_TASKLISTS
+        | pulldown_cmark::Options::ENABLE_FOOTNOTES
 }
 
 fn body_blocks(body: &str, mut positions: Option<&mut SourcePositions>) -> Vec<MarkdownBlock> {
@@ -156,9 +161,9 @@ fn body_blocks(body: &str, mut positions: Option<&mut SourcePositions>) -> Vec<M
     let mut code = false;
     let mut bounds = positions.as_ref().map(|_| Vec::new());
     let original = |byte| quotes.original(links.original(byte));
-    let mut events = pulldown_cmark::Parser::new_ext(&converted, options())
-        .into_offset_iter()
-        .map(|(event, range)| {
+    let protected = footnotes::protect_math(&converted);
+    let mut events = footnotes::events(&converted, &protected)
+        .map(|(event, range, footnote)| {
             let Some(info) = positions.as_deref_mut() else {
                 return (event, range);
             };
@@ -176,6 +181,9 @@ fn body_blocks(body: &str, mut positions: Option<&mut SourcePositions>) -> Vec<M
                 | Event::Start(Tag::Image { .. })
                     if image_depth == 0 && !code =>
                 {
+                    if let Some(marker) = footnote {
+                        info.footnotes.insert(info.spans.len(), marker);
+                    }
                     info.spans.push(source.clone());
                 }
                 _ => {}
