@@ -241,23 +241,26 @@ private struct TabletBar<Tools: View>: View {
     let layout = toolbar.layout
     toolbar.motion.tabletBar(layout, toolbar.open.value) { left, right in
       HStack(spacing: 0) {
-        if !toolbar.editing { GlassIsland { toolbar.history } }
+        if !toolbar.editing { GlassIsland { toolbar.history }.offset(x: max(0, left - 52)) }
         Spacer(minLength: 0)
-        GlassIsland {
-          tools
-          if !toolbar.editing && toolbar.hasNote { toolbar.pen }
-          if !toolbar.editing {
-            toolbar.magnifier.popover(isPresented: toolbar.$searching, arrowEdge: .top, content: toolbar.searchView)
+        HStack(spacing: 0) {
+          GlassIsland {
+            tools
+            if !toolbar.editing && toolbar.hasNote { toolbar.pen }
+            if !toolbar.editing {
+              toolbar.magnifier.popover(isPresented: toolbar.$searching, arrowEdge: .top, content: toolbar.searchView)
+            }
+            toolbar.toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+              .disabled(toolbar.tabs.current.document?.headings == nil)
           }
-          toolbar.toggle(.outline, "Outline", .panelRight, .panelRightFilled)
-            .disabled(toolbar.tabs.current.document?.headings == nil)
+          if !toolbar.editing {
+            CreateMenu(includeFolder: false, tabletBar: true).padding(.leading, Tokens.fib21)
+          }
         }
-        if !toolbar.editing {
-          CreateMenu(includeFolder: false, tabletBar: true).padding(.leading, Tokens.fib21)
-        }
+        .offset(x: -right)
       }
-      .padding(.leading, 5 + max(0, left - 52))
-      .padding(.trailing, toolbar.editing ? right - 5 : right)
+      .padding(.leading, 5)
+      .padding(.trailing, toolbar.editing ? -5 : 0)
     }
   }
 }
