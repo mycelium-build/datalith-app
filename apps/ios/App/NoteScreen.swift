@@ -131,7 +131,7 @@ struct NoteScreen: View, @MainActor Equatable {
           transaction.scrollContentOffsetAdjustmentBehavior = .disabled
           withTransaction(transaction) {
             finding = false
-            if onTop { navigation.scroll(ScrollPosition(edge: .top)) }
+            if onTop { navigation.scroll(.top) }
           }
         }
         .padding(.horizontal, Tokens.fib13)
@@ -162,7 +162,7 @@ struct NoteScreen: View, @MainActor Equatable {
 
   private func moved(_ offset: CGFloat) {
     if offset < -1 && navigation.isRead(on: line) && !navigation.position.isPositionedByUser {
-      navigation.scroll(ScrollPosition(edge: .top))
+      navigation.scroll(.top)
     }
     let offset = max(0, offset)
     if onTop != (offset == 0) { onTop = offset == 0 }
@@ -213,7 +213,7 @@ struct NoteScreen: View, @MainActor Equatable {
 
   private func show(_ paragraph: Int) {
     if paragraph < 0 {
-      if !onTop { navigation.scroll(ScrollPosition(edge: .top)) }
+      if !onTop { navigation.scroll(.top) }
     } else {
       navigation.scroll(ReadingPlace.paragraph(paragraph, anchor: 0.35).position)
     }
@@ -225,7 +225,7 @@ struct NoteScreen: View, @MainActor Equatable {
       calls[note.number] = onTop ? .offset(0) : navigation.place
       if let row = rows.definition { show(row) }
     } else if let place = calls[note.number] {
-      navigation.scroll(place == .offset(0) ? ScrollPosition(edge: .top) : place.position)
+      navigation.scroll(place == .offset(0) ? .top : place.position)
     } else if let row = rows.call { show(row) }
   }
 

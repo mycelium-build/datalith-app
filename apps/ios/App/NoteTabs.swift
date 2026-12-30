@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension ScrollPosition {
+  /// The top of a note. Without the type of its paragraphs, SwiftUI stops saying which one is being read.
+  static let top = ScrollPosition(idType: Int.self, edge: .top)
+}
+
 enum ReadingPlace: Equatable, Codable {
   /// The first visible line. The anchor only fits the page it was measured on.
   struct Line: Equatable, Codable {
