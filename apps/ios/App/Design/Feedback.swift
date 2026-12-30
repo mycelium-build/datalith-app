@@ -24,19 +24,6 @@ struct TouchStyle: ButtonStyle {
   }
 }
 
-struct SortChoice: View {
-  let name: String
-  let selected: Bool
-  let descending: Bool
-
-  var body: some View {
-    if selected {
-      Label(descending ? "\(name) · Descending" : "\(name) · Ascending",
-        systemImage: descending ? "arrow.up" : "arrow.down")
-    } else { Text(name) }
-  }
-}
-
 struct FilterLabel: View {
   let title: LocalizedStringKey
   let active: Bool
