@@ -318,11 +318,11 @@ impl TodoTxtWorkspace {
         };
         // Unlikely user will have more than usize::MAX
         let insert_at = parent_index.saturating_add(1);
-        let raw = format!(
-            "{}{} New subtask",
-            " ".repeat(parent.indent_level.saturating_add(1)),
-            today_string()
+        let indent = parent.subtasks.first().map_or_else(
+            || parent.indent_level.saturating_add(1),
+            |sibling| sibling.indent_level,
         );
+        let raw = format!("{}{} New subtask", " ".repeat(indent), today_string());
         if let Err(error) = self.insert_task(insert_at, &raw) {
             self.parse_errors
                 .push(format!("Add subtask failed: {error}"));
@@ -585,6 +585,19 @@ fn index_as_i64(index: usize) -> i64 {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn deleting_a_new_subtask_keeps_its_siblings() {
+        let path = std::env::temp_dir().join(format!("{}.todotxt", rand::random::<u64>()));
+        let original = "Trip\n  Passport\n  Tickets\nCall Ana\n";
+        fs::write(&path, original).unwrap();
+        let mut list = TodoTxtWorkspace::open(&path);
+        list.add_subtask(0);
+        list.delete_task(1).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(bytes, original.as_bytes());
+    }
 
     #[test]
     fn clearing_a_bare_task_keeps_its_row_for_the_next_keystroke() {
