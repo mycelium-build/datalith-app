@@ -83,16 +83,31 @@ extension OpenFolder {
   }
 }
 
-private struct SearchRow: Identifiable {
+struct SearchRow: Identifiable {
   let entry: Entry
   var hit: RankedHit?
   var excerpt: AttributedString?
   var id: String { entry.path }
 
+  func stillMatches(_ term: String) -> Bool {
+    entry.displayTitle.localizedStandardContains(term) || hit?.snippet.localizedStandardContains(term) == true
+  }
+
+  static func merge(_ previous: [SearchRow], _ next: [SearchRow], files: [String: Entry]) -> [SearchRow] {
+    var byPath = Dictionary(next.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let kept = previous.compactMap { row -> SearchRow? in
+      guard files[row.id] != nil else { return nil }
+      guard let fresh = byPath.removeValue(forKey: row.id) else { return row }
+      // A score can change when another segment arrives. Keep the existing row height.
+      return SearchRow(entry: fresh.entry, hit: fresh.hit, excerpt: row.excerpt)
+    }
+    return kept + next.compactMap { byPath.removeValue(forKey: $0.id) }
+  }
+
   @concurrent static func ranked(_ names: [Entry], query: String, folder: OpenFolder,
     highlight: Color
   ) async throws -> [SearchRow] {
-    let hits = try folder.catalog.search(query: query)
+    let hits = try folder.catalog.searchAvailable(query: query)
     func row(_ entry: Entry, _ hit: RankedHit?) throws -> SearchRow {
       try Task.checkCancellation()
       return SearchRow(entry: entry, hit: hit, excerpt: hit?.excerpt(highlight: highlight))
@@ -124,7 +139,9 @@ struct VaultSearch: View {
   @State private var prepared: UUID?
   @State private var failure: String?
   private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var currentRows: [SearchRow] { displayedTerm == term ? rows : [] }
+  private var currentRows: [SearchRow] {
+    displayedTerm == term ? rows : rows.filter { $0.stillMatches(term) }
+  }
 
   // A second iPad window can change the palette while these results stay on screen.
   private struct Request: Equatable {
@@ -135,12 +152,14 @@ struct VaultSearch: View {
   }
 
   @ViewBuilder private var searchStatus: some View {
-    if loading { ProgressView().frame(maxWidth: .infinity) }
-    else if let failure { Text(failure).foregroundStyle(Colors.danger) }
-    if folder.searchIncomplete || folder.downloads?.needsIndex == true {
+    if let failure {
+      Text(failure).foregroundStyle(Colors.danger)
+    } else if loading || displayedTerm != term || !folder.listingFinished || folder.catalog.state() == .loading {
+      Text("Still searching…").textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+    } else if folder.searchIncomplete || folder.downloads?.needsIndex == true {
       Text("Some files weren’t searched.").foregroundStyle(Colors.textMuted)
       if !loading && folder.downloads?.busy != true { Button("Try Again", action: retry) }
-    } else if !loading && failure == nil && rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
+    } else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
   }
 
   var body: some View {
@@ -163,6 +182,7 @@ struct VaultSearch: View {
       }
     }
       .task(id: Request(term: term, revision: folder.revision)) { await search(term) }
+      .onChange(of: query) { folder.catalog.userActivity() }
       .presentationBackground(popover ? Colors.surface : Colors.surfaceSidebar)
       .onAppear { focused = true }
       .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
@@ -188,6 +208,7 @@ struct VaultSearch: View {
       .padding(.horizontal, Tokens.marginIos)
       .padding(.top, popover ? 0 : Tokens.fib34)
     }
+    .onScrollPhaseChange { _, phase in if phase != .idle { folder.catalog.userActivity() } }
     .scrollDismissesKeyboard(.interactively)
     .scrollPosition($position)
     .onChange(of: displayedTerm) { position.scrollTo(edge: .top) }
@@ -233,28 +254,62 @@ struct VaultSearch: View {
       searchNames(entries: Array(folder.files.values), query: text)
     }.value
     guard !Task.isCancelled else { return }
-    if displayedTerm != text || rows.isEmpty {
+    let named = names.map { SearchRow(entry: $0) }
+    if displayedTerm == text {
+      rows = SearchRow.merge(rows, named, files: folder.files)
+    } else if currentRows.isEmpty || folder.catalog.searchRevision() == 0 {
+      rows = named
       displayedTerm = text
-      rows = names.map { SearchRow(entry: $0) }
     }
     do {
+      var revision: UInt64 = 0
+      while folder.catalog.state() == .loading {
+        let next = folder.catalog.searchRevision()
+        if next != revision {
+          revision = next
+          try await publish(names, text)
+        }
+        try await Task.sleep(for: .milliseconds(120))
+      }
+      if !folder.listingFinished, folder.catalog.state() != .error {
+        try await publish(names, text)
+        return
+      }
       try await folder.searchUpdates(retry: prepared != folder.revision) {
         prepared = folder.revision
-        let ranked = try await SearchRow.ranked(names, query: text, folder: folder, highlight: Colors.highlight)
-        try Task.checkCancellation()
-        displayedTerm = text
-        rows = ranked
-        loading = false
+        revision = folder.catalog.searchRevision()
+        try await publish(names, text)
+        loading = folder.catalog.verificationRemaining().remaining > 0
       }
+      while folder.catalog.verificationRemaining().remaining > 0 {
+        loading = true
+        try await Task.sleep(for: .milliseconds(300))
+        let next = folder.catalog.searchRevision()
+        if next != revision {
+          revision = next
+          try await publish(names, text)
+        }
+      }
+      if folder.catalog.searchRevision() != revision { try await publish(names, text) }
+      loading = false
     } catch {
       guard !Task.isCancelled else { return }
-      rows = names.map { SearchRow(entry: $0) }
+      rows = named
+      displayedTerm = text
       failure = (error as? VaultError)?.message ?? error.localizedDescription
       loading = false
     }
   }
 
+  private func publish(_ names: [Entry], _ text: String) async throws {
+    let ranked = try await SearchRow.ranked(names, query: text, folder: folder, highlight: Colors.highlight)
+    try Task.checkCancellation()
+    rows = displayedTerm == text ? SearchRow.merge(rows, ranked, files: folder.files) : ranked
+    displayedTerm = text
+  }
+
   private func open(_ item: SearchRow) {
+    guard term.isEmpty || (displayedTerm == term && rows.contains(where: { $0.id == item.id })) else { return }
     dismiss()
     pick(term.isEmpty ? .open(item.entry) : .result(item.entry, Passage(displayedTerm, item.hit)))
   }

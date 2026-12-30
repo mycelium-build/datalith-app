@@ -372,3 +372,73 @@ private final class SlowNote: NSObject, NSFilePresenter {
     try await folder.searchUpdates(retry: false) { _ = try folder.catalog.search(query: "Sailboat") }
   }
 }
+
+@MainActor @Test func firstFolderAndRestoredNoteDoNotWaitForDescendants() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  let sub = root.appending(path: "Later")
+  try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data("Already here".utf8).write(to: root.appending(path: "First.md"))
+  try Data("Deep".utf8).write(to: sub.appending(path: "Last.md"))
+  let gate = DispatchSemaphore(value: 0)
+  let provider = try FolderProvider(root: root) { file, _ in
+    if file.lastPathComponent == "Last.md" { _ = gate.wait(timeout: .now() + 5) }
+    return false
+  }
+  defer { gate.signal() }
+  var folder = try await OpenFolder(root: root, provider: provider, priority: ["Later/Last.md"])
+  for _ in 0..<20 where folder.files["First.md"] == nil { try await folder.nextListing() }
+  try #require(!folder.listingFinished && folder.files["First.md"] != nil)
+  #expect(folder.files["Later/Last.md"] == nil)
+  let deep = try #require(fileTree(files: ["Later/Last.md"], folders: []).first { !$0.folder })
+  let first = try #require(folder.files["First.md"])
+  var tabs = NoteTabs()
+  tabs.open(try OpenDocument(entry: first, folder: folder), for: .open(first))
+  tabs.save(.offset(15))
+  tabs.open(try OpenDocument(entry: deep, folder: folder), for: .newTab(deep))
+  tabs.save(.offset(42))
+  let session = NoteTabs.Session(folder: folder, tabs: tabs, barsHidden: false)
+  let navigation = ReaderNavigation(tabs: session.restore(in: folder))
+  let directory = FolderIndex(folder)
+  await directory.restore(deep, navigation: navigation, missing: { Issue.record("Premature deletion") })
+  #expect(navigation.tabs.tabs.map(\.place) == [.offset(15), .offset(42)])
+  #expect(navigation.document?.fileText == "Deep")
+  #expect(navigation.tabs.selected == 1)
+  #expect(navigation.tabs.tabs[0].document?.downloading == true)
+  directory.follow(deep.path, navigation: navigation, newTab: true)
+  navigation.navigate(.open(first))
+  gate.signal()
+  while !folder.listingFinished { try await folder.nextListing() }
+  directory.replace(folder)
+  try await Task.sleep(for: .milliseconds(100))
+  #expect(navigation.requested == .open(first))
+  #expect(folder.files[deep.path] != nil)
+  try await folder.prepareSearch()
+  #expect(try folder.catalog.search(query: "Deep").count == 1)
+}
+
+@Test func localGenerationChangesOnReplacementWithRestoredDate() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let note = root.appending(path: "Tree.md")
+  let date = Date(timeIntervalSince1970: 1_704_067_200)
+  func write(_ value: String) throws {
+    try Data(value.utf8).write(to: note)
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: note.path)
+  }
+  try write("pear")
+  let provider = try FolderProvider(root: root)
+  let first = try #require(provider.list().first)
+  let folder = try await OpenFolder(root: root, provider: provider)
+  try await folder.prepareSearch()
+  try folder.catalog.refresh()
+  #expect(folder.catalog.verificationRemaining().remaining == 0)
+  try write("plum")
+  let second = try #require(provider.list().first)
+  #expect(first.modifiedNs == second.modifiedNs && first.sizeBytes == second.sizeBytes)
+  if first.revision != nil { #expect(first.revision != second.revision) }
+  try folder.catalog.refresh()
+  #expect(try folder.vault.readText(path: "Tree.md") == "plum")
+  #expect(try folder.catalog.search(query: "plum").count == 1)
+}

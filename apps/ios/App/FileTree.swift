@@ -1,8 +1,15 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var indexingCatalog: MobileCatalog?
+}
+
 struct FileTree: View {
+  @Environment(\.indexingCatalog) private var catalog
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.drawerNotice) private var notice
+  @State private var anchor: String?
+  @State private var held: [Row]?
   let rows: [Row]
   let downloads: CloudDownloads?
   let bottomInset: CGFloat
@@ -36,13 +43,22 @@ struct FileTree: View {
     ScrollViewReader { reader in
       ScrollView {
         LazyVStack(spacing: 0) {
-          ForEach(rows) { row in
+          ForEach(held ?? rows) { row in
             button(row)
               .transition(reduced ? .opacity : .offset(y: -Tokens.fib8).combined(with: .opacity))
           }
         }
-        .animation(reduced ? nil : Feedback.shift, value: rows.map(\.id))
+        .scrollTargetLayout()
+        .animation(reduced ? nil : Feedback.shift, value: expanded)
         .padding(.horizontal, Tokens.fib8)
+      }
+      .scrollPosition(id: $anchor, anchor: .top)
+      .onScrollPhaseChange { _, phase in
+        if phase == .idle { held = nil }
+        else {
+          if held == nil { held = rows }
+          catalog?.userActivity()
+        }
       }
       .onChange(of: reveal) {
         if let reveal {

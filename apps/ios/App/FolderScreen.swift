@@ -19,7 +19,7 @@ struct FolderScreen: View {
   @State private var picking = false
   @State private var switching = false
   @State private var choice: VaultChoice?
-  @State private var loading: FolderLoad?
+  @State private var loading: Task<Void, Never>?
   @State private var folder: OpenFolder?
   @State private var first: String?
   @State private var lost: SavedFolder?
@@ -69,45 +69,23 @@ struct FolderScreen: View {
   }
 
   @ViewBuilder private var content: some View {
-    if let loading, folder == nil {
-      loadingView(loading)
-    } else if let lost {
+    if let lost {
       missing(lost)
     } else if let folder {
       FolderContents(folder: folder, navigation: navigation, initialFile: first, incoming: link,
-        reading: { currentFile = $0 }, internalLink: { receive($0, external: false) }, follow: follow,
+        reading: { path in
+          currentFile = path
+          if let path { folder.catalog.prioritize(path: path) }
+        }, internalLink: { receive($0, external: false) }, follow: follow,
         openFolder: {
           recent = SavedFolder.recent
           switching = true
         })
+      .environment(\.indexingCatalog, folder.catalog)
       .id(folder.root)
-      .disabled(loading != nil)
-      .overlay {
-        if let loading, loading.showProgress {
-          loadingView(loading).background(Colors.surface, in: RoundedRectangle(cornerRadius: Tokens.fib13))
-        }
-      }
-      .task(id: loading.map(ObjectIdentifier.init)) {
-        guard let loading else { return }
-        do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-        loading.revealProgress()
-      }
     } else {
       VaultHome(recent: recent, current: nil, pick: choose, forget: forget, notice: feedback)
     }
-  }
-
-  private func loadingView(_ load: FolderLoad) -> some View {
-    VStack(spacing: Tokens.fib21) {
-      Text(load.name).textStyle(.noteTitle)
-      ProgressView()
-      Button("Cancel") {
-        load.task?.cancel()
-        loading = nil
-      }.foregroundStyle(Colors.text)
-    }
-    .frame(maxWidth: 340)
-    .padding(Tokens.marginIos)
   }
 
   private func missing(_ item: SavedFolder) -> some View {
@@ -131,7 +109,8 @@ struct FolderScreen: View {
 
   private func saveSession(forLaunch: Bool = false) {
     guard let folder else { return }
-    let session = navigation.session(in: folder)
+    var session = navigation.session(in: folder)
+    session.recent = navigation.recent
     guard let data = try? PropertyListEncoder().encode(session) else { return }
     UserDefaults.standard.set(data, forKey: sessionKey + session.folder)
     if forLaunch { UserDefaults.standard.set(data, forKey: sessionKey) }
@@ -143,11 +122,14 @@ struct FolderScreen: View {
   }
 
   private func choose(_ next: VaultChoice) {
+    loading?.cancel()
+    loading = nil
     failure = nil
     switch next {
     case .home:
       saveSession()
       UserDefaults.standard.removeObject(forKey: sessionKey)
+      folder?.cancel()
       folder = nil
       first = nil
       navigation = ReaderNavigation()
@@ -177,7 +159,8 @@ struct FolderScreen: View {
         openDocumentationVault(nil)
         return
       }
-      if let item = recent.first(where: { $0.id == session.folder }), let url = try? item.resolve() {
+      if let item = recent.first(where: { $0.id == session.folder }) {
+        guard let url = try? item.resolve() else { lost = item; return }
         resume = session
         open(url, replacing: item)
         return
@@ -221,45 +204,41 @@ struct FolderScreen: View {
   }
 
   private func openDocumentationVault(_ path: String? = "Welcome.md") {
-    load(FolderLoad(name: "Documentation"), replacing: nil, path: path) {
-      try await OpenFolder.documentation()
-    }
+    load(OpenFolder.documentationID, replacing: nil, path: path) { _ in try await OpenFolder.documentation() }
   }
 
   private func open(_ url: URL, replacing item: SavedFolder? = nil, path: String? = nil) {
-    let request = FolderLoad(name: url.lastPathComponent)
-    load(request, replacing: item, path: path) {
+    load(url.standardizedFileURL.path, replacing: item, path: path) { priority in
       let provider = try FolderProvider(root: url)
-      return try await OpenFolder(root: url, provider: provider, streamDownloads: provider.external)
+      return try await OpenFolder(root: url, provider: provider, streamDownloads: provider.external, priority: priority)
     }
   }
 
-  private func load(_ request: FolderLoad, replacing item: SavedFolder?, path: String?,
-    operation: @escaping @Sendable () async throws -> OpenFolder) {
-    loading?.task?.cancel()
-    loading = request
+  private func load(_ key: String, replacing item: SavedFolder?, path: String?,
+    operation: @escaping @Sendable ([String]) async throws -> OpenFolder) {
+    loading?.cancel()
     lost = nil
     failure = nil
-    let launch = resume
+    let session = path == nil ? resume ?? savedSession(sessionKey + key) : nil
+    let priority = path.map { [$0] } ?? session?.priority ?? []
     resume = nil
-    let task = request.run(operation)
-    Task {
-      let result = await task.result
-      guard loading === request else { return }
+    loading = Task {
+      let result = await Task.detached(priority: .userInitiated) { try await operation(priority) }.result
       do {
         let next = try result.get()
-        let key = next.root.standardizedFileURL.path
-        let session = path == nil ? launch ?? savedSession(sessionKey + key) : nil
+        guard !Task.isCancelled else { next.cancel(); return }
         let tabs = await Task.detached { session?.restore(in: next) ?? NoteTabs() }.value
-        guard loading === request else { return }
+        guard !Task.isCancelled else { next.cancel(); return }
         saveSession()
+        folder?.cancel()
         navigation = ReaderNavigation(tabs: tabs, barsHidden: session?.barsHidden ?? false)
         loading = nil
         if !next.readOnly { remember(next, replacing: item) }
-        if let path, next.files[path] == nil { failure = "The linked file was not found." }
-        first = path
+        first = next.readOnly ? path : nil
+        link = next.readOnly ? nil : path.map { NoteLink(vault: next.root.lastPathComponent, path: $0) }
         folder = next
       } catch {
+        guard !Task.isCancelled else { return }
         loading = nil
         if let item { lost = item } else { failure = "This folder couldn’t be opened." }
       }
@@ -276,20 +255,5 @@ struct FolderScreen: View {
       }
       try SavedFolder.save(recent)
     } catch { failure = "This folder couldn’t be added to Recents." }
-  }
-}
-
-@MainActor @Observable private final class FolderLoad {
-  private(set) var showProgress = false
-  func revealProgress() { showProgress = true }
-  let name: String
-  private(set) var task: Task<OpenFolder, Error>?
-
-  init(name: String) { self.name = name }
-
-  func run(_ operation: @escaping @Sendable () async throws -> OpenFolder) -> Task<OpenFolder, Error> {
-    let next = Task.detached(operation: operation)
-    task = next
-    return next
   }
 }

@@ -9,6 +9,7 @@ final class FolderProvider: DocumentProvider {
   let local: Bool
   var external: Bool { inICloud || !local }
   private let downloadRequired: @Sendable (URL, URLResourceValues) throws -> Bool
+  let listing = Mutex<(@Sendable ([DocumentInfo]) throws -> Void)?>(nil)
   private let unavailable = Mutex<[DocumentInfo]>([])
   var incompleteListing: Bool { unavailable.withLock { $0.contains(where: \.folder) } }
   var unavailableFiles: [String] {
@@ -43,8 +44,9 @@ final class FolderProvider: DocumentProvider {
     if embedded != nil {
       return documentationPaths().map { DocumentInfo(path: $0, folder: false) }
     }
+    let publish = listing.withLock { value in defer { value = nil }; return value }
     let entries = try coordinatedRead(root, options: external ? .immediatelyAvailableMetadataOnly : []) {
-      try self.documents(in: $0, prefix: "")
+      try self.documents(in: $0, prefix: "", publish: publish)
     }
     let missing = entries.filter { !$0.available }
     unavailable.withLock { $0 = missing }
@@ -140,9 +142,10 @@ final class FolderProvider: DocumentProvider {
     catch { throw error as? VaultError ?? VaultError.Unavailable }
   }
 
-  private func documents(in directory: URL, prefix: String) throws -> [DocumentInfo] {
+  private func documents(in directory: URL, prefix: String, publish: (@Sendable ([DocumentInfo]) throws -> Void)?) throws -> [DocumentInfo] {
     let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
     var found: [DocumentInfo] = []
+    var nested: [(Int, URL)] = []
     for child in try FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: Array(keys), options: [])
     {
@@ -153,27 +156,33 @@ final class FolderProvider: DocumentProvider {
         if values.isSymbolicLink == true || child.lastPathComponent.hasPrefix(".") {
           found.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
         } else if values.isDirectory == true {
-          let children = try documents(in: child, prefix: path + "/")
+          nested.append((found.count, child))
           found.append(DocumentInfo(path: path, folder: true))
-          found += children
         } else {
           let modified = values.contentModificationDate.flatMap {
             Int64(exactly: ($0.timeIntervalSince1970 * 1_000_000_000).rounded())
           }
           let available = (try? listedLocally(child, values)) == true
           let size = values.fileSize.flatMap { UInt64(exactly: $0) }
+          let generation = available ? (try? child.resourceValues(forKeys: [.generationIdentifierKey]).generationIdentifier as? Data) : nil
           found.append(DocumentInfo(path: path, folder: false, sizeBytes: size, modifiedNs: modified,
-            available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0))
+            revision: generation?.base64EncodedString(), available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0))
         }
       } catch {
         try Task.checkCancellation()
         found.append(DocumentInfo(path: path, folder: child.hasDirectoryPath, available: false, canRecreate: false))
       }
     }
+    try publish?(found)
+    for (index, child) in nested {
+      let path = found[index].path
+      do { found += try documents(in: child, prefix: path + "/", publish: publish) }
+      catch is CancellationError { throw CancellationError() }
+      catch { found[index] = DocumentInfo(path: path, folder: true, available: false, canRecreate: false) }
+    }
     return found
   }
 
-  // Inspect placeholder flags while listing. Provider status and errors belong to submitted transfers.
   private func listedLocally(_ file: URL, _ values: URLResourceValues) throws -> Bool {
     if external {
       var info = stat()
@@ -181,7 +190,7 @@ final class FolderProvider: DocumentProvider {
     }
     return try !downloadRequired(file, values)
   }
-
+  @concurrent func available(_ path: String) async -> Bool { (try? requireLocal(location(path))) != nil }
   private func requireLocal(_ file: URL) throws {
     let values = try Self.refreshedValues(for: file, keys: [.fileSizeKey])
     if try downloadRequired(file, values) { throw VaultError.Unavailable }

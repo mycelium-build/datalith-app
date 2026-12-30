@@ -1,5 +1,31 @@
 import Foundation
 import Observation
+import Synchronization
+
+private final class FolderListing: Sendable {
+  private struct State {
+    var rows: [Entry] = []
+    var cancelled = false
+  }
+  private let state = Mutex(State())
+
+  func append(_ items: [DocumentInfo]) throws {
+    let visible = items.filter { !$0.path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) && !$0.path.contains("\\") }
+    guard let first = visible.first else { return }
+    let parent = (first.path as NSString).deletingLastPathComponent
+    let entries = fileTree(files: visible.filter { !$0.folder }.map(\.path), folders: visible.filter(\.folder).map(\.path))
+    try state.withLock {
+      if $0.cancelled { throw CancellationError() }
+      $0.rows += entries.filter { $0.parent == parent }
+    }
+  }
+
+  func drain() -> [Entry] {
+    state.withLock { value in defer { value.rows = [] }; return value.rows }
+  }
+
+  func cancel() { state.withLock { $0.cancelled = true } }
+}
 
 struct OpenFolder: Sendable {
   static let documentationRoot = FolderProvider.documentationRoot
@@ -8,28 +34,72 @@ struct OpenFolder: Sendable {
   let provider: FolderProvider
   let vault: MobileVault
   let catalog: MobileCatalog
-  let downloads: CloudDownloads?
+  private(set) var downloads: CloudDownloads?
+  private var listing: FolderListing?
+  var listingFinished: Bool { listing == nil }
+  private let streamDownloads: Bool
   let readOnly: Bool
   private(set) var revision = UUID()
   private(set) var children: [String: [Entry]] = [:]
   private(set) var files: [String: Entry] = [:]
 
-  init(root: URL, provider: FolderProvider, readOnly: Bool = false, streamDownloads: Bool = false) async throws {
+  init(root: URL, provider: FolderProvider, readOnly: Bool = false, streamDownloads: Bool = false,
+    priority: [String]? = nil) async throws {
     self.root = root
     self.provider = provider
     self.readOnly = readOnly
+    self.streamDownloads = streamDownloads
     vault = MobileVault(provider: provider, readOnly: readOnly)
-    catalog = try provider.embedded ?? vault.openCatalog(identity: root.standardizedFileURL.path)
-    // The catalog publishes the tree before it reads note bodies.
-    var tree: [Entry]?
-    while provider.embedded == nil && catalog.state() == .loading {
-      tree = catalog.scanTree()
-      if tree != nil { break }
-      try await Task.sleep(for: .milliseconds(20))
+    if let embedded = provider.embedded {
+      catalog = embedded
+      try refresh()
+      return
     }
-    let listing = try tree ?? catalog.scanTree() ?? vault.entries()
-    downloads = streamDownloads ? Self.queue(listing, provider, catalog) : nil
-    try refresh(listing)
+    guard try root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { throw VaultError.Unavailable }
+    let updates = FolderListing()
+    listing = updates
+    provider.listing.withLock { $0 = { try updates.append($0) } }
+    catalog = try vault.openPrioritized(identity: root.standardizedFileURL.path, paths: priority ?? [])
+    if priority == nil {
+      while !listingFinished { try await nextListing() }
+    } else if streamDownloads {
+      downloads = CloudDownloads(paths: [], total: 0, batch: provider.downloads, catalog: catalog, listing: provider)
+    }
+  }
+
+  func cancel() {
+    listing?.cancel()
+    if !readOnly { catalog.cancelScan() }
+  }
+
+  private mutating func add(_ entries: [Entry]) {
+    guard !entries.isEmpty else { return }
+    let visible = entries.filter { $0.folder || $0.readable || $0.icon == "image" }
+    for (parent, children) in Dictionary(grouping: visible, by: \.parent) {
+      self.children[parent] = children
+    }
+    for entry in visible where !entry.folder { files[entry.path] = entry }
+    revision = UUID()
+  }
+
+  @concurrent mutating func nextListing() async throws {
+    guard let listing else { return }
+    if let tree = catalog.scanTree() {
+      let queue = streamDownloads ? Self.queue(tree, provider, catalog) : nil
+      await downloads?.handOff(to: queue)
+      downloads = queue
+      try refresh(tree)
+      return
+    }
+    if catalog.state() == .error && !catalog.cacheBusy() { throw VaultError.Unavailable }
+    let rows = listing.drain()
+    if rows.isEmpty { try await Task.sleep(for: .milliseconds(30)) }
+    else { add(rows) }
+  }
+
+  @concurrent mutating func seed() async {
+    guard !listingFinished else { return }
+    add(catalog.cachedTree())
   }
 
   private static func queue(_ entries: [Entry], _ provider: FolderProvider, _ catalog: MobileCatalog) -> CloudDownloads? {
@@ -48,6 +118,8 @@ struct OpenFolder: Sendable {
 
   mutating func refresh(_ tree: [Entry]? = nil) throws {
     let entries = try (tree ?? vault.entries()).filter { $0.folder || $0.readable || $0.icon == "image" }
+    _ = listing?.drain()
+    listing = nil
     revision = UUID()
     children = Dictionary(grouping: entries, by: \.parent)
     files = Dictionary(entries.filter { !$0.folder }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
@@ -65,6 +137,7 @@ extension MobileCatalog {
 final class FolderIndex {
   private(set) var current: OpenFolder
   private var refreshing: Task<Void, Never>?
+  private var following: Task<Void, Never>?
 
   init(_ folder: OpenFolder) { current = folder }
 
@@ -73,11 +146,66 @@ final class FolderIndex {
     current = folder
   }
 
+  func follow(_ path: String, navigation: ReaderNavigation, newTab: Bool) {
+    following?.cancel()
+    let tab = navigation.tabs.current.id
+    let origin = navigation.document?.entry.path
+    following = Task { [weak self] in
+      while let self, !Task.isCancelled, tab == navigation.tabs.current.id,
+        origin == navigation.document?.entry.path, navigation.requested == nil {
+        if let entry = current.files[path] {
+          navigation.navigate(newTab ? .newTab(entry) : .open(entry))
+          return
+        }
+        if current.listingFinished || (current.catalog.state() == .error && !current.catalog.cacheBusy()) {
+          navigation.fileMissing()
+          return
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+    }
+  }
+
+  func restore(_ entry: Entry, navigation: ReaderNavigation, missing: () -> Void) async {
+    let folder = current
+    if folder.listingFinished {
+      if folder.files[entry.path] == nil && !folder.provider.incompleteListing { missing(); return }
+      await navigation.loadRestored(entry, in: folder)
+      return
+    }
+    let document = await Task.detached(priority: .userInitiated) { try? OpenDocument(entry: entry, folder: folder) }.value
+    if let document, !Task.isCancelled, navigation.document?.entry == entry, navigation.document?.downloading == true {
+      navigation.update(document)
+    }
+  }
+
+  private func populate(_ navigation: ReaderNavigation) async {
+    var next = current
+    await next.seed()
+    while !Task.isCancelled, !current.listingFinished {
+      do {
+        if next.revision != current.revision {
+          current = next
+          if next.listingFinished {
+            next.downloads?.start()
+            return
+          }
+          try await Task.sleep(for: .milliseconds(100))
+        }
+        try await next.nextListing()
+      } catch {
+        if !Task.isCancelled { navigation.fileMissing() }
+        return
+      }
+    }
+  }
+
   func observe(_ navigation: ReaderNavigation, busy: () -> Bool = { false }, draft: () -> NoteDraft?) async {
     guard !current.readOnly else { return }
     let watcher = FolderWatcher(root: current.root)
     NSFileCoordinator.addFilePresenter(watcher)
     defer { NSFileCoordinator.removeFilePresenter(watcher) }
+    await populate(navigation)
     for await _ in watcher.changes.stream {
       // The final refresh already covers changes made during the transfer.
       if current.downloads?.running == true { continue }
@@ -91,6 +219,7 @@ final class FolderIndex {
 
   func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?,
     retryDownloads: Bool = false, watching: Bool = false) {
+    if !current.listingFinished, current.catalog.state() == .loading { return }
     if retryDownloads, let downloads = current.downloads, downloads.incomplete {
       downloads.start()
       return
@@ -103,7 +232,10 @@ final class FolderIndex {
     refreshing = Task { [current, opened] in
       let result = await Task.detached {
         var next = FileChange.Result(folder: current)
-        let tree = try? current.catalog.refreshTree()
+        while current.catalog.state() == .loading {
+          try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard let tree = try? current.catalog.refreshTree() else { return next }
         try? next.reload(opened, tree: tree)
         return next
       }.value

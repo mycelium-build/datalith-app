@@ -27,3 +27,20 @@ import Testing
   #expect(searchExcerpt("A | B") == "A | B")
   #expect(searchExcerpt("[Invoice](invoice-march.pdf)", terms: ["march"]).contains("march"))
 }
+
+@Test func incomingResultsKeepTheirReadingOrderAndRemoveDeletedFiles() {
+  let files = fileTree(files: ["Almond.md", "Birch.md", "Cedar.md"], folders: [])
+  let byPath = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0) })
+  let rows = files.map { SearchRow(entry: $0) }
+  let added = SearchRow.merge([rows[2], rows[0]], rows, files: byPath)
+  #expect(added.map(\.id) == ["Cedar.md", "Almond.md", "Birch.md"])
+  let kept = SearchRow.merge(added, [rows[1]], files: byPath.filter { $0.key != "Almond.md" })
+  #expect(kept.map(\.id) == ["Cedar.md", "Birch.md"])
+}
+
+@Test func typingKeepsOnlyRowsThatStillMatch() throws {
+  let file = try #require(fileTree(files: ["Orchard.md"], folders: []).first)
+  let row = SearchRow(entry: file)
+  #expect(row.stillMatches("orch"))
+  #expect(!row.stillMatches("orchid"))
+}

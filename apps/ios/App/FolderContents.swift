@@ -74,13 +74,12 @@ struct FolderContents: View {
         }
       }
       .onChange(of: navigation.document?.entry.path, initial: true) { _, path in reading(path) }
-      .onChange(of: incoming) { _, destination in
+      .onChange(of: incoming, initial: true) { _, destination in
         guard let destination else { return }
         afterEditing(layout) {
           follow(destination)
           if destination.targets(folder) {
-            if let entry = folder.files[destination.path] { navigation.navigate(.newTab(entry)) }
-            else { navigation.fileMissing() }
+            directory.follow(destination.path, navigation: navigation, newTab: navigation.document != nil)
           }
         }
       }
@@ -425,14 +424,13 @@ struct FolderContents: View {
   }
 
   @ViewBuilder private func content(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
-    if document.downloading, let downloads = folder.downloads {
-      let suspended = downloads.paused || downloads.failed.contains(document.entry.path)
-      Group {
-        if suspended { DownloadProgress(downloads: downloads) }
-        else { loadingDocument }
-      }
-      .task(id: suspended) {
-        if !suspended { await navigation.loadRestored(document.entry, in: folder) }
+    if document.downloading {
+      if let downloads = folder.downloads, downloads.paused || downloads.failed.contains(document.entry.path) {
+        DownloadProgress(downloads: downloads)
+      } else {
+        EmptyTab().task(id: folder.listingFinished) {
+          await directory.restore(document.entry, navigation: navigation, missing: { actions(layout).close(navigation.tabs.selected) })
+        }
       }
     } else if case .text(let source) = document.content {
       let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + layout.tabRowHeight

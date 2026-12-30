@@ -173,6 +173,16 @@ extension NoteTabs {
     let barsHidden: Bool
     private let selected: Int
     private let items: [Item]
+    var recent: [String]?
+
+    var priority: [String] {
+      var paths = recent ?? []
+      if items.indices.contains(selected), let path = items[selected].path {
+        paths.removeAll { $0 == path }
+        paths.insert(path, at: 0)
+      }
+      return paths
+    }
 
     private struct Item: Codable {
       let path: String?
@@ -194,8 +204,10 @@ extension NoteTabs {
       func load(in folder: OpenFolder) -> Tab? {
         var tab = Tab()
         if let path {
-          guard let entry = folder.files[path] else { return nil }
-          if folder.downloads?.listedAsMissing(path) == true {
+          let pending = !folder.listingFinished
+          guard let entry = folder.files[path] ?? (pending ? fileTree(files: [path], folders: []).first { !$0.folder } : nil)
+          else { return nil }
+          if pending || folder.downloads?.listedAsMissing(path) == true {
             tab.document = OpenDocument(entry: entry, content: .downloading, headings: nil)
           } else {
             guard let document = try? OpenDocument(entry: entry, folder: folder) else { return nil }
