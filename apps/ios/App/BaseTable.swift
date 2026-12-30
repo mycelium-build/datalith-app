@@ -54,8 +54,19 @@ struct BaseTable<Title: View>: UIViewRepresentable {
     private var title: UIContentConfiguration?
     private var drag = DocumentDrag()
     private var editor: IndexPath?
+    private var savedCell: BaseCellEdit?
 
     init(_ table: BaseTable) { self.table = table }
+
+    private func keepSavedCell(until next: BaseRows) {
+      // Only a successful write closes the editor while saving. The next
+      // snapshot supplies the formatted value and any new row position.
+      if rows.data.request !== next.data.request {
+        savedCell = nil
+      } else if let edit = rows.edit, edit !== next.edit, edit.saving {
+        savedCell = edit
+      }
+    }
 
     func update(_ view: BaseTableView, table next: BaseTable, environment: EnvironmentValues) {
       let style = Appearance(size: environment.dynamicTypeSize, titleWidth: environment.fileTitleWidth)
@@ -64,6 +75,7 @@ struct BaseTable<Title: View>: UIViewRepresentable {
         rows.data.request !== next.rows.data.request || table.finding != next.finding
       let changed = settings != options
       let edited = rows.edit !== next.rows.edit
+      keepSavedCell(until: next.rows)
       let previous = editor
       let oldCount = layout.sections.count
       table = next
@@ -230,7 +242,12 @@ struct BaseTable<Title: View>: UIViewRepresentable {
         cell.activate = nil
       } else {
         let row = groups[path.section - 2].rows[item / columns.count]
-        cell.show(row.cells[column].text, column: name, first: first, style: cellStyle)
+        let value = if let savedCell, savedCell.key == BaseSelection(row: row, column: column) {
+          savedCell.text
+        } else {
+          row.cells[column].text
+        }
+        cell.show(value, column: name, first: first, style: cellStyle)
         cell.activate = { [weak self] in self?.activate(row, column: column) }
       }
       return cell
