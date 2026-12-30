@@ -6,6 +6,7 @@ enum VaultChoice {
 }
 
 struct VaultHome: View {
+  private static let columnWidth: CGFloat = 570
   let recent: [SavedFolder]
   let current: String?
   let pick: (VaultChoice) -> Void
@@ -18,12 +19,12 @@ struct VaultHome: View {
         .safeAreaBar(edge: .bottom, spacing: Tokens.fib13) {
           actions(height: Tokens.actionLg)
             .padding([.horizontal, .bottom], Tokens.marginIos)
-            .frame(maxWidth: 570)
+            .frame(maxWidth: Self.columnWidth)
         }
     } else {
       NavigationStack {
         content
-          .folderActionBar(spacing: Tokens.fib13) { actions(height: $0) }
+          .folderActionBar(spacing: Tokens.fib13, maxWidth: Self.columnWidth) { actions(height: $0) }
           .navigationTitle("Vaults")
           .navigationBarTitleDisplayMode(.inline)
           .sheetClose()
@@ -67,7 +68,7 @@ struct VaultHome: View {
     }
     .padding(.horizontal, Tokens.marginIos)
     .padding(.top, Tokens.marginIos)
-    .frame(maxWidth: 570)
+    .frame(maxWidth: Self.columnWidth)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .foregroundStyle(Colors.text)
     .background(Colors.surface.ignoresSafeArea())

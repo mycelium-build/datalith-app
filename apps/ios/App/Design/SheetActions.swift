@@ -59,16 +59,17 @@ struct SheetSave: View {
 }
 
 extension View {
-  func folderActionBar(spacing: CGFloat? = nil, editing: Bool = false,
+  func folderActionBar(spacing: CGFloat? = nil, maxWidth: CGFloat = .infinity, editing: Bool = false,
     @ViewBuilder action: @escaping (CGFloat) -> some View) -> some View {
     GeometryReader { proxy in
       let radius = proxy.concentricCornerRadii?.bottomLeading ?? 0
-      let tablet = UIDevice.current.userInterfaceIdiom == .pad
+      let rounded = UIDevice.current.userInterfaceIdiom == .pad && radius > 0
       let margin = max(Tokens.fib8, radius - Tokens.rowIos / 2)
       safeAreaBar(edge: .bottom, spacing: spacing) {
-        action(tablet ? Tokens.rowIos : Tokens.barIos)
-          .padding(.horizontal, tablet ? margin : Tokens.marginIos)
-          .padding(.bottom, editing ? Tokens.fib13 : tablet ? margin : 0)
+        action(rounded ? Tokens.rowIos : Tokens.barIos)
+          .padding(.horizontal, rounded ? margin : Tokens.marginIos)
+          .padding(.bottom, editing ? Tokens.fib13 : rounded ? margin : 0)
+          .frame(maxWidth: rounded ? .infinity : maxWidth)
       }
     }
   }
