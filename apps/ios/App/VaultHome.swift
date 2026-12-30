@@ -15,9 +15,15 @@ struct VaultHome: View {
   var body: some View {
     if current == nil {
       content
+        .safeAreaBar(edge: .bottom, spacing: Tokens.fib13) {
+          actions(height: Tokens.actionLg)
+            .padding([.horizontal, .bottom], Tokens.marginIos)
+            .frame(maxWidth: 570)
+        }
     } else {
       NavigationStack {
         content
+          .folderActionBar(spacing: Tokens.fib13) { actions(height: $0) }
           .navigationTitle("Vaults")
           .navigationBarTitleDisplayMode(.inline)
           .sheetClose()
@@ -59,20 +65,21 @@ struct VaultHome: View {
         }
       }
     }
-    .safeAreaBar(edge: .bottom, spacing: Tokens.fib13) {
-      VStack(spacing: Tokens.fib13) {
-        notice
-        FolderButton(title: "Open a Folder") { pick(.browse) }
-        if current == nil { documentation.frame(maxWidth: .infinity) }
-      }
-      .padding(.bottom, Tokens.marginIos)
-    }
-    .foregroundStyle(Colors.text)
     .padding(.horizontal, Tokens.marginIos)
     .padding(.top, Tokens.marginIos)
     .frame(maxWidth: 570)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .foregroundStyle(Colors.text)
     .background(Colors.surface.ignoresSafeArea())
+  }
+
+  private func actions(height: CGFloat) -> some View {
+    VStack(spacing: Tokens.fib13) {
+      notice
+      FolderButton(title: "Open a Folder", height: height) { pick(.browse) }
+      if current == nil { documentation.frame(maxWidth: .infinity) }
+    }
+    .foregroundStyle(Colors.text)
   }
 
   private var documentation: some View {
@@ -119,6 +126,7 @@ struct VaultHome: View {
 
 struct FolderButton: View {
   let title: LocalizedStringKey
+  var height = Tokens.actionLg
   let action: () -> Void
 
   var body: some View {
@@ -127,7 +135,7 @@ struct FolderButton: View {
         PixelIcon(.folder)
         Text(title).textStyle(.uiStrong)
       }
-      .frame(maxWidth: .infinity, minHeight: Tokens.actionLg)
+      .frame(maxWidth: .infinity, minHeight: height)
       .foregroundStyle(Colors.textOnAccent)
       .glassEffect(.regular.tint(Colors.accent).interactive(), in: .capsule)
       .contentShape(.capsule)

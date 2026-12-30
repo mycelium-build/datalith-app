@@ -300,6 +300,7 @@ private struct DestinationPicker: View {
   @State private var selected: String?
   @State private var expanded: Set<String> = []
   @State private var query = ""
+  @FocusState private var finding: Bool
 
   private var rows: [FileTree.Row] {
     let folders = folder.children.mapValues { $0.filter(\.folder) }
@@ -322,10 +323,11 @@ private struct DestinationPicker: View {
           }
         }.padding(.horizontal, Tokens.marginIos)
       }
-      .safeAreaBar(edge: .bottom) {
+      .folderActionBar(editing: finding) { _ in
         HStack {
           PixelIcon(.search)
           TextField("Find a Folder", text: $query, prompt: Text("Find a Folder").foregroundStyle(Colors.textMuted))
+            .focused($finding)
             .autocorrectionDisabled().textInputAutocapitalization(.never)
           if !query.isEmpty {
             Button { query = "" } label: { PixelIcon(.close, size: Tokens.iconSm) }
@@ -335,8 +337,7 @@ private struct DestinationPicker: View {
         .padding(.horizontal, Tokens.fib13)
         .frame(minHeight: Tokens.rowIos)
         .glassEffect()
-        .padding(.horizontal, Tokens.marginIos)
-        .padding(.vertical, Tokens.fib13)
+        .padding(.top, Tokens.fib13)
       }
       .navigationTitle("Move “\(entry.title)”")
       .navigationBarTitleDisplayMode(.inline)

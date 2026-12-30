@@ -25,7 +25,8 @@ struct OpenNotes: View {
         .buttonStyle(RoundControl(.floating, prominent: true))
         .accessibilityLabel("New Tab")
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.vertical, Tokens.marginIos)
+        .padding(.top, Tokens.marginIos)
+        .padding(.bottom, layout.phone ? 0 : Tokens.marginIos)
         .padding(.trailing, layout.column && !layout.split ? Tokens.fib13 + Tokens.fib2 : Tokens.marginIos)
         .ignoresSafeArea(.container, edges: .trailing)
     }
