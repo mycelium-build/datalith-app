@@ -10,6 +10,8 @@ use crate::handler::ReloadOutcome;
 
 pub struct TodoTxtWorkspace {
     todo: TodoTxt,
+    source: String,
+    lines: Vec<usize>,
     path: PathBuf,
     search_query: String,
     filter: FilterKind,
@@ -18,42 +20,25 @@ pub struct TodoTxtWorkspace {
     expanded: HashSet<usize>,
     selected: Option<usize>,
     parse_errors: Vec<String>,
+    add_error: Option<String>,
     read_only: bool,
 }
 
 impl TodoTxtWorkspace {
     #[must_use]
     pub fn open(path: &Path) -> Self {
-        let path = path.to_path_buf();
-        let read_only = datalith_vault::source::is_read_only(&path);
-        let mut todo = {
-            let options = TodoOptions {
-                file_path: (!read_only).then(|| path.to_string_lossy().to_string()),
-                auto_save: !read_only,
-                ..Default::default()
-            };
-            // `TodoTxt::new` only fails when a configured extension fails to initialize; the default options register no extensions.
-            #[allow(clippy::expect_used)]
-            TodoTxt::new(options).expect("Failed to create TodoTxt")
-        };
-        let parse_errors = if read_only {
-            match datalith_vault::source::read_to_string(&path) {
-                Ok(contents) => match TodoTxtParser::new().parse_file(&contents) {
-                    Ok(tasks) => {
-                        todo.tasks = tasks;
-                        Vec::new()
-                    }
-                    Err(error) => vec![error.to_string()],
-                },
-                Err(error) => vec![error.to_string()],
-            }
-        } else {
-            todo.load(None)
-                .err()
-                .map(|error| error.to_string())
-                .into_iter()
-                .collect()
-        };
+        let mut read_only = datalith_vault::source::is_read_only(path);
+        let mut parse_errors = Vec::new();
+        let source = datalith_vault::source::read_to_string(path).unwrap_or_else(|error| {
+            read_only = true;
+            parse_errors.push(error.to_string());
+            String::new()
+        });
+        // The default options have no extensions to initialize. Only the workspace writes.
+        #[allow(clippy::expect_used)]
+        let mut todo = TodoTxt::new(TodoOptions::default()).expect("Failed to create TodoTxt");
+        let (tasks, lines) = parse_rows(&source, &mut parse_errors);
+        todo.tasks = tasks;
         let expanded = todo
             .list()
             .iter()
@@ -62,7 +47,9 @@ impl TodoTxtWorkspace {
             .collect();
         Self {
             todo,
-            path,
+            path: path.to_owned(),
+            source,
+            lines,
             search_query: String::new(),
             filter: FilterKind::All,
             sort: Some(SortKind::DateCreated),
@@ -70,6 +57,7 @@ impl TodoTxtWorkspace {
             expanded,
             selected: None,
             parse_errors,
+            add_error: None,
             read_only,
         }
     }
@@ -81,6 +69,8 @@ impl TodoTxtWorkspace {
         Ok(Self {
             todo,
             path: PathBuf::new(),
+            source: content.to_owned(),
+            lines: Vec::new(),
             search_query: String::new(),
             filter: FilterKind::All,
             sort: Some(SortKind::DateCreated),
@@ -88,6 +78,7 @@ impl TodoTxtWorkspace {
             expanded: HashSet::new(),
             selected: None,
             parse_errors: Vec::new(),
+            add_error: None,
             read_only: true,
         })
     }
@@ -116,6 +107,14 @@ impl TodoTxtWorkspace {
     pub const fn parse_error_count(&self) -> usize {
         self.parse_errors.len()
     }
+    #[must_use]
+    pub fn warning(&self) -> Option<String> {
+        let count = self.parse_error_count();
+        self.add_error
+            .clone()
+            .or_else(|| (count > 0).then(|| format!("{count} line(s) failed to parse")))
+    }
+
     #[must_use]
     pub const fn selected(&self) -> Option<usize> {
         self.selected
@@ -156,17 +155,12 @@ impl TodoTxtWorkspace {
             return Ok(ReloadOutcome::Unchanged);
         }
         let disk_content = datalith_vault::source::read_to_string(&self.path)?;
-        let current_content = TodoTxtSerializer::new()
-            .serialize_tasks(&self.todo.tasks)
-            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
-        if disk_content == current_content {
+        if disk_content == self.source {
             return Ok(ReloadOutcome::Unchanged);
         }
-        if let Err(error) = self.todo.load(None) {
-            self.parse_errors = vec![error.to_string()];
-            return Err(anyhow::anyhow!(error.to_string()));
-        }
+        self.source = disk_content;
         self.parse_errors.clear();
+        (self.todo.tasks, self.lines) = parse_rows(&self.source, &mut self.parse_errors);
         self.expanded = self
             .todo
             .list()
@@ -183,17 +177,106 @@ impl TodoTxtWorkspace {
         Ok(ReloadOutcome::Reloaded)
     }
 
-    pub fn add_task(&mut self, description: &str) {
+    // A flat task index is not a file line. Splice only the requested rows so
+    // blank lines and lines rejected by the parser survive every operation.
+    fn change(
+        &mut self,
+        index: usize,
+        edit: impl FnOnce(&mut TodoTxt) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let before = self.task_count();
+        edit(&mut self.todo)?;
+        let result = self.write_change(index, before);
+        if result.is_err() {
+            self.parse_errors.clear();
+            (self.todo.tasks, self.lines) = parse_rows(&self.source, &mut self.parse_errors);
+        }
+        result
+    }
+
+    fn write_change(&mut self, index: usize, before: usize) -> anyhow::Result<()> {
+        let mut raw = self
+            .source
+            .split_inclusive('\n')
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let count = self.task_count();
+        if count < before {
+            let removed = before.saturating_sub(count);
+            for row in self.lines.iter().skip(index).take(removed).rev() {
+                raw.remove(*row);
+            }
+        } else {
+            let task = self
+                .task(index)
+                .ok_or_else(|| anyhow::anyhow!("Missing task"))?;
+            let mut line = TodoTxtSerializer::new()
+                .serialize_task(task)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Missing task text"))?;
+            if count == before {
+                let previous = self
+                    .lines
+                    .get(index)
+                    .and_then(|i| raw.get_mut(*i))
+                    .ok_or_else(|| anyhow::anyhow!("Missing task line"))?;
+                if previous.ends_with('\n') {
+                    line.push('\n');
+                }
+                *previous = line;
+            } else {
+                let at = if task.indent_level == 0 {
+                    raw.len()
+                } else {
+                    index
+                        .checked_sub(1)
+                        .and_then(|i| self.lines.get(i))
+                        .map_or(raw.len(), |i| i.saturating_add(1))
+                };
+                if at == raw.len()
+                    && let Some(last) = raw.last_mut()
+                    && !last.ends_with('\n')
+                {
+                    last.push('\n');
+                }
+                line.push('\n');
+                raw.insert(at, line);
+            }
+        }
+        let source = raw.concat();
+        let mut errors = Vec::new();
+        let (tasks, lines) = parse_rows(&source, &mut errors);
+        anyhow::ensure!(lines.len() == count, "The edit changed the number of tasks");
+        anyhow::ensure!(
+            datalith_vault::source::read_to_string(&self.path)? == self.source,
+            "Task list changed"
+        );
+        datalith_vault::file_ops::write_atomic(&self.path, source.as_bytes())?;
+        self.source = source;
+        self.todo.tasks = tasks;
+        self.lines = lines;
+        self.parse_errors = errors;
+        Ok(())
+    }
+
+    pub fn add_task(&mut self, description: &str) -> bool {
         if self.read_only {
-            return;
+            return false;
         }
         let description = description.trim();
         if description.is_empty() {
-            return;
+            return false;
         }
-        if let Err(error) = self.todo.add(format!("{} {description}", today_string())) {
-            self.parse_errors.push(format!("Add task failed: {error}"));
+        if let Err(error) = self.change(self.task_count(), |todo| {
+            Ok(todo.add(format!("{} {description}", today_string()))?)
+        }) {
+            let _ = self.reload_from_disk();
+            self.add_error = Some(format!("Task not added: {error}"));
+            return false;
         }
+        self.add_error = None;
+        true
     }
 
     pub fn toggle_complete(&mut self, index: usize) -> anyhow::Result<()> {
@@ -202,9 +285,9 @@ impl TodoTxtWorkspace {
         }
         if let Some(task) = self.task(index) {
             if task.completed {
-                self.todo.unmark([index_as_i64(index)])?;
+                self.change(index, |todo| Ok(todo.unmark([index_as_i64(index)])?))?;
             } else {
-                self.todo.mark([index_as_i64(index)])?;
+                self.change(index, |todo| Ok(todo.mark([index_as_i64(index)])?))?;
             }
         }
         Ok(())
@@ -224,7 +307,9 @@ impl TodoTxtWorkspace {
             " ".repeat(parent.indent_level.saturating_add(1)),
             today_string()
         );
-        if let Err(error) = self.todo.insert(index_as_i64(insert_at), raw) {
+        if let Err(error) = self.change(insert_at, |todo| {
+            Ok(todo.insert(index_as_i64(insert_at), raw)?)
+        }) {
             self.parse_errors
                 .push(format!("Add subtask failed: {error}"));
             return MutationOutcome::default();
@@ -244,7 +329,7 @@ impl TodoTxtWorkspace {
             return Ok(MutationOutcome::default());
         }
         let old_len = self.task_count();
-        self.todo.remove([index_as_i64(index)])?;
+        self.change(index, |todo| Ok(todo.remove([index_as_i64(index)])?))?;
         let new_len = self.task_count();
         let removed = old_len.saturating_sub(new_len);
 
@@ -331,7 +416,8 @@ impl TodoTxtWorkspace {
         if self.read_only {
             return;
         }
-        if let Err(error) = self.todo.update(index_as_i64(index), patch) {
+        if let Err(error) = self.change(index, |todo| Ok(todo.update(index_as_i64(index), patch)?))
+        {
             self.parse_errors.push(format!("Save failed: {error}"));
         }
     }
@@ -426,6 +512,143 @@ impl TodoTxtWorkspace {
     }
 }
 
+fn parse_rows(source: &str, errors: &mut Vec<String>) -> (Vec<Task>, Vec<usize>) {
+    let parser = TodoTxtParser::new();
+    let mut lines = Vec::new();
+    let mut valid = String::new();
+    for (index, line) in source
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+    {
+        if let Err(error) = parser.parse_line(line) {
+            errors.push(error.to_string());
+            continue;
+        }
+        lines.push(index);
+        valid.push_str(line);
+        valid.push('\n');
+    }
+    match parser.parse_file(&valid) {
+        Ok(tasks) => (tasks, lines),
+        Err(error) => {
+            errors.push(error.to_string());
+            (Vec::new(), Vec::new())
+        }
+    }
+}
+
 fn index_as_i64(index: usize) -> i64 {
     i64::value_from(index).unwrap_or_saturate()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn adding_to_a_list_with_a_bad_date_preserves_the_original_file() {
+        let path = std::env::temp_dir().join(format!("{}.todotxt", rand::random::<u64>()));
+        let original = "Water\n\n2026-02-31 Invalid\nCall  Ana\n";
+        fs::write(&path, original).unwrap();
+        let mut list = TodoTxtWorkspace::open(&path);
+        list.add_task("Milk");
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        assert!(bytes.starts_with(original.as_bytes()), "{bytes:?}");
+        assert_eq!(list.task_count(), 3);
+        assert_eq!(list.parse_error_count(), 1);
+        assert!(
+            String::from_utf8(bytes)
+                .unwrap()
+                .trim_end()
+                .ends_with(" Milk")
+        );
+    }
+
+    #[test]
+    fn edits_address_only_valid_rows_even_after_sorting() {
+        let path = std::env::temp_dir().join(format!("{}.todotxt", rand::random::<u64>()));
+        let prefix = "# Plan  été\nWater\n\n2026-02-31 Invalid\n";
+        let suffix = "\n\nCall  Ana\n";
+        let original = format!("{prefix}Buy tea{suffix}");
+        fs::write(&path, &original).unwrap();
+        let mut list = TodoTxtWorkspace::open(&path);
+        assert_eq!(list.parse_error_count(), 1);
+        assert_eq!(list.task_count(), 4);
+        list.toggle_sort_direction();
+        let index = list
+            .visible_tasks()
+            .into_iter()
+            .find(|(i, _)| list.task(*i).unwrap().description == "Buy tea")
+            .unwrap()
+            .0;
+        assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+        list.toggle_complete(index).unwrap();
+        let checked = fs::read_to_string(&path).unwrap();
+        assert!(checked.starts_with(&format!("{prefix}x ")));
+        assert!(checked.ends_with(&format!(" Buy tea{suffix}")));
+        list.toggle_complete(index).unwrap();
+        list.update_description(index, "Buy coffee");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            format!("{prefix}Buy coffee{suffix}").as_bytes()
+        );
+        list.delete_task(index).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(bytes, format!("{prefix}\nCall  Ana\n").as_bytes());
+    }
+
+    #[test]
+    fn invalid_lines_survive_changes_to_the_surrounding_subtree() {
+        let path = std::env::temp_dir().join(format!("{}.todotxt", rand::random::<u64>()));
+        let invalid = "2026-02-31 Invalid\r\n";
+        let children = "\tFirst\r\n\tSecond\r\n";
+        let tail = "\r\nNext  item";
+        let rest = format!("{invalid}{children}{tail}");
+        fs::write(&path, format!("Parent\n{rest}")).unwrap();
+        let mut list = TodoTxtWorkspace::open(&path);
+        list.toggle_complete(0).unwrap();
+        let checked = fs::read_to_string(&path).unwrap();
+        assert!(checked.starts_with("x "));
+        assert!(checked.ends_with(&format!(" Parent\n{rest}")));
+        list.add_subtask(0);
+        let added = fs::read_to_string(&path).unwrap();
+        assert!(added.starts_with(checked.lines().next().unwrap()));
+        assert!(added.ends_with(&format!(" New subtask\n{rest}")));
+        list.delete_task(0).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(bytes, format!("{invalid}{tail}").as_bytes());
+        assert_eq!(list.parse_error_count(), 1);
+    }
+
+    #[test]
+    fn concurrent_add_reloads_the_file_and_keeps_the_warning_until_retry() {
+        let path = std::env::temp_dir().join(format!("{}.todotxt", rand::random::<u64>()));
+        fs::write(&path, "Water\n").unwrap();
+        let mut list = TodoTxtWorkspace::open(&path);
+        let external = "External\n\nCall  Ana\n";
+        fs::write(&path, external).unwrap();
+        list.add_task("Milk");
+        assert_eq!(fs::read(&path).unwrap(), external.as_bytes());
+        assert_eq!(list.task(0).unwrap().description, "External");
+        assert_eq!(list.task_count(), 2);
+        assert_eq!(list.parse_error_count(), 0);
+        assert_eq!(list.reload_from_disk().unwrap(), ReloadOutcome::Unchanged);
+        assert!(list.warning().unwrap().contains("Task not added"));
+        list.add_task("Milk");
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        assert!(bytes.starts_with(external.as_bytes()));
+        assert!(
+            String::from_utf8(bytes)
+                .unwrap()
+                .trim_end()
+                .ends_with(" Milk")
+        );
+        assert!(list.warning().is_none());
+    }
 }

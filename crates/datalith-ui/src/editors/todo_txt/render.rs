@@ -249,10 +249,7 @@ impl TodoTxtState {
     }
 
     fn render_error_banner(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        if self.workspace.parse_error_count() == 0 {
-            return None;
-        }
-        let count = self.workspace.parse_error_count();
+        let warning = self.workspace.warning()?;
         Some(
             h_flex()
                 .w_full()
@@ -261,7 +258,7 @@ impl TodoTxtState {
                 .bg(cx.theme().warning)
                 .text_color(cx.theme().warning_foreground)
                 .text_sm()
-                .child(format!("{count} line(s) failed to parse"))
+                .child(warning)
                 .into_any_element(),
         )
     }
