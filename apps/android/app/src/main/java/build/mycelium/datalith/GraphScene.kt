@@ -208,7 +208,7 @@ internal class Scene(graph: MobileGraph, val model: GraphModel) {
 
     private var opened = 0L
 
-    suspend fun run(bounds: GraphBounds, reduced: Boolean) = coroutineScope {
+    suspend fun run(bounds: GraphBounds, reduced: Boolean, motionChanged: (Boolean) -> Unit) = coroutineScope {
         simulation.start(this, reduced, ::refresh)
         refresh()
         while (isActive) {
@@ -226,7 +226,9 @@ internal class Scene(graph: MobileGraph, val model: GraphModel) {
                 }
             }
             val panning = last != null && last.camera != camera
-            picture = composeFrame(points, now, reduced, panning)
+            val next = composeFrame(points, now, reduced, panning)
+            motionChanged(next.moving)
+            picture = next
             if (panning && !simulation.moving) refresh()
         }
     }

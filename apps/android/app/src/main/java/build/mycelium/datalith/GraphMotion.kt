@@ -12,14 +12,16 @@ private const val STEP_NS = 16_666_667L
 
 internal class GraphMotion(private val graph: MobileGraph) {
     private val move = AtomicReference<Pair<Int, Offset>?>(null)
-    private val latest = AtomicReference<Step?>(null)
+    @Volatile private var frames = emptyList<Step>()
     @Volatile var pinned: Int? = null
     private var job: Job? = null
     private var warmup = GraphStyle.openingSteps
-    private var target: Step? = null
-    private var start: FloatArray? = null
-    private var since = 0L
-    private var duration = STEP_NS
+    private val openingFrames = ArrayDeque<ByteArray>(2)
+    private var played = 0L
+    var blending = false
+        private set
+    var moving = false
+        private set
     private var finger: Pair<Int, Offset>? = null
 
     private class Step(val points: FloatArray, val time: Long, val settled: Boolean, val drag: Pair<Int, Offset>?)
@@ -30,9 +32,12 @@ internal class GraphMotion(private val graph: MobileGraph) {
     }
 
     fun start(scope: CoroutineScope, reduced: Boolean, wake: () -> Unit) {
-        if (job?.isActive == true || (target?.settled == true && move.get() == null)) return
-        val opening = target == null && latest.get() == null
-        job = scope.launch(Dispatchers.Default) { simulate(opening, reduced, wake) }.also {
+        if (job?.isActive == true || (frames.lastOrNull()?.settled == true && move.get() == null)) return
+        val previous = job
+        job = scope.launch(Dispatchers.Default) {
+            previous?.join()
+            simulate(frames.isEmpty(), reduced, wake)
+        }.also {
             it.invokeOnCompletion { if (move.get() != null) wake() }
         }
     }
@@ -52,19 +57,42 @@ internal class GraphMotion(private val graph: MobileGraph) {
             // One budget can end midway through the tree. Resume immediately, off the UI thread.
             val result = advance(previous, reduced && !opening)
             previous = result.positions
-            if (warmup > 0) warmup--
-            if (warmup > 0 && !result.settled && System.nanoTime() < deadline) continue
-            warmup = 0
-            val data = ByteBuffer.wrap(previous).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-            val points = FloatArray(data.remaining()).also { data.get(it) }
+            if (preparing(result, deadline)) continue
             val now = System.nanoTime()
             val done = reduced || result.settled
-            latest.set(Step(points, now, done, drag))
+            val step = Step(previous.points(), if (due == 0L) now else due, done, drag)
+            publish(step, reduced)
             wake()
             if (done) return
             due = if (due == 0L) now + STEP_NS else max(now, due + STEP_NS)
             delay((due - now) / 1_000_000L)
         }
+    }
+
+    private fun preparing(result: GraphFrame, deadline: Long): Boolean {
+        if (warmup == 0) return false
+        warmup--
+        if (warmup == 0 || result.settled || System.nanoTime() >= deadline) {
+            warmup = 0
+            return false
+        }
+        if (openingFrames.size == 2) openingFrames.removeFirst()
+        openingFrames.addLast(result.positions)
+        return true
+    }
+
+    private fun publish(step: Step, reduced: Boolean) {
+        val prior = frames.lastOrNull()
+        frames = when {
+            reduced -> listOf(step)
+            step.settled && prior != null && prior.points.contentEquals(step.points) ->
+                frames.dropLast(1) + Step(prior.points, prior.time, true, step.drag)
+            openingFrames.isNotEmpty() -> openingFrames.mapIndexed { i, data ->
+                Step(data.points(), step.time - (openingFrames.size - i) * STEP_NS, false, null)
+            } + step
+            else -> frames.takeLast(3) + step
+        }
+        openingFrames.clear()
     }
 
     private suspend fun advance(previous: ByteArray, still: Boolean): GraphFrame {
@@ -78,24 +106,25 @@ internal class GraphMotion(private val graph: MobileGraph) {
         }
     }
 
+    private fun ByteArray.points(): FloatArray {
+        val data = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        return FloatArray(data.remaining()).also { data.get(it) }
+    }
+
     fun sample(now: Long): FloatArray? {
-        latest.getAndSet(null)?.let { next ->
-            val old = target
-            target = next
-            if (finger === next.drag && (pinned == null || next.settled)) finger = null
-            start = if (old == null || old.settled) null else old.points
-            since = min(now, next.time)
-            duration = if (old == null || old.settled) STEP_NS else
-                ((duration * 3 + next.time - old.time) / 4).coerceIn(STEP_NS, 100_000_000L)
-        }
-        val step = target ?: return null
-        val from = start
-        val t = ((now - since).toFloat() / duration).coerceIn(0f, 1f)
-        val points = when {
-            from == null || t >= 1f -> step.points.also { start = null }
-            t == 0f -> from
-            else -> FloatArray(from.size) { i -> from[i] + (step.points[i] - from[i]) * t }
-        }
+        val steps = frames
+        val last = steps.lastOrNull() ?: return null
+        if (steps.size == 1 && !last.settled && finger == null) return null
+        // Leave part of the last segment to draw if the worker misses its next deadline.
+        val requested = now - 2 * STEP_NS
+        val time = if (last.settled || played == 0L) requested else min(requested, last.time - (last.time - played) / 3)
+        played = time.coerceIn(steps.first().time, last.time)
+        val index = steps.indexOfLast { it.time <= played }
+        val step = steps[index]
+        if (finger === step.drag && (pinned == null || step.settled)) finger = null
+        blending = step !== last
+        moving = blending || !last.settled
+        val points = if (blending) interpolate(step, steps[index + 1], played) else step.points
         val held = finger
         return if (held == null) points else points.copyOf().apply {
             this[held.first * 2] = held.second.x
@@ -103,6 +132,9 @@ internal class GraphMotion(private val graph: MobileGraph) {
         }
     }
 
-    val blending get() = start != null
-    val moving get() = blending || target?.settled == false
+    private fun interpolate(a: Step, b: Step, time: Long): FloatArray {
+        if (time <= a.time) return a.points
+        val t = (time - a.time).toFloat() / (b.time - a.time)
+        return FloatArray(a.points.size) { i -> a.points[i] + (b.points[i] - a.points[i]) * t }
+    }
 }

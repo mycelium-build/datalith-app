@@ -3,6 +3,12 @@ package build.mycelium.datalith
 import android.content.Context
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.Window
 import androidx.compose.ui.graphics.Color
 import build.mycelium.datalith.core.GraphModel
 import java.nio.ByteBuffer
@@ -10,13 +16,69 @@ import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
+private const val MOTION_HZ = 120f
+
+internal class GraphRate(private val window: Window?, private val layer: GraphLayer?) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val restore = Runnable { release() }
+    private var previous: Float? = null
+    private var moving = false
+
+    fun update(active: Boolean) {
+        if (moving == active) return
+        moving = active
+        if (!active) {
+            // Input events can be farther apart than display frames.
+            handler.postDelayed(restore, 240L)
+            return
+        }
+        handler.removeCallbacks(restore)
+        if (previous != null) return
+        previous = window?.attributes?.preferredRefreshRate ?: 0f
+        setWindowRate(MOTION_HZ)
+        layer?.requestMotionRate(true)
+    }
+
+    fun release() {
+        handler.removeCallbacks(restore)
+        val rate = previous ?: return
+        layer?.requestMotionRate(false)
+        setWindowRate(rate)
+        previous = null
+    }
+
+    private fun setWindowRate(rate: Float) {
+        if (window == null || Build.VERSION.SDK_INT < 34) return
+        window.attributes = window.attributes.apply { preferredRefreshRate = rate }
+    }
+}
+
 internal class GraphLayer(context: Context, model: GraphModel, colors: Colors, scale: Float) {
     private val plot = Plot(model, colors, scale)
 
-    val view = GLSurfaceView(context).apply {
-        setEGLContextClientVersion(3)
-        setRenderer(plot)
-        renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+    private var boosted = false
+    val view = object : GLSurfaceView(context) {
+        init {
+            setEGLContextClientVersion(3)
+            setRenderer(plot)
+            renderMode = RENDERMODE_WHEN_DIRTY
+        }
+
+        override fun surfaceCreated(holder: SurfaceHolder) {
+            super.surfaceCreated(holder)
+            if (boosted) applyRate(holder.surface)
+        }
+    }
+
+    fun requestMotionRate(moving: Boolean) {
+        if (boosted == moving) return
+        boosted = moving
+        applyRate(view.holder.surface)
+    }
+
+    private fun applyRate(surface: Surface) {
+        if (Build.VERSION.SDK_INT < 30 || !surface.isValid) return
+        surface.setFrameRate(if (boosted) MOTION_HZ else 0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
     }
 
     fun show(frame: Picture) {

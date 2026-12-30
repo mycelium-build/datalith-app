@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.*
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -156,11 +157,6 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
         val height = maxHeight.value
         val area = Offset(legend.width / scale, legend.height / scale)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        if (width > 0 && height > 0) LaunchedEffect(scene, width, height, area, lifecycle, paint, paint.textSize) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                scene.run(GraphBounds(model, width, height, area, paint), !ValueAnimator.areAnimatorsEnabled())
-            }
-        }
         val density = LocalDensity.current
         val edge = WindowInsets.systemGestures.getLeft(density, LocalLayoutDirection.current) + with(density) { Tokens.rowAndroid.toPx() }
         val context = LocalContext.current
@@ -168,6 +164,18 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
             val graphics = context.getSystemService(android.app.ActivityManager::class.java).deviceConfigurationInfo
             if (model.nodes.size >= GraphStyle.dense && !model.arrow && graphics.reqGlEsVersion >= 0x30000 &&
                 model.nodes.none { it.border.width > 0 }) GraphLayer(context, model, palette, scale) else null
+        }
+        val window = LocalActivity.current?.window
+        if (width > 0 && height > 0) LaunchedEffect(scene, layer, window, width, height, area, lifecycle, paint, paint.textSize) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val rate = GraphRate(window, layer)
+                try {
+                    val bounds = GraphBounds(model, width, height, area, paint)
+                    scene.run(bounds, !ValueAnimator.areAnimatorsEnabled(), rate::update)
+                } finally {
+                    rate.release()
+                }
+            }
         }
         if (layer != null) key(layer) { AndroidView({ layer.view }, Modifier.fillMaxSize()) }
         Canvas(Modifier.fillMaxSize().pointerInput(scene, scale, edge) {
