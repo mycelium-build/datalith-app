@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use datalith_core::channel::Channel;
 
 use super::{
-    Capability, GlobalConfig, Model, Provider, ResolvedModel, SortingTable, capability_name,
+    Capability, DEFAULT_CHUNK_SIZE, DEFAULT_DEBOUNCE_SECS, DEFAULT_HYBRID_WEIGHT,
+    DEFAULT_SEARCH_LIMIT, GlobalConfig, Model, Provider, ResolvedModel, SearchSettings,
+    SearchTable, SortingTable, capability_name,
 };
 use crate::sorting::walk::{
     DEFAULT_BRANCH_DEPTH, DEFAULT_BRANCH_MARGIN, DEFAULT_MAX_DEPTH, SortSettings,
@@ -33,6 +35,8 @@ struct GlobalFile {
     models: BTreeMap<String, Model>,
     #[serde(default)]
     sorting: SortingTable,
+    #[serde(default)]
+    search: SearchTable,
 }
 
 /// The wrapper that nests a [`GlobalConfig`] back into the file shape,
@@ -42,6 +46,7 @@ struct GlobalFileOut<'a> {
     providers: &'a BTreeMap<String, Provider>,
     models: &'a BTreeMap<String, Model>,
     sorting: &'a SortingTable,
+    search: &'a SearchTable,
 }
 
 impl GlobalConfig {
@@ -91,6 +96,7 @@ impl GlobalConfig {
             providers: parsed.providers,
             models: parsed.models,
             sorting: parsed.sorting,
+            search: parsed.search,
         })
     }
 
@@ -105,6 +111,7 @@ impl GlobalConfig {
             providers: &self.providers,
             models: &self.models,
             sorting: &self.sorting,
+            search: &self.search,
         })
         .with_context(|| format!("Failed to render {}", path.display()))?;
         let mut document = match datalith_vault::source::read_to_string(path) {
@@ -118,7 +125,7 @@ impl GlobalConfig {
                 return Err(error).with_context(|| format!("Failed to read {}", path.display()));
             }
         };
-        for key in ["providers", "models", "sorting"] {
+        for key in ["providers", "models", "sorting", "search"] {
             if let Some(table) = rendered.as_table().get(key).cloned() {
                 document.as_table_mut().insert(key, as_sections(key, table));
             }
@@ -163,6 +170,15 @@ impl GlobalConfig {
             None,
         )
         .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
+        SearchSettings::new(
+            self.search.limit.unwrap_or(DEFAULT_SEARCH_LIMIT),
+            self.search.hybrid_weight.unwrap_or(DEFAULT_HYBRID_WEIGHT),
+            self.search.auto_update.unwrap_or_default(),
+            self.search.debounce_secs.unwrap_or(DEFAULT_DEBOUNCE_SECS),
+            self.search.default_chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE),
+            self.search.default_dimensions,
+        )
+        .with_context(|| format!("{}: invalid search settings", path.display()))?;
         Ok(())
     }
 
@@ -204,12 +220,12 @@ impl GlobalConfig {
     }
 }
 
-/// `[providers.<name>]`, `[models.<alias>]` and `[sorting]` sections,
+/// `[providers.<name>]`, `[models.<alias>]`, `[sorting]` and `[search]` sections,
 /// the way people write the file, instead of the serializer's inline tables.
 fn as_sections(key: &str, item: toml_edit::Item) -> toml_edit::Item {
     match item.into_table() {
         Ok(mut table) => {
-            if key != "sorting" {
+            if !matches!(key, "sorting" | "search") {
                 table.set_implicit(true);
                 for (_, entry) in table.iter_mut() {
                     let inline = std::mem::take(entry);

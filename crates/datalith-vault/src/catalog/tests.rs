@@ -288,5 +288,5 @@ fn tracked_names_survive_reopening_and_follow_file_changes() {
     assert_eq!(catalog.search("Corail").len(), 2);
     assert!(catalog.search("hiddenword").is_empty());
     drop(catalog);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }

@@ -7,11 +7,13 @@ final class EditorControls {
   @ObservationIgnored private var anchor: Int?
   @ObservationIgnored private var restoredSelection: NSRange?
   @ObservationIgnored private var applying = false
-  @ObservationIgnored private var shortcuts: ([UIBarButtonItemGroup], [UIBarButtonItemGroup])?
+  @ObservationIgnored private var keyboard = FormattingKeyboard()
   private(set) var actions: [NoteAction] = []
   private(set) var suggestions: [LinkSuggestion] = []
   private(set) var pad = false
   private(set) var selecting = false
+  private(set) var hasSelection = false
+  private(set) var canShrink = false
   private(set) var undoable = false
   private(set) var redoable = false
   private(set) var indentation = ListIndentation(canIndent: false, canOutdent: false)
@@ -33,25 +35,18 @@ final class EditorControls {
     refresh()
   }
 
+  func measureKeyboard(_ notification: Notification) {
+    if !pad, let editor { keyboard.measure(notification, in: editor) }
+  }
+
   func togglePad() {
     guard let editor else { return }
     pad.toggle()
     selecting = false
     anchor = nil
-    let assistant = editor.inputAssistantItem
-    if pad {
-      shortcuts = (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups)
-      assistant.leadingBarButtonGroups = []
-      assistant.trailingBarButtonGroups = []
-    } else if let shortcuts {
-      (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups) = shortcuts
-      self.shortcuts = nil
-    }
-    editor.resignFirstResponder()
-    editor.autocorrectionType = pad ? .no : .default
-    editor.inlinePredictionType = pad ? .no : .default
-    editor.inputView = pad ? UIView(frame: .zero) : nil
-    focus()
+    keyboard.show(pad, in: editor, controls: self)
+    if editor.isFirstResponder { editor.reloadInputViews() }
+    else { focus() }
   }
 
   func refresh() {
@@ -60,6 +55,8 @@ final class EditorControls {
     redoable = editor.undoManager?.canRedo == true
     let range = editor.selectedRange
     guard range.location != NSNotFound else { return }
+    hasSelection = range.length > 0
+    canShrink = hasSelection && (editor.text as NSString).rangeOfComposedCharacterSequence(at: range.location).length < range.length
     let start = UInt32(range.location)
     let end = UInt32(NSMaxRange(range))
     let source = editor.text ?? ""
@@ -125,16 +122,42 @@ final class EditorControls {
     anchor = selecting ? editor?.selectedRange.location : nil
   }
 
-  func move(_ direction: UITextLayoutDirection) {
+  enum Edge { case start, end }
+
+  func move(_ direction: UITextLayoutDirection, edge: Edge? = nil) {
     guard let editor else { return }
     let range = editor.selectedRange
-    let current = anchor == NSMaxRange(range) ? range.location : NSMaxRange(range)
+    let movingStart = edge == .start || (edge == nil && anchor == NSMaxRange(range))
+    let current = movingStart ? range.location : NSMaxRange(range)
     guard let cursor = editor.position(from: editor.beginningOfDocument, offset: current),
       let next = editor.position(from: cursor, in: direction, offset: 1) else { return }
-    let offset = editor.offset(from: editor.beginningOfDocument, to: next)
-    let start = anchor ?? offset
-    editor.selectedRange = NSRange(location: min(start, offset), length: abs(start - offset))
+    var offset = editor.offset(from: editor.beginningOfDocument, to: next)
+    let fixed: Int
+    switch edge {
+    case .start:
+      fixed = NSMaxRange(range)
+      let limit = range.length == 0 ? fixed : (editor.text as NSString).rangeOfComposedCharacterSequence(at: fixed - 1).location
+      offset = min(offset, limit)
+    case .end:
+      fixed = range.location
+      let limit = range.length == 0 ? fixed : NSMaxRange((editor.text as NSString).rangeOfComposedCharacterSequence(at: fixed))
+      offset = max(offset, limit)
+    case nil:
+      fixed = anchor ?? offset
+    }
+    editor.selectedRange = NSRange(location: min(fixed, offset), length: abs(fixed - offset))
     editor.scrollRangeToVisible(NSRange(location: offset, length: 0))
+  }
+
+  func selectAll() { editor?.selectAll(nil) }
+  func copy() { editor?.copy(nil) }
+  func cut() {
+    editor?.cut(nil)
+    if selecting { toggleSelection() }
+  }
+  func paste() {
+    editor?.paste(nil)
+    if selecting { toggleSelection() }
   }
 
   func deleteLine() {
@@ -169,7 +192,8 @@ final class EditorControls {
     guard let editor, let edit else { return }
     let old = editor.text ?? ""
     let new = edit.source
-    let prefix = old.commonPrefix(with: new, options: .literal)
+    let count = zip(old, new).prefix { $0.0.utf8.elementsEqual($0.1.utf8) }.count
+    let prefix = old.prefix(count)
     let left = old.dropFirst(prefix.count)
     let right = new.dropFirst(prefix.count)
     let suffix = zip(left.reversed(), right.reversed()).prefix(while: {
@@ -190,9 +214,29 @@ final class EditorControls {
   func replaceAll(_ ranges: [NSRange], with text: String) {
     guard let first = ranges.first else { return }
     command { editor in
-      for range in ranges.reversed() { editor.replaceRange(range, with: text) }
+      replaceMatches(ranges.map { ($0, text) }, in: editor)
       editor.selectedRange = NSRange(location: first.location + text.utf16.count, length: 0)
     }
+  }
+
+  // UITextInput can apply keyboard substitutions outside a match when Find has focus.
+  private func replaceMatches(_ edits: [(NSRange, String)], in editor: UITextView) {
+    let storage = editor.textStorage
+    let original = storage.string as NSString
+    var delta = 0
+    var inverse: [(NSRange, String)] = []
+    for (range, text) in edits {
+      let inserted = NSRange(location: range.location + delta, length: text.utf16.count)
+      inverse.append((inserted, original.substring(with: range)))
+      delta += inserted.length - range.length
+    }
+    editor.undoManager?.registerUndo(withTarget: self) { controls in
+      if let editor = controls.editor { controls.replaceMatches(inverse, in: editor) }
+    }
+    storage.beginEditing()
+    for (range, text) in edits.reversed() { storage.replaceCharacters(in: range, with: text) }
+    storage.endEditing()
+    editor.delegate?.textViewDidChange?(editor)
   }
 
   private func command(_ edit: (UITextView) -> Void) {

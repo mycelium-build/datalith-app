@@ -143,7 +143,7 @@ impl DatalithView {
         self.ensure_batch_sort_confirm(window, cx);
         let vault_root = self.root_path.clone();
         self.settings
-            .ensure_ai_edits(vault_root.as_deref(), window, cx);
+            .ensure_edits(vault_root.as_deref(), window, cx);
     }
 
     fn attach_overlays(&self, mut layout: gpui_kit::Div, cx: &Context<Self>) -> gpui_kit::Div {

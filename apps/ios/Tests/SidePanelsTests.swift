@@ -14,3 +14,38 @@ import Testing
   #expect(layout.side(startX: left, velocityX: -1, visible: Reveal(1, 0), hasOutline: true) == .files)
   #expect(layout.side(startX: right, velocityX: -1, visible: .zero, hasOutline: false) == .files)
 }
+
+// A view can redraw as soon as the change is announced, and nothing tells it again afterwards.
+@MainActor @Test func theNewPanelIsReadableWhenItsChangeIsAnnounced() {
+  let layout = PanelLayout(insets: EdgeInsets(), size: CGSize(width: 1210, height: 834), tablet: true)
+  let navigation = ReaderNavigation()
+  nonisolated(unsafe) var announced = navigation.panel(layout)
+  #expect(announced == .files)
+
+  withObservationTracking {
+    _ = navigation.panel(layout)
+  } onChange: {
+    announced = MainActor.assumeIsolated { navigation.panel(layout) }
+  }
+  navigation.show(nil, layout)
+
+  #expect(announced == nil)
+}
+
+// No panel may cover a line, on either side of a movement.
+@MainActor @Test(arguments: [(1210.0, 834.0), (834.0, 1210.0)]) func aMovingPanelNeverCoversTheNote(_ window: (Double, Double)) {
+  let layout = PanelLayout(insets: EdgeInsets(), size: CGSize(width: window.0, height: window.1), tablet: true)
+  for resting in layout.independent ? [0.0, 1.0] : [0.0] {
+    for step in 0...100 {
+      let moving = Double(step) / 100
+      let visible = layout.size.width - layout.width * (resting + moving)
+      let panels = layout.steadyPanels(Reveal(resting, moving))
+      let column = layout.column(besides: panels, visible: visible)
+      // CGFloat on both sides: #expect finds a CGFloat and a Double different even when they are equal.
+      #expect(panels == CGFloat(step == 0 ? resting : resting + 1))
+      #expect(layout.stackedTabs(besides: panels) == (window.0 < window.1 && step > 0))
+      let text = min(column.width, Tokens.measure + 2 * Tokens.marginIos)
+      #expect(column.shift + (column.width + text) / 2 <= visible + 0.01)
+    }
+  }
+}

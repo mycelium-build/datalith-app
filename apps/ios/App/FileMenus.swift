@@ -10,15 +10,28 @@ enum FileCommand {
   case copyLink(Entry)
   case share(Entry)
   case delete(Entry)
+  case toggle(Entry, String, UInt32)
   case readOnly
+  case notice(String)
+  case copyCode(String)
+  case copyDestination(URL)
+  case openInTab(URL)
 }
 
-struct FileCommands {
-  let readOnly: Bool
-  let perform: (FileCommand) -> Void
+// One object for the whole life of a vault: a new list of files must not redraw every paragraph that has a command.
+@MainActor final class FileCommands {
+  fileprivate(set) var readOnly = false
+  fileprivate(set) var perform: (FileCommand) -> Void = { _ in }
+
+  func update(readOnly: Bool, perform: @escaping (FileCommand) -> Void) -> FileCommands {
+    self.readOnly = readOnly
+    self.perform = perform
+    return self
+  }
 }
 
 extension EnvironmentValues {
+  @Entry var fileTitleWidth: CGFloat = 0
   @Entry var fileCommands: FileCommands?
 }
 
@@ -32,11 +45,34 @@ extension Entry {
 }
 
 struct FileTitle: View {
+  @Environment(\.fileTitleWidth) private var width
+  @Environment(\.dynamicTypeSize) private var size
   let entry: Entry
+  var spacing: CGFloat = Tokens.fib13
+  var toolbarOnly = false
 
   @Environment(\.readingMarks) private var marks
 
+  private var fitsToolbar: Bool {
+    guard width > 0 else { return false }
+    let font = TypeStyle.noteTitle.uiFont(at: size)
+    let label = (entry.displayTitle as NSString).size(withAttributes: [.font: font])
+    return label.height <= Tokens.rowIos && label.width + Tokens.iconSm + Tokens.fib8 < width
+  }
+
   var body: some View {
+    if fitsToolbar {
+      Color.clear.frame(height: 0)
+        .toolbar {
+          ToolbarItem(placement: .topBarLeading) { menu.fixedSize() }
+            .sharedBackgroundVisibility(.hidden)
+        }
+    } else if !toolbarOnly {
+      menu.padding(.bottom, spacing)
+    }
+  }
+
+  private var menu: some View {
     Menu {
       FileMenu(entry: entry)
     } label: {
@@ -65,7 +101,11 @@ struct FileMenu: View {
       }
       if entry.folder {
         if !commands.readOnly {
-          Menu("Create Here") { CreationItems(parent: entry.path, includeFolder: true) }
+          Menu {
+            CreationItems(parent: entry.path, includeFolder: true)
+          } label: {
+            Label { Text("Create Here") } icon: { Icon.plus.image() }
+          }
         }
       } else {
         item("Open in a New Tab", .plus, .newTab(entry))
@@ -92,6 +132,8 @@ struct FileMenu: View {
 
 struct CreateMenu: View {
   let includeFolder: Bool
+  var compactMenu = false
+  var tabletBar = false
   @Environment(\.fileCommands) private var commands
 
   var body: some View {
@@ -99,15 +141,16 @@ struct CreateMenu: View {
       Menu {
         CreationItems(parent: "", includeFolder: includeFolder)
       } label: {
-        PixelIcon(.plus)
-          .foregroundStyle(Colors.textOnAccent)
-          .frame(width: Tokens.barIos, height: Tokens.barIos)
-          .glassEffect(.regular.tint(Colors.accent).interactive(), in: .circle)
+        if compactMenu {
+          Label { Text("Create") } icon: { Icon.plus.image() }
+        } else {
+          PixelIcon(.plus)
+        }
       }
-      .buttonStyle(.plain)
+      .menuStyle(.button)
+      .buttonStyle(RoundControl(tabletBar ? .tabletBar : .floating, prominent: true))
       .accessibilityLabel("Create")
       .disabled(commands.readOnly)
-      .opacity(commands.readOnly ? 0.4 : 1)
     }
   }
 }
@@ -128,7 +171,7 @@ private struct CreationItems: View {
 
   private func item(_ kind: TextKey, _ title: LocalizedStringKey, _ icon: Icon) -> some View {
     Button { commands?.perform(.create(parent, kind)) } label: {
-      Label { Text(title) } icon: { icon.image() }
+      Label { Text(title) } icon: { icon.image(ink: UIColor(Colors.text)) }
     }
   }
 }

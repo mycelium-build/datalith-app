@@ -45,97 +45,47 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
   private func cancel() { extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) }
 }
 
-@Observable @MainActor private final class ShareDraft {
-  let recent = SavedFolder.recent
-  private(set) var item: IncomingShare?
-  private(set) var saving = false
-  private(set) var failure: String?
-  private(set) var folders: [String] = []
-  private(set) var destination: SavedFolder?
-  private(set) var folder = ""
-  private(set) var title = ""
-  private(set) var caption = ""
-  private var vault: MobileVault?
-
-  var changed: Bool {
-    guard let item else { return false }
-    return title != item.title || caption != item.text
-  }
-
-  var ready: Bool {
-    item != nil && vault != nil && !saving && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-  }
-
-  func rename(_ name: String) { title = name }
-  func describe(_ value: String) { caption = value }
-  func select(_ path: String) { folder = path }
-
-  func load(_ items: [NSExtensionItem]) async {
-    do {
-      let clip = try await IncomingShare.read(items)
-      item = clip
-      title = clip.title
-      caption = clip.text
-      guard let first = recent.first else {
-        failure = "Open a folder in Datalith Duo before sharing a note."
-        return
-      }
-      await open(first)
-    } catch { failure = "This item couldn’t be read. Files can be up to 20 MB." }
-  }
-
-  func open(_ choice: SavedFolder) async {
-    destination = choice
-    folder = ""
-    folders = []
-    vault = nil
-    failure = nil
-    do {
-      let (next, paths) = try await Task.detached {
-        let provider = try FolderProvider(root: choice.resolve())
-        let vault = MobileVault(provider: provider, readOnly: false)
-        return (vault, try vault.entries().filter(\.folder).map(\.path))
-      }.value
-      guard destination == choice else { return }
-      vault = next
-      folders = paths
-    } catch {
-      if destination == choice { failure = "Open this folder again in Datalith Duo." }
-    }
-  }
-
-  func save(_ complete: () -> Void) async {
-    guard ready, let vault, let item else { return }
-    saving = true
-    failure = nil
-    do {
-      try await Task.detached { [title, folder, caption] in
-        try item.save(in: vault, folder: folder, title: title, caption: caption)
-      }.value
-      complete()
-    } catch {
-      failure = "Couldn’t save this note. Check its name and folder."
-      saving = false
-    }
-  }
-}
-
 private struct ShareForm: View {
   let draft: ShareDraft
   let close: () -> Void
   let save: () -> Void
+  private let tablet = UIDevice.current.userInterfaceIdiom == .pad
 
   var body: some View {
+    if tablet {
+      form
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if !draft.saved { tabletSave }
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+    } else {
+      form
+    }
+  }
+
+  private var form: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.fib13) {
-          if let item = draft.item {
+          if draft.saved {
+            Label("Saved", systemImage: "checkmark").textStyle(.uiStrong)
+              .frame(maxWidth: .infinity)
+              .onAppear { UIAccessibility.post(notification: .announcement, argument: "Saved") }
+          } else if draft.item != nil || draft.failure == nil {
             Text("Title").textStyle(.uiStrong)
             field("Title", Binding(get: { draft.title }, set: draft.rename))
-            preview(item)
+            if draft.item != nil, let error = draft.problem {
+              Text(error).textStyle(.uiSecondary).foregroundStyle(Colors.danger)
+            }
+            if let item = draft.item {
+              preview(item)
+              if case .linkOnly = item.page {
+                Text("Couldn’t read this page. Only the link will be saved. If you need to sign in, share the page from Safari.")
+                  .textStyle(.uiSecondary).foregroundStyle(Colors.danger)
+              }
+            }
+            if draft.item == nil || draft.readingPage { ProgressView() }
             destinations
-          } else if draft.failure == nil {
-            ProgressView()
           }
           if let message = draft.failure {
             Text(message).foregroundStyle(Colors.danger)
@@ -146,7 +96,12 @@ private struct ShareForm: View {
       }
       .scrollDismissesKeyboard(.interactively)
       .background(Colors.surface)
-      .safeAreaInset(edge: .bottom) { confirm }
+      .safeAreaInset(edge: .bottom) {
+        if !tablet && !draft.saved {
+          SheetSave(saving: draft.saving) { Task { await draft.save(save) } }
+            .disabled(!draft.ready)
+        }
+      }
       .navigationTitle("New Note")
       .navigationBarTitleDisplayMode(.inline)
       .sheetClose(close)
@@ -212,8 +167,19 @@ private struct ShareForm: View {
     .frame(minHeight: Tokens.rowIos)
   }
 
-  private var confirm: some View {
-    SheetSave(saving: draft.saving) { Task { await draft.save(save) } }
-      .disabled(!draft.ready)
+  private var tabletSave: some View {
+    Button { Task { await draft.save(save) } } label: {
+      HStack {
+        if draft.saving { ProgressView() } else { PixelIcon(.check) }
+        Text("Save").textStyle(.uiStrong)
+      }
+      .foregroundStyle(Colors.textOnAccent)
+      .frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
+      .glassEffect(.regular.tint(draft.ready ? Colors.accent : Colors.textMuted).interactive(), in: .capsule)
+      .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .disabled(!draft.ready)
+    .padding(10)
   }
 }

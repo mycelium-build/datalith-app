@@ -35,6 +35,10 @@ struct Cli {
 /// Every subcommand of the Datalith command line, one variant per command.
 #[derive(Subcommand)]
 enum Command {
+    /// Search a vault with full-text, hybrid, or semantic search, or configure defaults.
+    Search(commands::SearchArgs),
+    /// List, regenerate, or delete vault vector databases.
+    Vectors(commands::VectorsArgs),
     /// Sort one note into the vault's folder tree, or set the sorting defaults.
     Sort(commands::SortArgs),
     /// Print, set, or remove a folder's purpose for the sorter.
@@ -83,6 +87,8 @@ fn main() -> ExitCode {
 /// an error aborts.
 fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
+        Command::Search(args) => commands::search::run(args),
+        Command::Vectors(args) => commands::vectors::run(args),
         Command::Sort(args) => commands::sort::run(args),
         Command::Purpose(args) => commands::purpose::run(args),
         Command::Provider(args) => commands::provider::run(args),

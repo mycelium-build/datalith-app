@@ -11,6 +11,7 @@ enum FileChange {
   struct Result {
     var folder: OpenFolder
     var moved: (old: String, new: String)?
+    var reveal: String?
     var removed: String?
     var open: String?
     var edit = false
@@ -28,8 +29,8 @@ enum FileChange {
       return path
     }
 
-    mutating func reload(_ opened: Set<String>) throws {
-      try folder.refresh()
+    mutating func reload(_ opened: Set<String>, tree: [Entry]? = nil) throws {
+      try folder.refresh(tree)
       var paths = Set(opened.compactMap(destination))
       if let new = open { paths.insert(new) }
       for path in paths {
@@ -55,6 +56,7 @@ enum FileChange {
     switch self {
     case let .create(parent, kind, name):
       let path = try folder.vault.createItem(parent: parent, kind: kind, name: name)
+      result.reveal = path
       result.expand = kind == .newFolder ? path : parent
       if kind != .newFolder { result.open = path }
       result.edit = kind == .newNote
@@ -64,6 +66,7 @@ enum FileChange {
       result.relocate(entry, to: try catalog.moveItem(path: entry.path, parent: parent))
     case let .duplicate(entry):
       let path = try catalog.duplicate(path: entry.path)
+      result.reveal = path
       if entry.folder { result.expand = path } else { result.open = path }
     case let .delete(entry):
       try catalog.deleteItem(path: entry.path)
@@ -71,6 +74,7 @@ enum FileChange {
       result.undo = try catalog.undoOptions().first { $0.path == entry.path }
     case let .undo(option):
       let path = try catalog.undoDeleteById(id: option.id)
+      result.reveal = path
       result.expand = (path as NSString).deletingLastPathComponent
     }
     try result.reload(opened)
@@ -86,7 +90,7 @@ extension VaultError {
   var message: String {
     switch self {
     case .Conflict: "A file with that name already exists or was changed elsewhere."
-    case .ReadOnly: "This folder is read-only."
+    case .ReadOnly: "This vault is read-only."
     case .Unavailable: "The file is unavailable. Check the folder and try again."
     case .UnlistedChildren: "This folder contains hidden or unsupported files."
     case .Indexing: "The folder is still being indexed. Try again in a moment."

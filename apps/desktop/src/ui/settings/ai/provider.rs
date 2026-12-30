@@ -13,17 +13,17 @@ use gpui_kit::{
 use datalith_ai::{ApiKind, Provider, keys};
 use datalith_ui::modal::Dialog;
 
-use super::dialog::{field, hint};
-use super::{ProviderEdit, ProviderTarget, invalidate_config_cache, kind_label, load_config};
+use super::{AiSettingsState, ProviderEdit, ProviderTarget, kind_label};
 use crate::app::ai;
 use crate::ui::DatalithView;
 use crate::ui::notifications;
-use crate::ui::settings::SettingsView;
+use crate::ui::settings::ai_config::{invalidate_config_cache, load_config};
+use crate::ui::settings::form::{field, hint};
 
-impl SettingsView {
+impl AiSettingsState {
     /// Build the pending provider dialog, like the rename and purpose flows:
     /// the list buttons have no window, so the inputs are created during render.
-    pub(crate) fn ensure_provider_edit(
+    pub(super) fn ensure_provider_edit(
         &mut self,
         window: &mut Window,
         cx: &mut Context<DatalithView>,
@@ -56,7 +56,7 @@ impl SettingsView {
         let name = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(name_value)
-                .placeholder("lmstudio")
+                .placeholder("LM Studio")
         });
         let base_url = cx.new(|cx| {
             InputState::new(window, cx)
@@ -204,7 +204,7 @@ pub(super) fn render_provider_edit(edit: &ProviderEdit, cx: &Context<DatalithVie
     let dialog = Dialog::new(
         "provider",
         &edit.focus_handle,
-        |view: &mut DatalithView, window, cx| view.settings.close_provider_edit(window, cx),
+        |view: &mut DatalithView, window, cx| view.settings.ai.close_provider_edit(window, cx),
     )
     .title(title)
     .w(rems(40.))
@@ -230,7 +230,7 @@ pub(super) fn render_provider_edit(edit: &ProviderEdit, cx: &Context<DatalithVie
                 .small()
                 .label(label)
                 .on_click(cx.listener(|view: &mut DatalithView, _, window, cx| {
-                    view.settings.toggle_clear_provider_key(window, cx);
+                    view.settings.ai.toggle_clear_provider_key(window, cx);
                 })),
         )
     } else {
@@ -238,7 +238,7 @@ pub(super) fn render_provider_edit(edit: &ProviderEdit, cx: &Context<DatalithVie
     };
     dialog
         .save(|view: &mut DatalithView, window, cx| {
-            view.settings.save_provider_edit(window, cx);
+            view.settings.ai.save_provider_edit(window, cx);
         })
         .render(cx)
 }
@@ -276,7 +276,7 @@ fn provider_kind_button(kind: ApiKind, cx: &Context<DatalithView>) -> impl IntoE
 /// Set the API shape of the provider being edited.
 fn set_provider_kind(view: &Entity<DatalithView>, kind: ApiKind, cx: &mut gpui_kit::App) {
     view.update(cx, |view, cx| {
-        if let Some(edit) = view.settings.provider_edit.as_mut() {
+        if let Some(edit) = view.settings.ai.provider_edit.as_mut() {
             edit.kind = kind;
         }
         cx.notify();

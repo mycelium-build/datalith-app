@@ -18,10 +18,19 @@ settings:
 targets:
   DatalithDuo:
     type: application
+    dependencies:
+      - target: DatalithShare
     templates: [BundledFonts]
+    attributes:
+      SystemCapabilities:
+        com.apple.ApplicationGroups.iOS:
+          enabled: 1
     platform: iOS
     sources:
       - App
+      - path: ../../assets/logo/stable/datalith.icon
+        buildPhase: resources
+        type: file
       - path: ../../assets/logo/datalith.txt
         buildPhase: resources
       - path: ../../assets/fonts
@@ -33,6 +42,7 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: Datalith Duo
+        CADisableMinimumFrameDurationOnPhone: true
         CFBundleURLTypes:
           - CFBundleURLSchemes: [datalith]
         NSCameraUsageDescription: Take a photo or scan pages to insert in the open note.
@@ -51,15 +61,65 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.duo
+        ASSETCATALOG_COMPILER_APPICON_NAME: datalith
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/Vaults.entitlements
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CORE_LIB_DIR)"]
+        SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
+        OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_mobile"]
+  DatalithShare:
+    type: app-extension
+    templates: [BundledFonts]
+    attributes:
+      SystemCapabilities:
+        com.apple.ApplicationGroups.iOS:
+          enabled: 1
+    platform: iOS
+    sources:
+      - ShareExtension
+      - App/Design
+      - App/Preferences.swift
+      - App/SavedFolder.swift
+      - App/FolderProvider.swift
+      - path: build/core/DatalithMobile.swift
+        optional: true
+      - path: ../../assets/fonts
+        type: folder
+        buildPhase: resources
+    info:
+      path: build/ShareInfo.plist
+      properties:
+        CFBundleDisplayName: Datalith Duo
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionAttributes:
+            NSExtensionJavaScriptPreprocessingFile: PageMetadata
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+              NSExtensionActivationSupportsFileWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.duo.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/Vaults.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
         LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CORE_LIB_DIR)"]
         SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
         OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_mobile"]
   DatalithDuoTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests, ShareExtension/IncomingShare.swift]
+    sources:
+      - path: Tests
+        excludes: [Clipper.mjs]
+      - ShareExtension/IncomingShare.swift
     dependencies:
       - target: DatalithDuo
     settings:

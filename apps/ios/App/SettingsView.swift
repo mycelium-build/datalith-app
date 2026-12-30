@@ -42,7 +42,6 @@ struct SettingsView: View {
     }
     .tint(Colors.text)
     .presentationBackground(Colors.surface)
-    .preferredColorScheme(settings.scheme)
     .overlay(alignment: .bottom) {
       if let message = settings.failure { FileMessage(message: message, dismiss: settings.dismissError, error: true) }
     }
@@ -70,9 +69,10 @@ struct SettingsPage<Content: View>: View {
     }
     .foregroundStyle(Colors.text)
     .background(Colors.surface)
+    .horizontalSheetBar()
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 }
 
@@ -187,6 +187,7 @@ private struct AboutDatalith: View {
                   ForEach(lines.indices, id: \.self) { index in Text(verbatim: lines[index]).textStyle(.uiSecondary) }
                 }.padding(Tokens.marginIos)
               }
+              .horizontalSheetBar()
               .navigationTitle(licenseTitle(document: document))
               .background(Colors.surface)
             }

@@ -185,13 +185,15 @@ fn list(config: &GlobalConfig) {
     }
     let width = config.models.keys().map(String::len).max().unwrap_or(0);
     for (alias, model) in &config.models {
-        let sorting = if config.sorting.model.as_deref() == Some(alias.as_str()) {
+        let role = if config.sorting.model.as_deref() == Some(alias.as_str()) {
             "  (sorting)"
+        } else if config.search.model.as_deref() == Some(alias.as_str()) {
+            "  (search)"
         } else {
             ""
         };
         println!(
-            "{alias:width$}  {:9}  {} / {}{sorting}",
+            "{alias:width$}  {:9}  {} / {}{role}",
             capability_name(model.capability),
             model.provider,
             model.model_id
@@ -201,7 +203,7 @@ fn list(config: &GlobalConfig) {
 
 /// `alias` when given, otherwise a pick among the configured models.
 pub fn ask_model(config: &GlobalConfig, alias: Option<String>) -> Result<String> {
-    ask_model_where(config, alias, "<ALIAS>", |_| true)
+    ask_model_where(config, alias, "<ALIAS>", None, |_| true)
 }
 
 /// `alias` when given, otherwise a pick among the models `keep` accepts.
@@ -209,6 +211,7 @@ pub fn ask_model_where(
     config: &GlobalConfig,
     alias: Option<String>,
     flag: &str,
+    current_alias: Option<&str>,
     keep: impl Fn(&Model) -> bool,
 ) -> Result<String> {
     let options: Vec<(String, String)> = config
@@ -228,10 +231,7 @@ pub fn ask_model_where(
             Channel::current().stem()
         );
     }
-    let current = config
-        .sorting
-        .model
-        .as_ref()
+    let current = current_alias
         .and_then(|current| options.iter().position(|(alias, _)| alias == current))
         .unwrap_or(0);
     prompt::choose(alias, "Model", flag, &options, current)
@@ -244,7 +244,10 @@ fn ask_capability(capability: Option<Capability>, default: Capability) -> Result
             Capability::Decision,
             "decision: answers a choice, what sorting needs".to_string(),
         ),
-        (Capability::Embedding, "embedding".to_string()),
+        (
+            Capability::Embedding,
+            "embedding: turns text into vectors, what semantic search needs".to_string(),
+        ),
         (Capability::Llm, "llm".to_string()),
     ];
     let default = options

@@ -1,8 +1,10 @@
 import SwiftUI
 
 struct OpenNotes: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let tabs: NoteTabs
-  let select: (Int) -> Void
+  let layout: PanelLayout
+  let select: (Int, CGRect) -> Void
   let close: (Int) -> Void
   let add: () -> Void
 
@@ -12,60 +14,65 @@ struct OpenNotes: View {
       LazyVGrid(columns: [column, column], spacing: Tokens.fib13) {
         ForEach(tabs.tabs.enumerated(), id: \.element.id) { index, tab in
           card(tab.document, index: index)
+            .modifier(SwipeTab { remove(index) })
         }
       }
       .padding(.horizontal, Tokens.fib13)
       .padding(.top, Tokens.fib34)
-      .padding(.bottom, Tokens.barIos + Tokens.fib34)
     }
-    .overlay(alignment: .bottomTrailing) {
-      Button(action: add) {
-        PixelIcon(.plus)
-          .frame(width: Tokens.fib34, height: Tokens.fib34)
-      }
-      .buttonBorderShape(.circle)
-      .buttonStyle(.glassProminent)
-      .tint(Colors.accent)
-      .accessibilityLabel("New Tab")
-      .padding(Tokens.fib13)
+    .safeAreaBar(edge: .bottom, alignment: .trailing, spacing: Tokens.fib8) {
+      Button(action: add) { PixelIcon(.plus) }
+        .buttonStyle(RoundControl(.floating, prominent: true))
+        .accessibilityLabel("New Tab")
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.top, Tokens.marginIos)
+        .padding(.bottom, layout.phone ? 0 : Tokens.marginIos)
+        .padding(.trailing, layout.column && !layout.split ? Tokens.fib13 + Tokens.fib2 : Tokens.marginIos)
+        .ignoresSafeArea(.container, edges: .trailing)
     }
     .presentationBackground(Colors.surface)
     .presentationDragIndicator(.visible)
   }
 
+  private func remove(_ index: Int) {
+    withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { close(index) }
+  }
+
   private func card(_ document: OpenDocument?, index: Int) -> some View {
     let active = index == tabs.selected
-    let title = document?.entry.title ?? "Empty Tab"
+    let title = document?.entry.displayTitle ?? "Empty Tab"
     return Rectangle()
       .fill(Colors.surfaceSidebar)
       .aspectRatio(1, contentMode: .fit)
       .overlay {
-        Button { select(index) } label: {
-          VStack(alignment: .leading, spacing: Tokens.fib8) {
-            HStack(spacing: Tokens.fib8) {
-              PixelIcon(document.map { Icon(rawValue: $0.entry.icon) ?? .file } ?? .plus)
-              Text(title).textStyle(.uiStrong).lineLimit(1)
+        GeometryReader { proxy in
+          Button { select(index, proxy.frame(in: .global)) } label: {
+            VStack(alignment: .leading, spacing: Tokens.fib8) {
+              HStack(spacing: Tokens.fib8) {
+                PixelIcon(document.map { Icon(rawValue: $0.entry.icon) ?? .file } ?? .plus)
+                Text(title).textStyle(.uiStrong).lineLimit(1)
+              }
+              .foregroundStyle(Colors.text)
+              .padding(.trailing, Tokens.iconLg)
+              if let document { preview(document) }
             }
-            .foregroundStyle(Colors.text)
-            .padding(.trailing, Tokens.iconLg)
-            if let document { preview(document.content) }
+            .padding(Tokens.fib13)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
           }
-          .padding(Tokens.fib13)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-          .contentShape(Rectangle())
+          .buttonStyle(TouchStyle(card: true))
+          .accessibilityLabel(title)
+          .accessibilityAddTraits(active ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(active ? .isSelected : [])
       }
       .overlay(alignment: .topTrailing) {
-        Button { close(index) } label: {
+        Button { remove(index) } label: {
           PixelIcon(.close, size: Tokens.iconSm)
             .foregroundStyle(Colors.textMuted)
             .frame(width: Tokens.rowIos, height: Tokens.rowIos)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TouchStyle())
         .accessibilityLabel("Close \(title)")
       }
       .overlay {
@@ -75,15 +82,25 @@ struct OpenNotes: View {
       }
   }
 
-  @ViewBuilder private func preview(_ content: OpenDocument.Content) -> some View {
-    switch content {
+  @ViewBuilder private func preview(_ document: OpenDocument) -> some View {
+    switch document.content {
+    case .downloading: ProgressView()
     case .image(let image):
-      Image(uiImage: image).resizable().scaledToFit()
+      if let image { Image(uiImage: image).resizable().scaledToFit() }
     case .text(let source):
-      excerpt(source)
+      if document.entry.icon == "todo" {
+        let list = tasks(source: source, filter: .all, priority: "", sort: .fileOrder, reverse: false, query: "")
+        excerpt(list.rows.prefix(8).map(\.description).joined(separator: "\n"))
+      } else {
+        let names = source.split(whereSeparator: \.isNewline).compactMap { line in
+          line.firstMatch(of: /^\s*(?:-\s*)?name:\s*(.+)$/).map {
+            String($0.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+          }
+        }
+        excerpt(names.prefix(8).joined(separator: "\n"))
+      }
     case .note(let reading):
-      let lines = reading.paragraphs.prefix(8).map { $0.prefix + $0.runs.map(\.value).joined() }
-      excerpt(lines.joined(separator: "\n"))
+      excerpt(reading.paragraphs.lazy.map(\.previewText).filter { !$0.isEmpty }.prefix(8).joined(separator: "\n"))
     }
   }
 
@@ -92,6 +109,47 @@ struct OpenNotes: View {
       .textStyle(.caption)
       .multilineTextAlignment(.leading)
       .foregroundStyle(Colors.textMuted)
+  }
+}
+
+private struct SwipeTab: ViewModifier {
+  let close: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var width: CGFloat = 1
+  @State private var translation: CGFloat = 0
+  @State private var start: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    Motion(animatableData: translation) { x in
+      content
+        .disabled(x != 0)
+        .opacity(max(0, 1 - abs(x) / width))
+        .offset(x: x)
+        .gesture(HorizontalPan { swipe($0, from: x) })
+    }
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
+      .zIndex(translation == 0 ? 0 : 1)
+      .transition(.asymmetric(insertion: .identity, removal: .opacity.combined(
+        with: .offset(x: reduced || translation == 0 ? 0 : (translation < 0 ? -width : width)))))
+  }
+
+  private func swipe(_ pan: UIPanGestureRecognizer, from displayed: CGFloat) {
+    if pan.state == .began { start = displayed }
+    let x = start + pan.translation(in: nil).x
+    let velocity = pan.velocity(in: nil).x
+    let crossed = abs(translation) > width / 3
+    switch pan.state {
+    case .began, .changed:
+      if crossed != (abs(x) > width / 3) { Feedback.tick() }
+      translation = x
+    case .ended where abs(x) > width / 3 || (abs(velocity) > 800 && velocity * x > 0):
+      if !crossed { Feedback.tick() }
+      close()
+    default:
+      let speed = abs(x) > 1 ? -velocity / x : 0
+      let spring = Spring(duration: 0.24, bounce: 0.12)
+      withAnimation(reduced ? nil : .interpolatingSpring(spring, initialVelocity: speed)) { translation = 0 }
+    }
   }
 }
 
@@ -149,7 +207,7 @@ struct TabletTabs: View {
   var body: some View {
     HStack(spacing: Tokens.fib8) {
       GeometryReader { proxy in
-        let width = max(120, (proxy.size.width - 4) / CGFloat(tabs.tabs.count))
+        let width = max(184, (proxy.size.width - 4) / CGFloat(tabs.tabs.count))
         ScrollViewReader { reader in
           ScrollView(.horizontal) {
             HStack(spacing: 0) {
@@ -157,8 +215,9 @@ struct TabletTabs: View {
                 tabView(tab, index: index).frame(width: width).id(tab.id)
               }
             }
-            .padding(Tokens.fib2)
+            .padding(.horizontal, Tokens.fib2)
           }
+          .scrollEdgeEffectHidden(true, for: .vertical)
           .scrollIndicators(.hidden)
           .onScrollGeometryChange(for: [Bool].self) { geometry in
             [geometry.contentOffset.x > 1, geometry.visibleRect.maxX + 1 < geometry.contentSize.width]
@@ -176,15 +235,16 @@ struct TabletTabs: View {
           .onChange(of: tabs.current.id, initial: true) { _, id in reader.scrollTo(id) }
           .onChange(of: proxy.size.width) { reader.scrollTo(tabs.current.id) }
         }
-        .background(Colors.surfaceControl, in: Capsule())
-      }.frame(height: Tokens.fib34)
+        .background { Capsule().fill(Colors.surfaceControl).frame(height: Tokens.barIpad) }
+      }.frame(height: Tokens.rowIos)
       Button(action: actions.add) {
         PixelIcon(.plus, size: Tokens.iconSm)
-          .frame(width: Tokens.fib34, height: Tokens.fib34)
+          .frame(width: Tokens.barIpad, height: Tokens.barIpad)
           .background(Colors.surfaceControl, in: Circle())
+          .frame(width: Tokens.rowIos, height: Tokens.rowIos)
           .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .buttonStyle(TouchStyle())
       .accessibilityLabel("New Tab")
     }.frame(height: Tokens.rowIos)
   }
@@ -196,21 +256,24 @@ struct TabletTabs: View {
 
   private func tabView(_ tab: NoteTabs.Tab, index: Int) -> some View {
     let active = index == tabs.selected
-    let title = tab.document?.entry.title ?? "Empty Tab"
+    let title = tab.document?.entry.displayTitle ?? "Empty Tab"
     return Button { actions.select(index) } label: {
       Text(title).textStyle(.uiSecondary).lineLimit(1).truncationMode(.middle)
         .padding(.horizontal, Tokens.fib34)
-        .frame(maxWidth: .infinity, minHeight: Tokens.fib34 - 4)
+        .frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
         .contentShape(Capsule())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
     .foregroundStyle(active ? Colors.text : Colors.textMuted)
-    .background(active ? Colors.surfaceBar : .clear, in: Capsule())
+    .background {
+      if active { Capsule().fill(Colors.surfaceBar).frame(height: Tokens.barIpad - 2 * Tokens.fib2) }
+    }
     .accessibilityAddTraits(active ? .isSelected : [])
     .overlay(alignment: .leading) {
       if active {
         Button { actions.close(index) } label: {
-          PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.fib34, height: Tokens.fib34 - 4)
+          PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Close \(title)")
         .buttonStyle(.plain)

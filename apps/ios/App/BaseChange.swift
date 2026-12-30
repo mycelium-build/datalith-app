@@ -2,6 +2,8 @@ import Foundation
 
 enum BaseChange {
   case definition(Entry, String, String)
+  case copy(Entry, String)
+  case reload
   case cell(BaseRequest, BaseSelection, String, String)
   case move(BaseRequest, BaseRecord, UInt32)
   case create(BaseRequest, UInt32)
@@ -10,7 +12,10 @@ enum BaseChange {
     var result = FileChange.Result(folder: folder)
     switch self {
     case let .definition(entry, original, source):
-      try folder.vault.editBase(path: entry.path, expected: original, source: source).save()
+      try folder.vault.save(path: entry.path, expected: original, data: source)
+    case let .copy(entry, source):
+      result.open = try folder.vault.saveCopy(path: entry.path, data: source)
+    case .reload: break
     case let .cell(request, key, expected, value):
       let edit = try request.editCell(row: key.row.index, column: UInt32(key.column), expected: expected, text: value)
       try edit.save()
@@ -24,8 +29,7 @@ enum BaseChange {
     case let .create(request, column):
       result.open = try request.createCard(column: column)
     }
-    try folder.catalog.refresh()
-    try result.reload(opened)
+    try result.reload(opened, tree: folder.catalog.refreshTree())
     return result
   }
 }

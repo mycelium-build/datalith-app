@@ -1,14 +1,27 @@
 import SwiftUI
 
-struct ReadingBlock: View {
+// A new width or another tab row must not redraw the text. Its closures only depend on the document.
+struct ReadingBlock: View, @MainActor Equatable {
+  static func == (old: Self, new: Self) -> Bool { old.document == new.document && old.index == new.index }
+
   @Environment(\.readingMarks) private var marks
+  @Environment(\.fileCommands) private var commands
+  let document: UUID
+  let index: Int
   let paragraph: ReadingRow
   var edit: ((Int, Int) -> Void)?
+  let toggle: (UInt32) -> Void
+  let follow: (Footnote) -> Void
 
   var body: some View {
     HStack(alignment: .top, spacing: Tokens.fib8) {
-      if let checked = paragraph.checkbox?.checked {
-        CheckMark(checked: checked)
+      if let box = paragraph.checkbox {
+        Button { toggle(box.offset) } label: {
+          CheckMark(checked: box.checked)
+            .padding(Tokens.fib8).contentShape(Rectangle())
+        }
+        .buttonStyle(TouchStyle())
+        .padding(-Tokens.fib8)
       } else if !paragraph.prefix.isEmpty {
         Text(paragraph.prefix.trimmingCharacters(in: .whitespaces)).textStyle(.body)
       }
@@ -34,9 +47,9 @@ struct ReadingBlock: View {
     case .code(_, let value):
       codeBlock(value)
     case .table(let headers, let rows):
-      MarkdownTable(rows: [headers] + rows)
+      MarkdownTable(rows: [headers] + rows, follow: follow)
     default:
-      NoteText(runs: paragraph.runs, style: style, edit: edit)
+      NoteText(runs: paragraph.runs, style: style, edit: edit, follow: follow)
         .strikethrough(paragraph.checkbox?.checked == true)
         .accessibilityAddTraits(paragraph.heading > 0 ? .isHeader : [])
     }
@@ -50,7 +63,7 @@ struct ReadingBlock: View {
           .padding(Tokens.fib13)
           .textSelection(.enabled)
       }
-      Button { UIPasteboard.general.string = source } label: {
+      Button { commands?.perform(.copyCode(source)) } label: {
         PixelIcon(.copy).frame(width: Tokens.rowIos, height: Tokens.rowIos)
       }
       .buttonStyle(.plain)
@@ -77,6 +90,7 @@ struct NoteText: View {
   var column = 0
   let style: TypeStyle
   var edit: ((Int, Int) -> Void)?
+  var follow: ((Footnote) -> Void)?
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.colorScheme) private var scheme
 
@@ -87,8 +101,12 @@ struct NoteText: View {
         ForEach(parts.indices, id: \.self) { index in
           let part = parts[index]
           if let run = part.first, let media = run.media {
-            NoteImage(target: run.target ?? run.value, path: media.path, alt: run.value)
-              .id(media.path)
+            if case .loading = media {
+              ProgressView()
+            } else {
+              NoteImage(target: run.target ?? run.value, source: media, alt: run.value)
+                .id(media)
+            }
           } else {
             text(part)
           }
@@ -119,30 +137,30 @@ struct NoteText: View {
       if let link = run.link {
         let destination = link.url(target: run.target)
         let missing = destination == nil
-        let web = destination?.scheme == "https" || destination?.scheme == "http"
-        if web { part += AttributedString("↗") }
+        if run.showsLinkArrow { part += AttributedString("↗") }
         part.link = destination
-        let mockBlue = Color(red: 22 / 255, green: 102 / 255, blue: 184 / 255)
-        let standard = Preferences.shared.light?.variant.family == "Datalith"
-        let blue = scheme == .light && standard ? mockBlue : Colors.textLink
-        part.foregroundColor = missing ? Colors.textMuted : blue
+        part.foregroundColor = missing ? Colors.textMuted : linkColor
         part.underlineStyle = .init(pattern: missing ? .dot : .solid)
       }
+      if run.footnote != nil { part.foregroundColor = linkColor }
       string += part
     }
     let offset = runs[..<slice.startIndex].visibleText.utf16.count
     let body = Text(marks.marked(content, row: row, column: column, offset: offset)).textStyle(style)
-    if let edit {
-      body.modifier(SourcePosition(runs: slice, edit: edit))
-    } else {
-      body
-    }
+    body.modifier(SourcePosition(runs: slice, edit: edit, follow: follow))
+  }
+
+  private var linkColor: Color {
+    let mockBlue = Color(red: 22 / 255, green: 102 / 255, blue: 184 / 255)
+    let standard = Preferences.shared.light?.variant.family == "Datalith"
+    return scheme == .light && standard ? mockBlue : Colors.textLink
   }
 
 }
 
 private struct MarkdownTable: View {
   let rows: [[[NoteSpan]]]
+  let follow: (Footnote) -> Void
 
   var body: some View {
     ScrollView(.horizontal) {
@@ -150,7 +168,7 @@ private struct MarkdownTable: View {
         ForEach(rows.indices, id: \.self) { row in
           GridRow {
             ForEach(rows[row].indices, id: \.self) { column in
-              NoteText(runs: rows[row][column], row: row, column: column, style: .ui)
+              NoteText(runs: rows[row][column], row: row, column: column, style: .ui, follow: follow)
                 .foregroundStyle(row == 0 ? Colors.textMuted : Colors.text)
                 .padding(.vertical, Tokens.fib8)
                 .accessibilityAddTraits(row == 0 ? .isHeader : [])
@@ -189,10 +207,14 @@ struct PropertyCard: View {
 
   @ViewBuilder private func values(_ property: NoteProperty, row: Int) -> some View {
     if property.name.lowercased() == "tags" {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: Tokens.fib5) { tags(property, row: row) }.fixedSize()
-        VStack(alignment: .leading, spacing: Tokens.fib5) { tags(property, row: row) }
+      TagRows {
+        ForEach(property.values.indices, id: \.self) { i in
+          value(property.values[i], row: row, column: i)
+            .padding(.horizontal, Tokens.fib8).padding(.vertical, Tokens.fib2)
+            .background(Colors.hairline)
+        }
       }
+      .padding(.vertical, Tokens.fib8)
     } else {
       VStack(alignment: .leading, spacing: Tokens.fib3) {
         ForEach(property.values.indices, id: \.self) { i in
@@ -206,34 +228,63 @@ struct PropertyCard: View {
     let label = Text(marks.text(item.displayText, row: row, column: column))
     if case .link(_, let destination) = item {
       if let url = destination.url(target: nil) {
-        Link(destination: url) { label.underline().foregroundStyle(Colors.textLink) }
+        label.underline().foregroundStyle(Colors.textSelected)
+          .modifier(ReadingLink(destination: destination, url: url, label: item.displayText))
       } else {
         label.underline(pattern: .dot).foregroundStyle(Colors.textMuted)
+          .modifier(ReadingLink(destination: destination, url: nil, label: item.displayText))
       }
     } else {
       label
     }
   }
+}
 
-  private func tags(_ property: NoteProperty, row: Int) -> some View {
-    ForEach(property.values.indices, id: \.self) { i in
-      value(property.values[i], row: row, column: i)
-        .padding(.horizontal, Tokens.fib5).padding(.vertical, Tokens.fib2)
-        .background(Colors.hairline)
+private struct TagRows: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    arrange(subviews, width: proposal.width ?? .infinity)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+  }
+
+  private func arrange(_ tags: Subviews, width: CGFloat, origin: CGPoint? = nil) -> CGSize {
+    var size = CGSize.zero
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    let proposal = ProposedViewSize(width: width.isFinite ? width : nil, height: nil)
+    for tag in tags {
+      let tagSize = tag.sizeThatFits(proposal)
+      if x > 0 && x + tagSize.width > width {
+        x = 0
+        y = size.height + Tokens.fib8
+      }
+      if let origin {
+        tag.place(at: CGPoint(x: origin.x + x, y: origin.y + y), anchor: .topLeading, proposal: proposal)
+      }
+      size.width = max(size.width, x + tagSize.width)
+      size.height = max(size.height, y + tagSize.height)
+      x += tagSize.width + Tokens.fib8
     }
+    return size
   }
 }
 
 struct CheckMark: View {
   let checked: Bool
+  var size = Tokens.checkbox
+  @Environment(\.accessibilityReduceMotion) private var reduced
   var body: some View {
     Rectangle()
       .fill(checked ? Colors.accent : .clear)
-      .frame(width: Tokens.checkbox, height: Tokens.checkbox)
+      .frame(width: size, height: size)
       .overlay { Rectangle().strokeBorder(Colors.textMuted, lineWidth: Tokens.checkboxBorder) }
       .overlay {
-        if checked { PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent) }
+        PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent)
+          .mask(alignment: .leading) { Rectangle().scaleEffect(x: checked ? 1 : 0, anchor: .leading) }
       }
+      .animation(reduced ? nil : Feedback.quick, value: checked)
       .accessibilityLabel(checked ? "Checked" : "Unchecked")
   }
 }

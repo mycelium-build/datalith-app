@@ -11,16 +11,36 @@ enum Panel {
   }
 }
 
+extension EnvironmentValues {
+  @Entry var panelReveal = Reveal.zero
+}
+
 typealias Reveal = AnimatablePair<CGFloat, CGFloat>
 
-struct PanelLayout {
+struct PanelLayout: Equatable {
   let insets: EdgeInsets
   let size: CGSize
   var tablet = false
   var division: CGFloat?
+  private(set) var tabRowHeight: CGFloat = 0
 
+  var titlesAboveBar: Bool { tablet && split }
   var column: Bool { !tablet && insets.leading != insets.trailing }
+  var duoBar: Bool { split && !tablet && !column }
   var phone: Bool { !tablet && !split && !column }
+  // On the phone the inner navigation stack already follows the keyboard.
+  var inputBottom: CGFloat { phone ? 0 : insets.bottom }
+
+  // The phone reader fills the window. Reserve the resting bars even while they slide away.
+  var reading: PanelLayout {
+    guard phone else { return self }
+    let bar: CGFloat = 54
+    var margins = insets
+    margins.top += bar
+    margins.bottom += bar
+    return PanelLayout(insets: margins, size: CGSize(width: size.width, height: size.height - 2 * bar))
+  }
+
   var independent: Bool { tablet && fullWidth > fullHeight && size.width >= 850 }
 
   func toggle(_ side: Panel, in panel: Panel?) -> Panel? {
@@ -34,8 +54,35 @@ struct PanelLayout {
       - (panel?.shows(.outline) == true ? width(.outline) : 0)
   }
 
+  // While the iPad panels move, the note keeps the lines of its narrower end, so that no panel ever
+  // covers a line. They wrap once: when a panel starts to open, or once it has closed.
+  func steadyPanels(_ visible: Reveal) -> CGFloat {
+    let point = 1 / width
+    return ceil(visible.first + visible.second - point)
+  }
+
+  // The column glides between its centres at both ends of the movement.
+  func column(besides panels: CGFloat, visible: CGFloat) -> (width: CGFloat, shift: CGFloat) {
+    func margin(_ width: CGFloat) -> CGFloat { max(0, width - Tokens.measure - 2 * Tokens.marginIos) / 2 }
+    let narrow = size.width - width * panels
+    return (narrow, (margin(narrow + width) - margin(narrow)) * (visible - narrow) / width)
+  }
+
+  private static let inlineTabsWidth: CGFloat = 300 + 280
+
   func stackedTabs(_ panel: Panel?) -> Bool {
-    tablet && documentWidth(panel) - 300 < 280
+    tablet && documentWidth(panel) < Self.inlineTabsWidth
+  }
+
+  // Like the lines of the note, the tabs take their row once: when a panel starts to open, or once it has closed.
+  func stackedTabs(besides panels: CGFloat) -> Bool {
+    split ? tablet && size.width - width * panels < Self.inlineTabsWidth : stackedTabs(nil)
+  }
+
+  func placingTabs(besides panels: CGFloat) -> PanelLayout {
+    var reader = self
+    reader.tabRowHeight = stackedTabs(besides: panels) ? Tokens.rowIos : 0
+    return reader
   }
 
   var split: Bool {
@@ -85,34 +132,46 @@ extension PanelLayout {
   }
 }
 
-private let settle = Spring(duration: 0.3, bounce: 0)
+@MainActor private let tablet = UIDevice.current.userInterfaceIdiom == .pad
+@MainActor private let settle = Spring(duration: 0.3, bounce: 0)
 
 struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   let layout: PanelLayout
-  @Binding var panel: Panel?
+  let windowInsets: EdgeInsets
+  let open: OpenPanel
   let hasOutline: Bool
+  var column = false
+  let motion: PanelMotion
   @ViewBuilder let files: Files
-  @ViewBuilder let reader: Reader
+  @ViewBuilder let reader: (PanelLayout) -> Reader
   @ViewBuilder let outline: Outline
 
-  @State private var swipe: Swipe?
+  private var panel: Panel? {
+    get { open.value }
+    nonmutating set { open.value = newValue }
+  }
 
   var body: some View {
-    let rest = Reveal(panel?.shows(.files) == true ? 1 : 0, panel?.shows(.outline) == true ? 1 : 0)
-    Motion(animatableData: swipe?.position ?? rest) { visible in
+    // Made once per movement, not once per frame.
+    let filesSide = side(files, .files)
+    let outlineSide = side(outline, .outline)
+    motion.animate(panel) { visible in
       let left = min(1, max(0, visible.first))
       let right = min(1, max(0, visible.second))
       let occupied = layout.split ? left * layout.width(.files) + right * layout.width(.outline) : 0
       let offset = left * layout.travel(.files) - (layout.split ? 0 : right * layout.travel(.outline))
       let modal = !layout.split && panel != nil
+      let panels = motion.panels(layout, Reveal(left, right))
       ZStack(alignment: .leading) {
-        sidebar(files, .files, left)
+        slide(filesSide, .files, left)
         if hasOutline {
-          sidebar(outline, .outline, right)
+          slide(outlineSide, .outline, right)
             .frame(width: layout.fullWidth, alignment: .trailing)
         }
-        reader
-          .frame(width: layout.size.width - occupied)
+        PanelReader(layout: layout.placingTabs(besides: panels), content: reader)
+          .environment(\.panelReveal, layout.duoBar ? Reveal(left, right) : .zero)
+          .modifier(SteadyColumn(layout: layout, visible: layout.size.width - occupied,
+            panels: column && layout.tablet && layout.split ? panels : nil))
           .frame(maxHeight: .infinity)
           .padding(.leading, layout.insets.leading * (layout.split ? 1 - left : 1))
           .padding(.trailing, layout.insets.trailing * (layout.split ? 1 - right : 1))
@@ -141,9 +200,6 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
         move(pan, from: Reveal(left, right))
       })
     }
-    .transaction(value: panel) { transaction in
-      if transaction.animation == nil { transaction.animation = .interpolatingSpring(settle) }
-    }
     .accessibilityAction(.escape) { panel = nil }
   }
 
@@ -151,36 +207,35 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
     Colors.border.frame(width: Tokens.borderWidth).opacity(reveal > 0 ? 1 : 0)
   }
 
-  private func besideToggle(_ side: Panel) -> Bool {
-    layout.split && side == .files && !layout.column
+  private func titleInset(_ side: Panel, top: CGFloat) -> CGFloat {
+    if layout.titlesAboveBar { return max(0, top - Tokens.fib8) }
+    if layout.duoBar && side == .files { return max(0, top - 58) }
+    // The vertical toolbar removes the top safe area on the inner display.
+    if layout.split && layout.column { return max(24, top) }
+    return top
   }
 
-  private func title(_ side: Panel) -> some View {
-    Text(side == .files ? "Files" : "Outline")
-      .textStyle(.noteTitle)
-      .foregroundStyle(Colors.text)
-      .padding(.leading, besideToggle(side) ? 70 : Tokens.marginIos)
-      .padding(.trailing, Tokens.marginIos)
-      .padding(.vertical, Tokens.fib13)
-      .accessibilityAddTraits(.isHeader)
-      .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
-  }
-
-  private func sidebar(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
-    let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
-    return VStack(alignment: .leading, spacing: 0) {
-      title(side)
-      content
+  private func side(_ content: some View, _ side: Panel) -> some View {
+    let margins = layout.split ? windowInsets : layout.insets
+    return content.safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
+      PanelTitle(side: side, besideToggle: layout.split && side == .files && !layout.column, duo: layout.duoBar)
+        .foregroundStyle(layout.titlesAboveBar ? Color.clear : Colors.text)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
+        .padding(.top, titleInset(side, top: margins.top))
     }
-    .padding(.top, besideToggle(side) || (layout.tablet && layout.split) ? max(0, layout.insets.top - 58) : layout.insets.top)
-    .padding(.bottom, side == .files ? layout.insets.bottom : 0)
-    .contentMargins(.bottom, side == .outline ? layout.insets.bottom : 0)
+    .modifier(PanelTitleEdge())
+    .contentMargins(.bottom, side == .outline ? margins.bottom : 0)
     .frame(width: layout.width(side), alignment: .leading)
     .padding(.leading, side == .files ? layout.insets.leading : 0)
     .padding(.trailing, side == .outline ? layout.insets.trailing : 0)
     .frame(maxHeight: .infinity, alignment: .top)
     .background(Colors.surfaceSidebar)
-    .overlay {
+  }
+
+  private func slide(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
+    let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
+    return content.overlay {
       if !layout.split { Colors.scrim.opacity(1 - reveal).allowsHitTesting(false) }
     }
     .accessibilityElement(children: .contain)
@@ -195,38 +250,144 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       let start = pan.location(in: pan.view).x - pan.translation(in: pan.view).x
       let side = layout.side(
         startX: start, velocityX: pan.velocity(in: nil).x, visible: visible, hasOutline: hasOutline)
-      swipe = Swipe(origin: visible, side: side, independent: layout.independent)
+      motion.swipe = Swipe(origin: visible, side: side, independent: layout.independent)
     }
-    guard var drag = swipe else { return }
+    guard var drag = motion.swipe else { return }
     let width = layout.travel(drag.side)
     guard width > 0 else {
-      swipe = nil
+      motion.swipe = nil
       return
     }
     drag.progress = pan.translation(in: nil).x / width
+    drag.panels = max(drag.panels, layout.steadyPanels(drag.position))
     switch pan.state {
     case .began, .changed:
-      swipe = drag
+      motion.swipe = drag
     case .ended:
       let speed = pan.velocity(in: nil).x / width
       let next = drag.destination(speed: speed)
       withAnimation(drag.spring(to: next, speed: speed)) {
         panel = next
-        swipe = nil
+        motion.swipe = nil
       }
     default:
-      withAnimation(.interpolatingSpring(settle)) { swipe = nil }
+      withAnimation(.interpolatingSpring(settle)) { motion.swipe = nil }
     }
   }
 }
 
-// The recognizer sees the two live edges, even when it interrupts a spring.
-private struct Motion<Content: View>: View, Animatable {
-  var animatableData: Reveal
-  @ViewBuilder let content: (Reveal) -> Content
+private struct SteadyColumn: ViewModifier {
+  let layout: PanelLayout
+  let visible: CGFloat
+  let panels: CGFloat?
+
+  func body(content: Content) -> some View {
+    if layout.tablet {
+      let column = panels.map { layout.column(besides: $0, visible: visible) } ?? (visible, 0)
+      content.frame(width: column.width)
+        .offset(x: column.shift)
+        .frame(width: visible, alignment: .leading)
+        .clipped()
+    } else {
+      content.frame(width: visible)
+    }
+  }
+}
+
+// Resizing the frame needn't rebuild the document while the tab row stays put.
+private struct PanelReader<Content: View>: View {
+  let layout: PanelLayout
+  let content: (PanelLayout) -> Content
+
+  var body: some View { content(layout) }
+}
+
+private struct PanelTitleEdge: ViewModifier {
+  @State private var scrolled = false
+
+  func body(content: Content) -> some View {
+    content
+      .scrollEdgeEffectStyle(.hard, for: .top)
+      .scrollEdgeEffectHidden(!scrolled, for: .top)
+      .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > -$0.contentInsets.top } action: { _, value in
+        scrolled = value
+      }
+  }
+}
+
+private struct PanelTitle: View {
+  let side: Panel
+  let besideToggle: Bool
+  var duo = false
 
   var body: some View {
-    content(animatableData)
+    let inBar = duo && besideToggle
+    Text(side == .files ? "Files" : "Outline")
+      .textStyle(.noteTitle)
+      .padding(.leading, besideToggle ? (duo ? 82 : 70) : Tokens.marginIos)
+      .padding(.trailing, Tokens.marginIos)
+      .frame(minHeight: inBar ? Tokens.barIos : nil)
+      .padding(.top, inBar ? 0 : Tokens.fib13)
+      .padding(.bottom, Tokens.fib13)
+  }
+}
+
+@Observable
+final class PanelMotion {
+  fileprivate var swipe: Swipe?
+
+  func panels(_ layout: PanelLayout, _ visible: Reveal) -> CGFloat {
+    max(swipe?.panels ?? 0, layout.steadyPanels(visible))
+  }
+
+  @MainActor func tabletBar<Content: View>(_ layout: PanelLayout, _ panel: Panel?,
+    @ViewBuilder content: @escaping (CGFloat, CGFloat) -> Content
+  ) -> some View {
+    animate(panel) { reveal in
+      content(layout.width * min(1, max(0, reveal.first)), layout.width * min(1, max(0, reveal.second)))
+    }
+  }
+
+  @MainActor fileprivate func animate<Content: View>(_ panel: Panel?, @ViewBuilder content: @escaping (Reveal) -> Content) -> some View {
+    let rest = Reveal(panel?.shows(.files) == true ? 1 : 0, panel?.shows(.outline) == true ? 1 : 0)
+    return Motion(animatableData: swipe?.position ?? rest, content: content)
+      .transaction(value: panel) { transaction in
+        if transaction.animation == nil { transaction.animation = .interpolatingSpring(settle) }
+      }
+  }
+}
+
+// The iPad navigation bar blurs content below it while its buttons move.
+struct PanelTitles: View {
+  let layout: PanelLayout
+  let open: OpenPanel
+  let motion: PanelMotion
+
+  var body: some View {
+    motion.animate(open.value) { reveal in
+      HStack(spacing: 0) {
+        title(.files, reveal.first)
+        Spacer(minLength: 0)
+        title(.outline, reveal.second)
+      }
+    }
+    .foregroundStyle(Colors.text)
+    .padding(.top, max(0, layout.insets.top - Tokens.fib8))
+    .frame(maxHeight: .infinity, alignment: .top)
+    .ignoresSafeArea(.container)
+    .allowsHitTesting(false)
+    .accessibilityElement(children: .ignore)
+    .accessibilityHidden(true)
+  }
+
+  private func title(_ side: Panel, _ reveal: CGFloat) -> some View {
+    let edge: Alignment = side == .files ? .leading : .trailing
+    let width = layout.width(side)
+    return PanelTitle(side: side, besideToggle: side == .files)
+      .frame(width: width, alignment: .leading)
+      .mask(alignment: edge) {
+        Rectangle().frame(width: width * min(1, max(0, reveal)))
+      }
   }
 }
 
@@ -235,6 +396,8 @@ private struct Swipe {
   let side: Panel
   let independent: Bool
   var progress: CGFloat = 0
+  // The finger can come back: the note keeps its lines until the panel rests.
+  var panels: CGFloat = 0
 
   var position: Reveal {
     let left = min(1, max(0, origin.first + progress))
@@ -258,16 +421,19 @@ private struct Swipe {
     return nil
   }
 
-  func spring(to next: Panel?, speed: CGFloat) -> Animation {
+  @MainActor func spring(to next: Panel?, speed: CGFloat) -> Animation {
     // SwiftUI measures initial velocity in remaining distances per second.
     let left = (next?.shows(.files) == true ? 1 : 0) - position.first
     let right = position.second - (next?.shows(.outline) == true ? 1 : 0)
     let distance = abs(left) >= abs(right) ? left : right
-    return .interpolatingSpring(settle, initialVelocity: distance == 0 ? 0 : speed / distance)
+    let pace = distance == 0 ? 0 : speed / distance
+    // On iPad, a spring slower than the finger would run past the edge and stop dead there.
+    let fast = tablet && pace > 2 * .pi / settle.duration
+    return .interpolatingSpring(fast ? Spring(duration: 2 * .pi / pace, bounce: 0) : settle, initialVelocity: pace)
   }
 }
 
-private struct HorizontalPan: UIGestureRecognizerRepresentable {
+struct HorizontalPan: UIGestureRecognizerRepresentable {
   let handle: (UIPanGestureRecognizer) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -284,13 +450,15 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    private let graphEdge: CGFloat = 44
     private weak var horizontal: UIScrollView?
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
       horizontal = nil
       var item = touch.view
       while let current = item {
-        if current is GraphSurface && touch.location(in: current).x > Tokens.marginIos { return false }
+        if let image = current as? ImageScrollView { return image.zoomScale <= image.minimumZoomScale }
+        if current is GraphSurface { return touch.location(in: current).x <= graphEdge }
         if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 {
           horizontal = scroll
           break

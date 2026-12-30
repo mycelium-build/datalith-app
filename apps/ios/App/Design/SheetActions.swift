@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension Tokens {
+  static let popover: CGFloat = 480
+}
+
 extension EnvironmentValues {
   @Entry var closeAtEnd = false
 }
@@ -9,7 +13,7 @@ extension View {
     modifier(SheetClose(action: action))
   }
 
-  @ViewBuilder fileprivate func horizontalSheetBar() -> some View {
+  @ViewBuilder func horizontalSheetBar() -> some View {
     if #available(iOS 27.1, *) { toolbarVerticalBehavior(.disabled) }
     else { self }
   }
@@ -51,5 +55,22 @@ struct SheetSave: View {
     .buttonStyle(.glassProminent)
     .tint(Colors.accent)
     .padding(Tokens.marginIos)
+  }
+}
+
+extension View {
+  func folderActionBar(spacing: CGFloat? = nil, maxWidth: CGFloat = .infinity, editing: Bool = false,
+    @ViewBuilder action: @escaping (CGFloat) -> some View) -> some View {
+    GeometryReader { proxy in
+      let radius = proxy.concentricCornerRadii?.bottomLeading ?? 0
+      let rounded = UIDevice.current.userInterfaceIdiom == .pad && radius > 0
+      let margin = max(Tokens.fib8, radius - Tokens.rowIos / 2)
+      safeAreaBar(edge: .bottom, spacing: spacing) {
+        action(rounded ? Tokens.rowIos : Tokens.barIos)
+          .padding(.horizontal, rounded ? margin : Tokens.marginIos)
+          .padding(.bottom, editing ? Tokens.fib13 : rounded ? margin : 0)
+          .frame(maxWidth: rounded ? .infinity : maxWidth)
+      }
+    }
   }
 }

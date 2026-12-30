@@ -13,25 +13,26 @@ struct FormattingPad: View {
     Group {
       if wide {
         HStack(spacing: Tokens.fib21) {
-          VStack(spacing: space) { lines; selection }
-          VStack(spacing: space) { headings; styles }
-          VStack(spacing: space) { cursor; typing }
+          VStack(spacing: space) {
+            if controls.selecting { cursor(.start) } else { lines }
+            selection
+          }
+          VStack(spacing: space) {
+            if controls.selecting { clipboard }
+            else { headings; styles }
+          }
+          VStack(spacing: space) { cursor(controls.selecting ? .end : nil); typing }
         }
       } else {
         HStack(spacing: Tokens.fib21) {
           VStack(spacing: space) { headings; styles; selection }
-          VStack(spacing: space) { lineKeys; cursor; typing }
+          VStack(spacing: space) { lineKeys; cursor(); typing }
         }
       }
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, space)
-    .buttonStyle(.plain)
-    .background {
-      UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
-        .fill(Color(uiColor: .systemGray4))
-        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-    }
+    .buttonStyle(TouchStyle())
   }
 
   private var headings: some View {
@@ -77,15 +78,40 @@ struct FormattingPad: View {
     }
   }
 
-  private var cursor: some View {
-    VStack(spacing: 0) {
-      key(.chevronUp, "Up") { controls.move(.up) }
-      HStack(spacing: size) {
-        key(.chevronLeft, "Left") { controls.move(.left) }
-        key(.chevronRight, "Right") { controls.move(.right) }
-      }
-      key(.chevronDown, "Down") { controls.move(.down) }
+  @ViewBuilder private var clipboard: some View {
+    Button(action: controls.selectAll) {
+      Text("Select All").textStyle(.ui)
+        .frame(width: 3 * size, height: size)
+        .background(Colors.surface, in: .rect(cornerRadius: Tokens.fib8))
     }
+    group {
+      key(.cut, "Cut", enabled: controls.hasSelection, action: controls.cut)
+      key(.copy, "Copy", enabled: controls.hasSelection, action: controls.copy)
+      key(.paste, "Paste", action: controls.paste)
+    }
+  }
+
+  private func cursor(_ edge: EditorControls.Edge? = nil) -> some View {
+    let backward = edge != .end || controls.canShrink
+    let forward = edge != .start || controls.canShrink
+    return VStack(spacing: 0) {
+      key(.chevronUp, "Up", enabled: backward) { controls.move(.up, edge: edge) }
+      HStack(spacing: size) {
+        key(.chevronLeft, "Left", enabled: backward) { controls.move(.left, edge: edge) }
+        key(.chevronRight, "Right", enabled: forward) { controls.move(.right, edge: edge) }
+      }
+      key(.chevronDown, "Down", enabled: forward) { controls.move(.down, edge: edge) }
+    }
+    .overlay {
+      if let edge {
+        Text(edge == .start ? "Start" : "End")
+          .textStyle(.caption).foregroundStyle(Colors.accent)
+          .lineLimit(1).minimumScaleFactor(0.6).frame(width: size)
+          .accessibilityHidden(true)
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(edge == .start ? "Start" : edge == .end ? "End" : "Cursor")
   }
 
   private var selection: some View {
@@ -136,15 +162,73 @@ struct FormattingPad: View {
   }
 
   private func key(_ icon: Icon, _ label: LocalizedStringKey, active: Bool = false,
-    width: CGFloat = 1, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
+    width: CGFloat = 1, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+    let repeats = icon == .chevronUp || icon == .chevronDown || icon == .chevronLeft
+      || icon == .chevronRight || icon == .backspace
+    return Button {
+      Feedback.select()
+      action()
+    } label: {
       PixelIcon(icon)
         .frame(width: size * width, height: size)
         .background(active ? Colors.tintSoft : Colors.surface, in: .rect(cornerRadius: Tokens.fib8))
         .foregroundStyle(active ? Colors.accent : Colors.text)
         .contentShape(Rectangle())
     }
+    .disabled(!enabled)
+    .opacity(enabled ? 1 : Tokens.opacityDisabled)
+    .buttonRepeatBehavior(repeats ? .enabled : .disabled)
     .accessibilityLabel(label)
     .accessibilityAddTraits(active ? .isSelected : [])
+  }
+}
+
+@MainActor
+struct FormattingKeyboard {
+  private var shortcuts: ([UIBarButtonItemGroup], [UIBarButtonItemGroup])?
+  private var keyboardHeight: CGFloat = 0
+
+  mutating func measure(_ notification: Notification, in editor: UITextView) {
+    guard editor.isFirstResponder, let window = editor.window,
+      let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+    let overlap = window.bounds.intersection(window.convert(frame, from: window.screen.coordinateSpace))
+    if overlap.height > 100 { keyboardHeight = overlap.height }
+  }
+
+  mutating func show(_ pad: Bool, in editor: UITextView, controls: EditorControls) {
+    let assistant = editor.inputAssistantItem
+    if pad {
+      shortcuts = (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups)
+      assistant.leadingBarButtonGroups = []
+      assistant.trailingBarButtonGroups = []
+    } else if let shortcuts {
+      (assistant.leadingBarButtonGroups, assistant.trailingBarButtonGroups) = shortcuts
+      self.shortcuts = nil
+    }
+    editor.autocorrectionType = pad ? .no : .default
+    editor.inlinePredictionType = pad ? .no : .default
+    let width = editor.window?.bounds.width ?? editor.bounds.width
+    let wide = width >= 500
+    // Pasting a selected fragment back inside a word must not insert spaces.
+    editor.smartInsertDeleteType = pad && wide ? .no : .default
+    editor.inputView = pad ? input(width: width, wide: wide, controls: controls) : nil
+  }
+
+  private func input(width: CGFloat, wide: Bool, controls: EditorControls) -> UIView {
+    let content = UIHostingConfiguration {
+      FormattingPad(controls: controls, wide: wide)
+    }.margins(.all, 0).makeContentView()
+    let height = keyboardHeight
+    let frame = CGRect(x: 0, y: 0, width: width, height: height > 100 ? height : 300)
+    let input = UIInputView(frame: frame, inputViewStyle: .keyboard)
+    content.translatesAutoresizingMaskIntoConstraints = false
+    input.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: input.leadingAnchor),
+      content.trailingAnchor.constraint(equalTo: input.trailingAnchor),
+      content.topAnchor.constraint(equalTo: input.topAnchor),
+      content.bottomAnchor.constraint(equalTo: input.safeAreaLayoutGuide.bottomAnchor)
+    ])
+    return input
   }
 }

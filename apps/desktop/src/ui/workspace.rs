@@ -274,6 +274,7 @@ impl DatalithView {
 
     fn clear_active_vault(&mut self, cx: &mut Context<Self>) {
         self.cancel_pending_vault_transition();
+        crate::app::vectors::cancel_active_sync(self, cx);
         self.vault_load_generation = self.vault_load_generation.wrapping_add(1);
         self.vault_catalog = None;
         self.catalog_updates = None;
@@ -293,8 +294,9 @@ impl DatalithView {
         self.expanded_tree_ids.clear();
         self.last_sidebar_selection = None;
         self.refresh_tree(cx);
+        self.palette.refresh_vector_availability(None, cx);
         if self.palette.open {
-            self.palette.refresh(None, &[]);
+            self.palette.refresh(None, &[], cx);
         }
     }
 
@@ -314,6 +316,7 @@ impl DatalithView {
         cx: &mut Context<Self>,
     ) {
         self.cancel_pending_vault_transition();
+        crate::app::vectors::cancel_active_sync(self, cx);
         self.vault_load_generation = self.vault_load_generation.wrapping_add(1);
         let generation = self.vault_load_generation;
 
@@ -368,8 +371,9 @@ impl DatalithView {
         if self.tabs.active_index().is_some() {
             self.focus_active_tab(window, cx);
         }
+        self.palette.refresh_vector_availability(None, cx);
         if self.palette.open {
-            self.palette.refresh(None, &self.tabs.open_paths());
+            self.palette.refresh(None, &self.tabs.open_paths(), cx);
         }
 
         if let Some(catalog) = catalog {

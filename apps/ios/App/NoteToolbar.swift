@@ -1,23 +1,33 @@
 import SwiftUI
 
 struct NoteToolbar: ToolbarContent {
-  @Environment(\.fileCommands) private var commands
+  @Environment(\.displayScale) private var scale
   let layout: PanelLayout
-  @Binding var panel: Panel?
+  let motion: PanelMotion
+  let open: OpenPanel
   let tabs: NoteTabs
   let actions: TabActions
   let navigate: (NoteTabs.Action) -> Void
+  let tabZoom: Namespace.ID
   let showTabs: () -> Void
   let search: () -> Void
+  @Binding var searching: Bool
+  let searchView: () -> VaultSearch
   let edit: () -> Void
   let editing: Bool
 
   var body: some ToolbarContent {
     if layout.tablet {
-      tablet
+      tablet { EmptyView() }
     } else {
       phone
     }
+  }
+
+  private var outlineInset: CGFloat {
+    let systemTrailingSpace: CGFloat = 134
+    let gap: CGFloat = 10
+    return open.value == .outline ? max(0, layout.width(.outline) + gap - systemTrailingSpace) : 0
   }
 
   @ToolbarContentBuilder private var phone: some ToolbarContent {
@@ -29,23 +39,30 @@ struct NoteToolbar: ToolbarContent {
       if column { outlineToggle(.topBarLeading) }
       if column { ToolbarSpacer(.fixed, placement: .topBarLeading) }
     }
-    if !column && layout.split && panel == .files {
-      panelSpace
+    if !layout.duoBar {
+      ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) { history }
     }
-    ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) {
-      history
+    if !editing { editTools }
+    if layout.duoBar {
+      ToolbarItem(placement: .topBarPinnedTrailing) {
+        GlassIsland(placement: .floating) {
+          toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+            .disabled(tabs.current.document?.headings == nil)
+        }
+        .padding(.leading, Tokens.fib13)
+        .padding(.trailing, outlineInset)
+        .fixedSize()
+      }
+      .sharedBackgroundVisibility(.hidden)
     }
-    editTools
-    if layout.split && !column { outlineToggle(.topBarTrailing) }
-    if #available(iOS 27.1, *) {
-      tabCount.axisBehavior(.verticalPreferred)
-      create(.bottomBar).axisBehavior(.verticalPreferred)
-    } else {
-      tabCount
-      create(.bottomBar)
-    }
-    if !column && layout.split && panel == .outline {
-      panelSpace
+    if !layout.duoBar {
+      if #available(iOS 27.1, *) {
+        tabCount.axisBehavior(.verticalPreferred)
+        create(.bottomBar).axisBehavior(.verticalPreferred)
+      } else {
+        tabCount
+        create(.bottomBar)
+      }
     }
   }
 
@@ -58,7 +75,7 @@ struct NoteToolbar: ToolbarContent {
 
   @ToolbarContentBuilder private var editTools: some ToolbarContent {
     let column = layout.column
-    if !column { ToolbarSpacer(.flexible, placement: .bottomBar) }
+    if layout.phone { ToolbarSpacer(.flexible, placement: .bottomBar) }
     if hasNote {
       ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) { pen }
     }
@@ -67,95 +84,223 @@ struct NoteToolbar: ToolbarContent {
   @ToolbarContentBuilder private func create(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
     ToolbarSpacer(.fixed, placement: placement)
     ToolbarItem(placement: placement) {
-      CreateMenu(includeFolder: false)
+      CreateMenu(includeFolder: false, compactMenu: layout.tablet && layout.size.width < 440, tabletBar: layout.tablet)
     }.sharedBackgroundVisibility(.hidden)
   }
 
-  private var hasNote: Bool {
+  fileprivate var extraToolsWidth: CGFloat {
+    if case .text = tabs.current.document?.content { return 64 }
+    return 0
+  }
+
+  fileprivate var hasNote: Bool {
     if case .note = tabs.current.document?.content { return true }
     return false
   }
 
-  private var pen: some View {
-    Button {
-      if commands?.readOnly == true { commands?.perform(.readOnly) } else { edit() }
-    } label: { PixelIcon(.pen) }.accessibilityLabel("Edit Note")
-  }
+  fileprivate var pen: some View { EditNoteButton(edit: edit) }
 
-  @ViewBuilder private var history: some View {
-    Button { navigate(.back) } label: { PixelIcon(.chevronLeft) }
+  @ViewBuilder fileprivate var history: some View {
+    Button { navigate(.back) } label: { Label { Text("Back") } icon: { PixelIcon(.chevronLeft) } }
       .accessibilityLabel("Back")
       .disabled(tabs.current.past.isEmpty)
-    Button { navigate(.forward) } label: { PixelIcon(.chevronRight) }
+    Button { navigate(.forward) } label: { Label { Text("Forward") } icon: { PixelIcon(.chevronRight) } }
       .accessibilityLabel("Forward")
       .disabled(tabs.current.future.isEmpty)
   }
 
-  @ToolbarContentBuilder private var tablet: some ToolbarContent {
-    let files = layout.split && panel?.shows(.files) == true
-    let outline = layout.split && panel?.shows(.outline) == true
+  @ToolbarContentBuilder fileprivate func tablet<Tools: View>(@ViewBuilder tools: () -> Tools) -> some ToolbarContent {
+    let controls = tools()
     ToolbarItem(placement: .topBarLeading) {
       toggle(.files, "Files", .panelLeft, .panelLeftFilled)
     }
-    if files {
-      ToolbarItem(placement: .topBarLeading) {
-        Color.clear.frame(width: layout.width - 64, height: 1).accessibilityHidden(true)
+    if layout.split {
+      ToolbarItem(placement: .principal) {
+        TabletBar(toolbar: self, tools: controls)
+          .frame(width: layout.size.width - 76, height: Tokens.barIos)
+          .buttonStyle(.plain)
       }.sharedBackgroundVisibility(.hidden)
     } else {
       ToolbarSpacer(.fixed, placement: .topBarLeading)
-    }
-    if !editing { ToolbarItemGroup(placement: .topBarLeading) { history } }
-    if !layout.stackedTabs(panel) {
-      let extraTools: CGFloat = if case .text = tabs.current.document?.content { 64 } else { 0 }
-      ToolbarItem(placement: .topBarLeading) {
-        TabletTabs(tabs: tabs, actions: actions)
-          .frame(width: layout.documentWidth(panel) - (files ? 384 : 444) - extraTools)
-      }.sharedBackgroundVisibility(.hidden)
-    }
-    if !editing && hasNote {
-      ToolbarItem(placement: .topBarTrailing) { pen }
-    }
-    if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }
-    outlineToggle(.topBarTrailing)
-    if !editing { create(.topBarTrailing) }
-    if outline {
-      ToolbarItem(placement: .topBarTrailing) {
-        Color.clear.frame(width: layout.width - Tokens.fib13, height: 1).accessibilityHidden(true)
-      }.sharedBackgroundVisibility(.hidden)
+      if !editing { ToolbarItemGroup(placement: .topBarLeading) { history } }
+      if !layout.stackedTabs(open.value) {
+        ToolbarItem(placement: .topBarLeading) {
+          TabletTabs(tabs: tabs, actions: actions)
+            .frame(width: layout.size.width - 444 - extraToolsWidth)
+        }.sharedBackgroundVisibility(.hidden)
+      }
+      if !editing && hasNote {
+        ToolbarItem(placement: .topBarTrailing) { pen }
+      }
+      if !editing { ToolbarItem(placement: .topBarTrailing) { magnifier } }
+      outlineToggle(.topBarTrailing)
+      if !editing { create(.topBarTrailing) }
     }
   }
 
-  private var magnifier: some View {
-    Button(action: search) { PixelIcon(.search) }.accessibilityLabel("Search the Vault")
+  fileprivate var magnifier: some View {
+    Button(action: search) { Label { Text("Search the Vault") } icon: { PixelIcon(.search) } }
+      .accessibilityLabel("Search the Vault")
   }
 
   private var tabCount: some ToolbarContent {
-    ToolbarItemGroup(placement: .bottomBar) {
-      magnifier
-      Button(action: showTabs) {
-        Text(tabs.tabs.count.formatted())
-          .textStyle(.caption)
-          .minimumScaleFactor(0.5)
-          .frame(width: Tokens.iconMd, height: Tokens.iconMd)
-          .overlay(Rectangle().strokeBorder(lineWidth: Tokens.focusWidth))
-      }
-      .accessibilityLabel("Open Notes")
-      .accessibilityValue(Text(tabs.tabs.count.formatted()))
-    }
+    ToolbarItemGroup(placement: .bottomBar) { tabButtons }
   }
 
-  private var panelSpace: some ToolbarContent {
-    ToolbarItem(placement: .bottomBar) {
-      Color.clear.frame(width: layout.width, height: 1).accessibilityHidden(true)
+  @ViewBuilder fileprivate var tabButtons: some View {
+    magnifier
+    Button(action: showTabs) {
+      if layout.duoBar { countLabel }
+      else { Label { Text("Open Notes") } icon: { countIcon } }
     }
-    .sharedBackgroundVisibility(.hidden)
+    .matchedTransitionSource(id: "tabs", in: tabZoom)
+    .accessibilityLabel("Open Notes")
+    .accessibilityValue(Text(tabs.tabs.count.formatted()))
   }
 
-  private func toggle(_ side: Panel, _ name: LocalizedStringKey, _ icon: Icon, _ active: Icon) -> some View {
-    Button { panel = layout.toggle(side, in: panel) } label: {
-      PixelIcon(panel?.shows(side) == true ? active : icon)
+  private var countLabel: some View {
+    Text(tabs.tabs.count.formatted())
+      .textStyle(.caption)
+      .minimumScaleFactor(0.5)
+      .frame(width: Tokens.iconMd, height: Tokens.iconMd)
+      .overlay(Rectangle().strokeBorder(lineWidth: Tokens.focusWidth))
+  }
+
+  private var countIcon: Image {
+    let renderer = ImageRenderer(content: countLabel)
+    renderer.scale = scale
+    return Image(uiImage: renderer.uiImage ?? UIImage()).renderingMode(.template)
+  }
+
+  fileprivate func toggle(_ side: Panel, _ name: LocalizedStringKey, _ icon: Icon, _ active: Icon) -> some View {
+    PanelToggle(open: open, side: side, name: name, icon: icon, active: active)
+  }
+}
+
+private struct PanelToggle: View {
+  let open: OpenPanel
+  let side: Panel
+  let name: LocalizedStringKey
+  let icon: Icon
+  let active: Icon
+
+  var body: some View {
+    let shown = open.value?.shows(side) == true
+    Button { open.value = open.layout.toggle(side, in: open.value) } label: {
+      Label { Text(name) } icon: { PixelIcon(shown ? active : icon) }
     }
     .accessibilityLabel(name)
-    .accessibilityAddTraits(panel?.shows(side) == true ? .isSelected : [])
+    .accessibilityAddTraits(shown ? .isSelected : [])
+  }
+}
+
+private struct EditNoteButton: View {
+  @Environment(\.fileCommands) private var commands
+  let edit: () -> Void
+
+  var body: some View {
+    Button {
+      if commands?.readOnly == true { commands?.perform(.readOnly) } else { edit() }
+    } label: { Label { Text("Edit Note") } icon: { PixelIcon(.pen) } }.accessibilityLabel("Edit Note")
+  }
+}
+
+private struct GlassIsland<Content: View>: View {
+  var placement: RoundControl.Placement = .tabletBar
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    HStack(spacing: placement == .tabletBar ? Tokens.fib8 : Tokens.fib2) { content }
+      .labelStyle(.iconOnly)
+      .menuStyle(.button)
+      .buttonStyle(RoundControl(placement, grouped: true))
+      .frame(height: placement.diameter)
+      .glassEffect(.regular.interactive(), in: .capsule)
+      .frame(minHeight: Tokens.rowIos)
+  }
+}
+
+extension View {
+  func documentTools<Tools: View>(_ layout: PanelLayout, _ toolbar: NoteToolbar?, @ViewBuilder tools: () -> Tools) -> some View {
+    let controls = tools()
+    return self.toolbar {
+      if !layout.titlesAboveBar {
+        ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) { controls }
+      }
+      if let toolbar { toolbar.tablet { controls } }
+    }
+  }
+}
+
+// Keep one item in the navigation bar. Changing the item list morphs the glass at release.
+private struct TabletBar<Tools: View>: View {
+  let toolbar: NoteToolbar
+  let tools: Tools
+
+  var body: some View {
+    let layout = toolbar.layout
+    toolbar.motion.tabletBar(layout, toolbar.open.value) { left, right in
+      HStack(spacing: 0) {
+        if !toolbar.editing { GlassIsland { toolbar.history }.offset(x: max(0, left - 52)) }
+        Spacer(minLength: 0)
+        HStack(spacing: 0) {
+          GlassIsland {
+            tools
+            if !toolbar.editing && toolbar.hasNote { toolbar.pen }
+            if !toolbar.editing {
+              toolbar.magnifier.popover(isPresented: toolbar.$searching, arrowEdge: .top, content: toolbar.searchView)
+            }
+            toolbar.toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+              .disabled(toolbar.tabs.current.document?.headings == nil)
+          }
+          if !toolbar.editing {
+            CreateMenu(includeFolder: false, tabletBar: true).padding(.leading, Tokens.fib21)
+          }
+        }
+        .offset(x: -right)
+      }
+      .padding(.leading, 5)
+      .padding(.trailing, toolbar.editing ? -5 : 0)
+    }
+  }
+}
+
+struct MovingTabs: View {
+  let toolbar: NoteToolbar
+
+  var body: some View {
+    let layout = toolbar.layout
+    toolbar.motion.tabletBar(layout, toolbar.open.value) { left, right in
+      tabs(layout, left: left, right: right)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .ignoresSafeArea(.container)
+  }
+
+  private func tabs(_ layout: PanelLayout, left: CGFloat, right: CGFloat) -> some View {
+    let width = layout.size.width - left - right
+    let below = layout.stackedTabs(besides: toolbar.motion.panels(layout, Reveal(left / layout.width, right / layout.width)))
+    let inset = below ? Tokens.fib13 : max(14, 66 - left) + (toolbar.editing ? 0 : 108)
+    let length = below ? width - 2 * Tokens.fib13 : width - 444 + min(60, left) - toolbar.extraToolsWidth
+    return TabletTabs(tabs: toolbar.tabs, actions: toolbar.actions)
+      .frame(width: max(0, length))
+      .offset(x: left + inset, y: layout.insets.top + (below ? 54 : 0))
+  }
+}
+
+struct DuoBar: View {
+  @Environment(\.panelReveal) private var reveal
+  let toolbar: NoteToolbar
+
+  var body: some View {
+    HStack(spacing: 0) {
+      GlassIsland(placement: .floating) { toolbar.history }
+      Spacer(minLength: 0)
+      GlassIsland(placement: .floating) { toolbar.tabButtons }
+      CreateMenu(includeFolder: false).padding(.leading, 23)
+    }
+    .padding(.leading, 20 + 22 * reveal.first)
+    .padding(.trailing, 31 + 22 * reveal.second)
+    .padding(.bottom, 23)
   }
 }

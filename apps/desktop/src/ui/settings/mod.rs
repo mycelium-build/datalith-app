@@ -19,10 +19,14 @@ pub const DOCS_URL: &str = "https://datalith.work/docs/";
 
 mod about;
 mod ai;
+mod ai_config;
 mod appearance;
 mod cli;
+mod form;
 mod general;
+mod search;
 mod server;
+mod sorting;
 pub mod theme;
 
 use about::about_page_index;
@@ -37,14 +41,9 @@ pub struct SettingsView {
     has_updater: bool,
     pub(crate) font_size_slider_state: Entity<SliderState>,
     theme_page: Entity<theme::ThemePage>,
-    provider_edit_target: Option<ai::ProviderTarget>,
-    provider_edit: Option<ai::ProviderEdit>,
-    model_edit_target: Option<ai::ModelTarget>,
-    model_edit: Option<ai::ModelEdit>,
-    folder_edit_target: Option<ai::FolderTarget>,
-    folder_edit: Option<ai::FolderEdit>,
-    instructions_edit_target: Option<ai::InstructionsTarget>,
-    instructions_edit: Option<ai::InstructionsEdit>,
+    ai: ai::AiSettingsState,
+    search: search::SearchSettingsState,
+    sorting: sorting::SortingSettingsState,
 }
 
 /// The settings pages, in render order; shortcuts have their own surface.
@@ -52,15 +51,19 @@ pub struct SettingsView {
 pub(super) enum SettingsPage {
     General,
     Appearance,
+    Search,
+    Sorting,
     Ai,
     Server,
     Cli,
     About,
 }
 
-pub(super) const SETTINGS_PAGES: [SettingsPage; 6] = [
+pub(super) const SETTINGS_PAGES: [SettingsPage; 8] = [
     SettingsPage::General,
     SettingsPage::Appearance,
+    SettingsPage::Search,
+    SettingsPage::Sorting,
     SettingsPage::Ai,
     SettingsPage::Server,
     SettingsPage::Cli,
@@ -72,6 +75,8 @@ impl SettingsPage {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
+            Self::Search => "Search",
+            Self::Sorting => "Sorting",
             Self::Ai => "AI",
             Self::Server => "Local Server",
             Self::Cli => "Command Line",
@@ -100,14 +105,9 @@ impl SettingsView {
             has_updater: crate::app::update::Updater::get(cx).is_some(),
             font_size_slider_state,
             theme_page: cx.new(|cx| theme::ThemePage::new(window, cx)),
-            provider_edit_target: None,
-            provider_edit: None,
-            model_edit_target: None,
-            model_edit: None,
-            folder_edit_target: None,
-            folder_edit: None,
-            instructions_edit_target: None,
-            instructions_edit: None,
+            ai: ai::AiSettingsState::default(),
+            search: search::SearchSettingsState::default(),
+            sorting: sorting::SortingSettingsState::default(),
         }
     }
 
@@ -169,13 +169,26 @@ impl SettingsView {
                 .child(self.settings_body(cx))
                 .render(cx),
             )
-            .when(
-                self.provider_edit.is_some()
-                    || self.model_edit.is_some()
-                    || self.folder_edit.is_some()
-                    || self.instructions_edit.is_some(),
-                |overlay| overlay.child(self.render_ai_edit_overlay(cx)),
-            )
+            .when(self.has_edit_overlay(), |overlay| {
+                overlay.child(self.render_edit_overlay(cx))
+            })
+    }
+
+    const fn has_edit_overlay(&self) -> bool {
+        self.ai.has_overlay() || self.search.has_overlay() || self.sorting.has_overlay()
+    }
+
+    fn render_edit_overlay(&self, cx: &Context<DatalithView>) -> AnyElement {
+        if self.ai.has_overlay() {
+            return self.ai.render_overlay(cx);
+        }
+        if self.search.has_overlay() {
+            return self.search.render_overlay(cx);
+        }
+        if self.sorting.has_overlay() {
+            return self.sorting.render_overlay(cx);
+        }
+        div().into_any_element()
     }
 
     /// The page the settings panel shows: the theme editor or the pages.
@@ -213,6 +226,12 @@ impl SettingsView {
                         Self::display_group(&self.font_size_slider_state),
                         Self::theme_navigation_group(),
                     ]),
+                SettingsPage::Search => {
+                    SettingPage::new(page.title()).groups(Self::search_groups(cx))
+                }
+                SettingsPage::Sorting => {
+                    SettingPage::new(page.title()).groups(Self::sorting_groups(cx))
+                }
                 SettingsPage::Ai => SettingPage::new(page.title()).groups(Self::ai_groups(cx)),
                 SettingsPage::Server => {
                     SettingPage::new(page.title()).groups(vec![Self::server_group()])
@@ -225,16 +244,15 @@ impl SettingsView {
             .collect()
     }
 
-    /// Build the pending AI edit dialogs, like the rename and purpose flows.
-    pub(crate) fn ensure_ai_edits(
+    /// Build any pending settings edit dialogs across AI, Search, and Sorting pages.
+    pub(crate) fn ensure_edits(
         &mut self,
         vault_root: Option<&std::path::Path>,
         window: &mut Window,
         cx: &mut Context<DatalithView>,
     ) {
-        self.ensure_provider_edit(window, cx);
-        self.ensure_model_edit(window, cx);
-        self.ensure_folder_edit(vault_root, window, cx);
-        self.ensure_instructions_edit(vault_root, window, cx);
+        self.ai.ensure_edits(window, cx);
+        self.search.ensure_edits(vault_root, window, cx);
+        self.sorting.ensure_edits(vault_root, window, cx);
     }
 }

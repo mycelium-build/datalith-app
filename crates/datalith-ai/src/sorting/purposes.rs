@@ -5,52 +5,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
-
-use datalith_core::channel::Channel;
-
-/// File name of the purposes store inside the vault's state folder.
-pub const PURPOSES_FILE: &str = "folders.toml";
-
-#[allow(clippy::trivially_copy_pass_by_ref)]
-const fn is_false(value: &bool) -> bool {
-    !*value
-}
-
-/// One folder's sorting configuration, as authored by the user in `folders.toml`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-pub struct PurposeEntry {
-    /// The folder, relative to the vault root, with `/` separators.
-    pub path: String,
-    /// What belongs in the folder. Empty when the entry only configures flags.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub text: String,
-    /// Skip this folder and its subtree as a sort destination.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub exclude: bool,
-    /// Mark this folder as an inbox: notes inside are sorted out, never into it.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub inbox: bool,
-}
-
-impl PurposeEntry {
-    /// Whether this entry carries no text and no flags, so it can be pruned from the store.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && !self.exclude && !self.inbox
-    }
-}
+use datalith_vault::purposes::{self, PurposesFile};
+pub use datalith_vault::purposes::{PURPOSES_FILE, PurposeEntry};
 
 /// The parsed folder rules store of one vault.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Purposes {
     entries: BTreeMap<String, PurposeEntry>,
-}
-
-#[derive(Default, Deserialize, Serialize)]
-struct PurposesFile {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    purpose: Vec<PurposeEntry>,
 }
 
 impl Purposes {
@@ -62,24 +23,7 @@ impl Purposes {
     ///
     /// Returns an error when the store exists but cannot be read or parsed.
     pub fn load(vault_root: &Path) -> Result<Self> {
-        let path = Self::file(vault_root);
-        if !datalith_vault::source::is_file(&path) {
-            return Ok(Self::default());
-        }
-        let content = datalith_vault::source::read_to_string(&path)
-            .with_context(|| format!("Failed to read {}", path.display()))?;
-        let parsed: PurposesFile = toml::from_str(&content)
-            .with_context(|| format!("Failed to parse {}", path.display()))?;
-        let mut entries = BTreeMap::new();
-        for mut entry in parsed.purpose {
-            entry.path = datalith_vault::path::path_to_vault_relative(&entry.path, vault_root)
-                .with_context(|| format!("Failed to parse {}", path.display()))?
-                .unwrap_or_else(|| ".".to_string());
-            entry.text = entry.text.trim().to_string();
-            if !entry.is_empty() {
-                entries.insert(entry.path.clone(), entry);
-            }
-        }
+        let entries = purposes::load(vault_root)?;
         Ok(Self { entries })
     }
 
@@ -129,11 +73,7 @@ impl Purposes {
     /// Vault-relative paths of all folders marked as inbox folders.
     #[must_use]
     pub fn inbox_folders(&self) -> Vec<&str> {
-        self.entries
-            .values()
-            .filter(|entry| entry.inbox)
-            .map(|entry| entry.path.as_str())
-            .collect()
+        purposes::inbox_folders(&self.entries)
     }
 
     /// Vault-relative paths of all folders marked as excluded.
@@ -396,11 +336,7 @@ impl Purposes {
     /// inside the channel's part of the state folder.
     #[must_use]
     pub fn file(vault_root: &Path) -> PathBuf {
-        let state = vault_root.join(datalith_vault::DATALITH_DIR_NAME);
-        Channel::current()
-            .vault_directory()
-            .map_or_else(|| state.clone(), |channel| state.join(channel))
-            .join(PURPOSES_FILE)
+        purposes::file(vault_root)
     }
 }
 
@@ -424,6 +360,7 @@ fn folder_key_for_path(path: &Path, vault_root: &Path) -> Result<Option<String>>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datalith_core::channel::Channel;
     use std::fs;
     use std::path::PathBuf;
 

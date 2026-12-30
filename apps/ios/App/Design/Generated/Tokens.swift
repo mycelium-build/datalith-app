@@ -47,6 +47,8 @@ enum Tokens {
   static let measure: CGFloat = 720
   /// Island of buttons, plus, vault switcher and gear on iOS. The group of the current view: 44.
   static let barIos: CGFloat = 50
+  /// Everything on the top line of the iPad, with targets of 44.
+  static let barIpad: CGFloat = 36
   /// Mobile: rows, selection, checkboxes, properties, cards, tables, code. Desktop: everything.
   static let radiusNone: CGFloat = 0
   /// Inactive control.

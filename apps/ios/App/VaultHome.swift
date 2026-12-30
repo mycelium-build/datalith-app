@@ -6,17 +6,25 @@ enum VaultChoice {
 }
 
 struct VaultHome: View {
+  private static let columnWidth: CGFloat = 570
   let recent: [SavedFolder]
   let current: String?
   let pick: (VaultChoice) -> Void
   let forget: (SavedFolder) -> Void
+  let notice: FileMessage?
 
   var body: some View {
     if current == nil {
       content
+        .safeAreaBar(edge: .bottom, spacing: Tokens.fib13) {
+          actions(height: Tokens.actionLg)
+            .padding([.horizontal, .bottom], Tokens.marginIos)
+            .frame(maxWidth: Self.columnWidth)
+        }
     } else {
       NavigationStack {
         content
+          .folderActionBar(spacing: Tokens.fib13, maxWidth: Self.columnWidth) { actions(height: $0) }
           .navigationTitle("Vaults")
           .navigationBarTitleDisplayMode(.inline)
           .sheetClose()
@@ -57,29 +65,40 @@ struct VaultHome: View {
           }
         }
       }
-      FolderButton(title: "Open a Folder") { pick(.browse) }
+    }
+    .padding(.horizontal, Tokens.marginIos)
+    .padding(.top, Tokens.marginIos)
+    .frame(maxWidth: Self.columnWidth)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .foregroundStyle(Colors.text)
+    .background(Colors.surface.ignoresSafeArea())
+  }
+
+  private func actions(height: CGFloat) -> some View {
+    VStack(spacing: Tokens.fib13) {
+      notice
+      FolderButton(title: "Open a Folder", height: height) { pick(.browse) }
       if current == nil { documentation.frame(maxWidth: .infinity) }
     }
     .foregroundStyle(Colors.text)
-    .padding(.horizontal, Tokens.marginIos)
-    .padding(.top, Tokens.marginIos)
-    .padding(.bottom, Tokens.fib8)
-    .frame(maxWidth: 570)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Colors.surface.ignoresSafeArea())
   }
 
   private var documentation: some View {
     Button { pick(.documentation) } label: {
-      HStack(spacing: Tokens.fib8) {
+      HStack(spacing: Tokens.fib13) {
         PixelIcon(.book, size: current == nil ? Tokens.iconMd : Tokens.iconLg)
         Text(current == nil ? "Open Documentation" : "Documentation")
-        if current == OpenFolder.documentationID { PixelIcon(.check).foregroundStyle(Colors.accent) }
+        if current == OpenFolder.documentationID {
+          Spacer(minLength: 0)
+          PixelIcon(.check, size: Tokens.iconSm)
+            .foregroundStyle(Colors.accent)
+            .padding(.trailing, Tokens.rowIos + Tokens.fib8)
+        }
       }
       .frame(minHeight: Tokens.rowIos)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 
   private func row(_ item: SavedFolder) -> some View {
@@ -107,12 +126,13 @@ struct VaultHome: View {
       }
       .accessibilityLabel("Remove \(item.name) from Recents")
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TouchStyle())
   }
 }
 
 struct FolderButton: View {
   let title: LocalizedStringKey
+  var height = Tokens.actionLg
   let action: () -> Void
 
   var body: some View {
@@ -121,11 +141,11 @@ struct FolderButton: View {
         PixelIcon(.folder)
         Text(title).textStyle(.uiStrong)
       }
-      .frame(maxWidth: .infinity, minHeight: Tokens.actionLg)
+      .frame(maxWidth: .infinity, minHeight: height)
       .foregroundStyle(Colors.textOnAccent)
+      .glassEffect(.regular.tint(Colors.accent).interactive(), in: .capsule)
+      .contentShape(.capsule)
     }
-    .buttonStyle(.glassProminent)
-    .buttonBorderShape(.capsule)
-    .tint(Colors.accent)
+    .buttonStyle(.plain)
   }
 }

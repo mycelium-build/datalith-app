@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -13,19 +14,21 @@ mod types;
 
 use database::{Backlink, CatalogDatabase};
 
-use crate::search::{SearchEngine, SearchHit};
+use crate::db::run_blocking;
+use crate::search::{DEFAULT_SEARCH_LIMIT, SearchEngine, SearchHit, hybrid, semantic};
 use crate::source::VaultSource;
+use crate::vectors::{self, VectorStoreCache, VectorStoreInfo};
 use datalith_core::file_types::RegisteredFileTypes;
 use datalith_core::links::qualified_target;
 
 const CATALOG_INITIALIZATION_STACK_SIZE: usize = 16 * 1024 * 1024;
-const CATALOG_WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 pub use types::*;
 
 struct CatalogInner {
     source: VaultSource,
     database: CatalogDatabase,
+    vectors: VectorStoreCache,
     file_types: RegisteredFileTypes,
     search: Mutex<SearchEngine>,
     subscribers: Mutex<Vec<mpsc::Sender<CatalogEvent>>>,
@@ -172,6 +175,7 @@ impl VaultCatalog {
         let inner = Arc::new(CatalogInner {
             source,
             database,
+            vectors: VectorStoreCache::new(),
             file_types,
             search: Mutex::new(search),
             subscribers: Mutex::new(Vec::new()),
@@ -254,6 +258,15 @@ impl VaultCatalog {
         .unwrap_or_default()
     }
 
+    #[must_use]
+    pub(crate) fn document_stats(&self) -> Vec<(PathBuf, i64, i64)> {
+        let database = self.inner.database.clone();
+        run_blocking("document_stats", move || {
+            pollster::block_on(database.stored_document_stats()).unwrap_or_default()
+        })
+        .unwrap_or_default()
+    }
+
     /// Returns up to `limit` suggestions for a partially typed wiki-link target.
     ///
     /// Matching is case-insensitive over the display label and the vault-relative path.
@@ -320,17 +333,96 @@ impl VaultCatalog {
 
     #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {
+        self.search_text(query, DEFAULT_SEARCH_LIMIT)
+    }
+
+    #[must_use]
+    pub fn search_text(&self, query: &str, limit: usize) -> Vec<SearchHit> {
         let mut hits = self
             .inner
             .search
             .lock()
-            .map_or_default(|search| search.search(query));
+            .map_or_default(|search| search.search(query, limit));
         if let VaultSource::Provider(root, _) = &self.inner.source {
             for hit in &mut hits {
                 hit.path = root.join(&hit.path);
             }
         }
         hits
+    }
+
+    /// Semantic cosine-similarity search against `store_id`, filtered to live catalog paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the vector DB is missing, dimensions mismatch, or the query fails.
+    pub fn search_semantic(
+        &self,
+        store_id: &str,
+        query_vector: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let live_paths: HashSet<PathBuf> = self.paths().into_iter().collect();
+        semantic::search(
+            &self.inner.vectors,
+            &self.root(),
+            store_id,
+            &live_paths,
+            query_vector,
+            limit,
+        )
+    }
+
+    /// Hybrid search combining full-text and semantic results via weighted RRF.
+    ///
+    /// `semantic_weight` is clamped to `0.0..=1.0` (`0.0` = full text, `1.0` = full semantic).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if semantic retrieval fails when `semantic_weight > 0.0`.
+    pub fn search_hybrid(
+        &self,
+        store_id: &str,
+        query: &str,
+        query_vector: &[f32],
+        semantic_weight: f32,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let weight = semantic_weight.clamp(0.0, 1.0);
+        if weight <= 0.0 {
+            return Ok(self.search_text(query, limit));
+        }
+        if weight >= 1.0 {
+            return self.search_semantic(store_id, query_vector, limit);
+        }
+        let candidate_limit = limit.saturating_mul(3).max(50);
+        let text_hits = self.search_text(query, candidate_limit);
+        let semantic_hits = self.search_semantic(store_id, query_vector, candidate_limit)?;
+        Ok(hybrid::fuse(text_hits, semantic_hits, weight, limit))
+    }
+
+    pub(crate) fn vector_stores_cache(&self) -> &VectorStoreCache {
+        &self.inner.vectors
+    }
+
+    /// Drop any cached handle for `store_id` (for example after an atomic rebuild or before deletion).
+    pub fn evict_vector_store(&self, store_id: &str) {
+        self.inner.vectors.evict(store_id);
+    }
+
+    /// List all vector databases present in this vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the vectors directory cannot be read.
+    pub fn vector_stores(&self) -> Result<Vec<VectorStoreInfo>> {
+        vectors::list_stores(&self.root())
+    }
+
+    /// Whether a ready vector DB (with at least one indexed chunk) exists for `(provider, model_id)`.
+    #[must_use]
+    pub fn has_ready_vector_store(&self, provider: &str, model_id: &str) -> bool {
+        vectors::has_ready_store(&self.root(), provider, model_id)
     }
 
     #[must_use]
@@ -415,18 +507,4 @@ impl VaultCatalog {
             pollster::block_on(database.query_base(query))
         })?
     }
-}
-
-/// Runs catalog work on a thread with headroom for turso's recursive SQL compiler.
-fn run_blocking<T>(label: &str, work: impl FnOnce() -> T + Send + 'static) -> Result<T>
-where
-    T: Send + 'static,
-{
-    std::thread::Builder::new()
-        .name(format!("vault-catalog-{label}"))
-        .stack_size(CATALOG_WORKER_STACK_SIZE)
-        .spawn(work)
-        .context("Failed to start catalog worker thread")?
-        .join()
-        .map_err(|_| anyhow!("Catalog {label} thread panicked"))
 }

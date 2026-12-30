@@ -10,18 +10,16 @@ struct NoteEditor: View {
   @State private var conflict = false
   @State private var finding = false
   @State private var matches = TextMatches()
-  let wide: Bool
 
-  init(draft: NoteDraft, catalog: MobileCatalog, wide: Bool, finished: @escaping (String) -> Void) {
+  init(draft: NoteDraft, catalog: MobileCatalog, finished: @escaping (String) -> Void) {
     self.draft = draft
     self.finished = finished
-    self.wide = wide
     _controls = State(initialValue: EditorControls(path: draft.entry.path, catalog: catalog))
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Tokens.fib8) {
-      FileTitle(entry: draft.entry)
+    VStack(alignment: .leading, spacing: 0) {
+      FileTitle(entry: draft.entry, spacing: Tokens.fib8)
         .frame(maxWidth: Tokens.measure, alignment: .leading)
         .padding(.horizontal, Tokens.marginIos)
         .frame(maxWidth: .infinity)
@@ -64,22 +62,22 @@ struct NoteEditor: View {
       }
       .padding(.horizontal, Tokens.fib13)
       .padding(.bottom, Tokens.fib5)
-      if controls.pad {
-        FormattingPad(controls: controls, wide: wide)
-      }
     }
     .padding(.top, Tokens.fib13)
     .background(Colors.surface.ignoresSafeArea())
     .disabled(draft.finishing)
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification),
+               perform: controls.measureKeyboard)
     .modifier(AttachmentPicker(kind: $attachment, draft: draft, controls: controls))
     .onChange(of: phase) { _, value in
       if value != .active { draft.flush() }
     }
-    .onChange(of: draft.error) { _, error in conflict = error == .Conflict }
+    .onChange(of: draft.error, initial: true) { _, error in
+      if error != nil { Feedback.reject() }
+      conflict = error == .Conflict
+    }
     .alert("“\(draft.entry.title)” changed elsewhere", isPresented: $conflict) {
-      Button("Keep Both") { finish(copy: true) }
-      Button("Use the Other Version", role: .destructive) { draft.useOtherVersion(done: finished) }
-      Button("Keep Writing", role: .cancel) {}
+      VersionChoices(keepBoth: { finish(copy: true) }, useOther: { draft.useOtherVersion(done: finished) })
     } message: {
       Text("Another device changed this note while you were writing. Which version do you want to keep?")
     }
@@ -87,7 +85,6 @@ struct NoteEditor: View {
   }
 
   private func finish(copy: Bool = false) {
-    controls.resign()
     draft.finish(copy: copy, done: finished)
   }
 }
@@ -102,7 +99,8 @@ struct SourceEditor: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(draft: draft, controls: controls) }
 
   func makeUIView(context: Context) -> CaretTextView {
-    let view = CaretTextView(usingTextLayoutManager: true)
+    let view = CaretTextView(usingTextLayoutManager: false)
+    view.contentInsetAdjustmentBehavior = .never
     view.backgroundColor = .clear
     view.tintColor = UIColor(Colors.accent)
     view.textContainer.lineFragmentPadding = 0
@@ -112,8 +110,9 @@ struct SourceEditor: UIViewRepresentable {
     view.keyboardDismissMode = .interactive
     view.smartQuotesType = .no
     view.smartDashesType = .no
-    view.text = draft.original
+    view.text = draft.source
     view.selectedRange = NSRange(location: draft.cursor, length: 0)
+    view.initialCursor = draft.cursor
     controls.connect(view)
     draft.connect(controls)
     view.delegate = context.coordinator
@@ -143,6 +142,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
+      draft.rememberCursor(textView.selectedRange.location)
       DispatchQueue.main.async { [weak self] in self?.controls.refresh() }
     }
 
@@ -194,13 +194,41 @@ struct SourceEditor: UIViewRepresentable {
 
 final class CaretTextView: UITextView {
   private var lastViewport = CGSize.zero
+  var initialCursor: Int?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    let center = NotificationCenter.default
+    center.removeObserver(self, name: UIResponder.keyboardDidShowNotification, object: nil)
+    if window != nil, initialCursor != nil {
+      center.addObserver(self, selector: #selector(keyboardReady), name: UIResponder.keyboardDidShowNotification, object: nil)
+    }
+  }
+
+  @objc private func keyboardReady() {
+    guard isFirstResponder, initialCursor != nil else { return }
+    revealCursor()
+    initialCursor = nil
+  }
+
+  private func revealCursor() {
+    guard initialCursor == selectedRange.location, let start = selectedTextRange?.start else {
+      scrollRangeToVisible(selectedRange)
+      return
+    }
+    if textLayoutManager == nil { layoutManager.ensureLayout(for: textContainer) }
+    let y = caretRect(for: start).midY - bounds.height * 0.45
+    let limit = contentSize.height - bounds.height + adjustedContentInset.bottom
+    setContentOffset(CGPoint(x: 0, y: max(-adjustedContentInset.top, min(limit, y))), animated: false)
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()
     guard window != nil else { return }
+    if isDragging { initialCursor = nil }
     if lastViewport != bounds.size {
       lastViewport = bounds.size
-      if isFirstResponder { scrollRangeToVisible(selectedRange) }
+      if initialCursor != nil || isFirstResponder { revealCursor() }
     }
   }
 }

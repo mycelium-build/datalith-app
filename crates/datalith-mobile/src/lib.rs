@@ -61,3 +61,6 @@ pub use about::*;
 
 mod incoming;
 pub use incoming::*;
+
+mod inbox;
+pub use inbox::{InboxError, InboxSource, inbox_folders};

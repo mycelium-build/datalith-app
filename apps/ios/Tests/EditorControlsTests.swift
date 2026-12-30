@@ -27,3 +27,66 @@ import UIKit
   editor.insertText("X")
   #expect(editor.text == "A Xpear and a pear. 🍐")
 }
+
+@MainActor @Test func movingLinesKeepsBothEmoji() throws {
+  let editor = UITextView()
+  editor.text = "- 🍎 Apples\n- 🍞 Bread"
+  let controls = EditorControls(path: "Food.md", catalog: try documentationCatalog())
+  controls.connect(editor)
+  editor.selectedRange = NSRange(location: 17, length: 0)
+  controls.format(.moveUp)
+  #expect(editor.text == "- 🍞 Bread\n- 🍎 Apples")
+}
+
+@MainActor @Test func selectionEdgesKeepTheLastCharacterWhole() throws {
+  let editor = UITextView()
+  editor.text = "a🍎b"
+  let controls = EditorControls(path: "Fruit.md", catalog: try documentationCatalog())
+  controls.connect(editor)
+  editor.selectedRange = NSRange(location: 1, length: 0)
+  controls.toggleSelection()
+  controls.move(.left, edge: .start)
+  controls.move(.right, edge: .end)
+  #expect(editor.selectedRange == NSRange(location: 0, length: 3))
+  controls.move(.right, edge: .start)
+  controls.move(.right, edge: .start)
+  controls.move(.left, edge: .end)
+  #expect(editor.selectedRange == NSRange(location: 1, length: 2))
+}
+
+@MainActor @Test func scrollingAGroupedTablePinsBothEdgesWithoutLayingOutTheWholeFile() throws {
+  let layout = BaseTableLayout()
+  layout.columns = 20
+  layout.append(heading: 80)
+  layout.append(heading: 46)
+  layout.append(heading: 50)
+  layout.append(heading: 50, rows: 5_000)
+  let view = UICollectionView(frame: CGRect(x: 0, y: 0, width: 410, height: 300), collectionViewLayout: layout)
+  let origin = CGPoint(x: 3 * layout.otherWidth, y: 226 + 200 * layout.rowHeight)
+  view.bounds.origin = origin
+  let visible = try #require(layout.layoutAttributesForElements(in: view.bounds))
+  let corner = try #require(visible.first { $0.indexPath == IndexPath(item: 0, section: 1) })
+  let name = try #require(visible.first { $0.indexPath == IndexPath(item: 1 + 201 * layout.columns, section: 3) })
+  #expect(corner.frame.origin == origin)
+  #expect(name.frame.minX == origin.x)
+  #expect(name.frame.minY == origin.y + layout.rowHeight)
+  #expect(corner.zIndex > name.zIndex)
+  #expect(visible.count < 60)
+  #expect(visible.allSatisfy { $0.indexPath.section == 1 || $0.indexPath.section == 3 })
+}
+
+@MainActor @Test func openingViewOptionsBuildsOneDeferredListPerColumnAndNoFilterValues() async throws {
+  let catalog = try documentationCatalog()
+  let source = "views:\n  - type: table\n    name: Notes\n    order: [file.name, file.folder]\n"
+  let request = catalog.baseView(source: source, selectedName: nil)
+  while request.state() == .loading { try await Task.sleep(for: .milliseconds(5)) }
+  let data = try #require(BaseSnapshot(request))
+  #expect(!data.rows.isEmpty)
+  let menu = BaseMenu(data: data, options: .constant(BaseOptions()), find: {}, yaml: {}, writable: false).menu
+  let filter = try #require(menu.children.first as? UIMenu)
+  let columns = filter.children.compactMap { $0 as? UIMenu }
+  #expect(columns.map(\.title) == data.info.columns.map(\.label))
+  let entries = columns.flatMap(\.children)
+  #expect(entries.count == 2)
+  #expect(entries.allSatisfy { $0 is UIDeferredMenuElement })
+}

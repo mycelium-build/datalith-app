@@ -1,41 +1,73 @@
 import SwiftUI
 
+// Only the views that show the open panel read it. A Binding reads its value as soon as it is made,
+// and would rebuild the whole document on the frame that releases a panel.
+@MainActor struct OpenPanel {
+  let navigation: ReaderNavigation
+  let layout: PanelLayout
+
+  var value: Panel? {
+    get { navigation.panel(layout) }
+    nonmutating set { navigation.show(newValue, layout) }
+  }
+}
+
 @MainActor @Observable
 final class ReaderNavigation {
   private(set) var barsHidden = false
   private(set) var requested: NoteTabs.Action?
+  @ObservationIgnored private(set) var navigationID = UUID()
   private(set) var tabs = NoteTabs()
   private(set) var showingTabs = false
   private(set) var failed = false
   private(set) var recent: [String] = []
   private(set) var passage: Passage?
-  private var widePanel: Panel? = .files
-  private var drawer: Panel? = .files
+  // Observation announces a change before storing it, and the titles over the navigation bar can redraw
+  // right then with the old panel. Store it first, then announce.
+  @ObservationIgnored private var widePanel: Panel? = .files { didSet { panelChanges += 1 } }
+  @ObservationIgnored private var drawer: Panel? = .files { didSet { panelChanges += 1 } }
+  private var panelChanges = 0
   private(set) var position = ScrollPosition(idType: Int.self)
-  @ObservationIgnored private var place = ReadingPlace.offset(0)
+  @ObservationIgnored private(set) var place = ReadingPlace.offset(0)
+
+  init(tabs: NoteTabs = NoteTabs(), barsHidden: Bool = false) {
+    self.tabs = tabs
+    place = tabs.current.place
+    if tabs.current.document != nil {
+      drawer = nil
+      self.barsHidden = barsHidden
+    }
+  }
+
+  func session(in folder: OpenFolder) -> NoteTabs.Session {
+    var snapshot = tabs
+    snapshot.save(place)
+    return NoteTabs.Session(folder: folder, tabs: snapshot, barsHidden: barsHidden)
+  }
 
   var document: OpenDocument? { tabs.current.document }
 
   func scroll(_ value: ScrollPosition) { position = value }
   func remember(_ value: ReadingPlace) { place = value }
+  func fileMissing() { failed = true }
   func showTabs() { showingTabs = true }
   func closeDrawer() { drawer = nil }
 
   func hideBars(_ hidden: Bool) {
-    if barsHidden != hidden { withAnimation(.snappy) { barsHidden = hidden } }
+    if document?.entry.icon == "base" { tabs.current.base.hideBars(hidden) }
+    if barsHidden != hidden { withAnimation(.easeInOut(duration: 0.22)) { barsHidden = hidden } }
   }
 
   func panel(_ layout: PanelLayout) -> Panel? {
+    _ = panelChanges
     var visible = layout.split ? widePanel : drawer
     if !layout.independent && visible == .both { visible = .files }
     if document?.headings == nil { visible = visible?.removing(.outline) }
     return visible
   }
 
-  func panelSelection(_ layout: PanelLayout) -> Binding<Panel?> {
-    Binding(get: { self.panel(layout) }, set: { next in
-      if layout.split { self.widePanel = next } else { self.drawer = next }
-    })
+  func show(_ panel: Panel?, _ layout: PanelLayout) {
+    if layout.split { widePanel = panel } else { drawer = panel }
   }
 
   var outlinePosition: Binding<ScrollPosition> {
@@ -53,13 +85,19 @@ final class ReaderNavigation {
   var cursor: Int {
     guard let note = document?.source else { return 0 }
     if case .paragraph(let index, _) = place { return note.position(index) }
+    if place == .offset(0) { return 0 }
     if let first = note.paragraphs.first { return Int(first.block.sourceStart) }
     return note.text.utf16.count
   }
 
-  func apply(_ result: FileChange.Result, _ layout: PanelLayout) {
+  func closing(_ change: FileChange.Result) -> [NoteTabs.Closed] {
     tabs.save(place)
-    tabs.apply(result)
+    return tabs.closing(change)
+  }
+
+  func apply(_ result: FileChange.Result, _ layout: PanelLayout, restoring closed: [NoteTabs.Closed]) {
+    tabs.save(place)
+    tabs.apply(result, restoring: closed)
     recent = recent.compactMap(result.destination)
     let previous = drawer
     restore(layout)
@@ -74,10 +112,14 @@ final class ReaderNavigation {
     barsHidden = false
   }
 
-  func reloaded(_ documents: [OpenDocument], select path: String, layout: PanelLayout) {
+  func reloaded(_ documents: [OpenDocument], select path: String, cursor: Int, layout: PanelLayout) {
     for item in documents { tabs.reload(item) }
     if path != document?.entry.path, let item = documents.first(where: { $0.entry.path == path }) {
       tabs.open(item, for: .open(item.entry))
+    }
+    if let note = document?.source {
+      if let row = note.paragraph(at: cursor), row > 0 { tabs.save(.paragraph(row, anchor: 0.15)) }
+      else { tabs.save(.offset(0)) }
     }
     restore(layout)
   }
@@ -86,10 +128,10 @@ final class ReaderNavigation {
 
   func resolveLinks(in folder: OpenFolder) async {
     guard let text = document?.pendingText, let entry = document?.entry else { return }
-    while folder.catalog.state() == .loading {
+    while folder.catalog.awaitingListing() {
       do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
     }
-    guard folder.catalog.state() == .ready else { return }
+    guard folder.catalog.state() != .error else { return }
     let note = await Task.detached {
       NoteSource(text, path: entry.path, catalog: folder.catalog, editable: !folder.readOnly)
     }.value
@@ -122,9 +164,26 @@ final class ReaderNavigation {
     })
   }
 
-  func navigate(_ action: NoteTabs.Action, _ layout: PanelLayout) {
+  func navigate(_ action: NoteTabs.Action) {
+    navigationID = UUID()
     requested = action
     drawer = nil
+  }
+
+  private func read(_ entry: Entry, in folder: OpenFolder) async throws -> OpenDocument {
+    try await folder.prioritize(entry.path)
+    try Task.checkCancellation()
+    return try await Task.detached { try OpenDocument(entry: entry, folder: folder) }.value
+  }
+
+  func loadRestored(_ entry: Entry, in folder: OpenFolder) async {
+    do {
+      let next = try await read(entry, in: folder)
+      guard !Task.isCancelled, document?.entry == entry, document?.downloading == true else { return }
+      update(next)
+    } catch {
+      if !Task.isCancelled && !(error is CancellationError) { failed = true }
+    }
   }
 
   func load(_ action: NoteTabs.Action, _ layout: PanelLayout, folder: OpenFolder) async {
@@ -133,9 +192,7 @@ final class ReaderNavigation {
       return
     }
     do {
-      let next = try await Task.detached { [folder] in
-        try OpenDocument(entry: entry, folder: folder)
-      }.value
+      let next = try await read(entry, in: folder)
       guard !Task.isCancelled else { return }
       let sameFile = document?.entry.path == next.entry.path
       tabs.save(place)
@@ -146,11 +203,12 @@ final class ReaderNavigation {
     } catch {
       guard !Task.isCancelled else { return }
       requested = nil
-      failed = true
+      if !(error is CancellationError) { failed = true }
     }
   }
 
   func restore(_ layout: PanelLayout) {
+    navigationID = UUID()
     passage = nil
     if let path = document?.entry.path {
       recent.removeAll { $0 == path }
@@ -158,7 +216,7 @@ final class ReaderNavigation {
       recent = Array(recent.prefix(20))
     }
     requested = nil
-    barsHidden = false
+    barsHidden = layout.phone && tabs.current.base.barsHidden
     drawer = nil
     place = tabs.current.place
     position = ScrollPosition(idType: Int.self)

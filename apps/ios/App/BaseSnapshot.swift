@@ -8,9 +8,9 @@ struct BaseSnapshot {
   let rows: [BaseRecord]
   let groups: [BaseGroup]
   let cards: BaseCardLayout?
-  let graph: MobileGraph?
+  let graph: GraphEngine?
 
-  init?(_ request: BaseRequest) {
+  init?(_ request: BaseRequest, previous: BaseSnapshot? = nil) {
     guard let info = request.info() else { return nil }
     let views = request.views()
     guard views.indices.contains(Int(info.selected)) else { return nil }
@@ -18,7 +18,12 @@ struct BaseSnapshot {
     self.info = info
     self.views = views
     view = views[Int(info.selected)]
-    graph = request.graph()
+    let existing = previous?.view == view ? previous?.graph : nil
+    graph = request.graph().map { graph in
+      let model = graph.model()
+      if let existing, existing.model == model { return existing }
+      return GraphEngine(graph, model: model)
+    }
     cards = request.cardLayout()
     rows = graph == nil ? Self.pages(info.count, request.rows) : []
     groups = Self.pages(info.groupCount, request.groups)
@@ -31,23 +36,10 @@ struct BaseSnapshot {
   var first: Int { info.columns.firstIndex { $0.source == "file.name" } ?? 0 }
 
   func sections(_ options: BaseOptions) -> [BaseSection] {
-    if let key = options.group {
-      let records = options.apply(rows)
-      if key < 0 { return [BaseSection(rows: records)] }
-      let grouped = Dictionary(grouping: records) { $0.cells[key].text }
-      return grouped.keys.sorted().map {
-        BaseSection(name: $0, rows: grouped[$0] ?? [])
-      }
-    }
-    guard !groups.isEmpty else {
-      let records = options.apply(rows)
-      return [BaseSection(rows: records, stats: records.count == rows.count ? info.summaries : [])]
-    }
-    return groups.enumerated().map { index, group in
-      let start = Int(group.offset)
-      let visible = options.apply(Array(rows.dropFirst(start).prefix(Int(group.count))))
-      return BaseSection(name: group.label, rows: visible,
-        stats: visible.count == Int(group.count) ? group.summaries : [], board: UInt32(index))
+    request.sections(options: options.selection).map { section in
+      let summaries = section.group.map { groups[Int($0)].summaries } ?? info.summaries
+      return BaseSection(name: section.label, rows: section.indices.map { rows[Int($0)] },
+        stats: section.summaries ? summaries : [], board: section.group)
     }
   }
 }
@@ -61,21 +53,20 @@ struct BaseSection: Identifiable {
   var title: String { guard let name, !name.isEmpty else { return "None" }; return name }
 }
 
-struct BaseOptions {
+struct BaseOptions: Equatable {
   var query = ""
-  var filter: Int?
-  var value = ""
+  var filters: [Int: String] = [:]
   var sort: Int?
   var descending = false
   var group: Int?
   var hidden: Set<Int> = []
   var collapsed: Set<String> = []
-  var active: Bool { filter != nil || sort != nil || group != nil || !hidden.isEmpty }
+  var active: Bool { !filters.isEmpty || sort != nil || group != nil || !hidden.isEmpty }
 
-  func apply(_ records: [BaseRecord]) -> [BaseRecord] {
-    guard !query.isEmpty || filter != nil || sort != nil else { return records }
-    return visibleBaseRows(rows: records, query: query, filter: filter.map(UInt32.init), value: value,
-      sort: sort.map(UInt32.init), descending: descending)
+  var selection: BaseRowOptions {
+    let grouping: BaseGrouping = group.map { $0 < 0 ? .ungrouped : .column(index: UInt32($0)) } ?? .file
+    return BaseRowOptions(query: query, filters: Dictionary(uniqueKeysWithValues: filters.map { (UInt32($0.key), $0.value) }),
+      sort: sort.map(UInt32.init), descending: descending, group: grouping)
   }
 }
 
@@ -88,5 +79,72 @@ extension BaseKind {
     case .kanban: .kanban
     case .graph: .graph
     }
+  }
+}
+
+// Each history entry owns its view. Record motion without redrawing the tab bar on every frame.
+@Observable final class BasePlace {
+  private(set) var name: String?
+  private(set) var options = BaseOptions()
+  @ObservationIgnored private(set) var horizontal: CGFloat = 0
+  @ObservationIgnored private(set) var vertical: CGFloat = 0
+  @ObservationIgnored private(set) var columns: [String: CGFloat] = [:]
+  @ObservationIgnored private var fields: [String] = []
+  @ObservationIgnored private(set) var barsHidden = false
+
+  var settings: Binding<BaseOptions> {
+    Binding(get: { self.options }, set: { self.options = $0 })
+  }
+
+  func load(columns: [String]) {
+    guard fields != columns else { return }
+    defer { fields = columns }
+    guard !fields.isEmpty else { return }
+    // A changed definition can move or drop columns while the view stays open.
+    func index(_ old: Int) -> Int? {
+      guard fields.indices.contains(old) else { return nil }
+      return columns.firstIndex(of: fields[old])
+    }
+    var filters: [Int: String] = [:]
+    for (old, value) in options.filters {
+      if let key = index(old) { filters[key] = value }
+    }
+    options.filters = filters
+    options.hidden = Set(options.hidden.compactMap(index))
+    options.sort = options.sort.flatMap(index)
+    if let group = options.group, group >= 0 { options.group = index(group) }
+  }
+
+  func hideBars(_ hide: Bool) { barsHidden = hide }
+  func scrollX(_ x: CGFloat) { horizontal = x }
+  func scrollY(_ y: CGFloat) { vertical = y }
+  func scroll(_ column: String, to y: CGFloat) { columns[column] = y }
+
+  func select(_ name: String?) {
+    self.name = name
+    options = BaseOptions()
+    horizontal = 0
+    vertical = 0
+    columns = [:]
+  }
+}
+
+struct BaseScroll: ViewModifier {
+  let view: String?
+  let offset: CGFloat
+  let remember: (CGFloat) -> Void
+  @State private var position = ScrollPosition()
+
+  func body(content: Content) -> some View {
+    content
+      .scrollPosition($position)
+      .onChange(of: view, initial: true) {
+        if view != nil { position.scrollTo(y: offset) }
+      }
+      .onScrollGeometryChange(for: CGFloat.self) { scroll in
+        scroll.contentOffset.y + scroll.contentInsets.top
+      } action: { _, value in
+        if view != nil { remember(max(0, value)) }
+      }
   }
 }

@@ -52,11 +52,11 @@ impl CatalogDatabase {
         query: BaseQuery,
         cancelled: &AtomicBool,
     ) -> Result<BaseSelection> {
-        let connection = self.connection().await?;
-        connection.execute("BEGIN DEFERRED", ()).await?;
-        let result = self.query_base_on(&connection, query, cancelled).await;
-        let _ = connection.execute("ROLLBACK", ()).await;
-        result
+        self.db
+            .read_snapshot(async |connection| {
+                self.query_base_on(connection, query, cancelled).await
+            })
+            .await
     }
 }
 

@@ -265,6 +265,15 @@ fn the_global_registry_round_trips_through_save_and_load() {
             branch_depth: Some(2),
             branch_margin: Some(0.25),
         },
+        search: SearchTable {
+            model: None,
+            limit: Some(30),
+            hybrid_weight: Some(0.6),
+            auto_update: Some(AutoUpdateMode::Debounced),
+            debounce_secs: Some(45),
+            default_chunk_size: Some(1500),
+            default_dimensions: Some(512),
+        },
     };
     saved.save_to(&path).unwrap();
     assert_eq!(GlobalConfig::load_from(&path).unwrap(), saved);
@@ -274,6 +283,8 @@ fn the_global_registry_round_trips_through_save_and_load() {
         "[models.d1]",
         "[sorting]",
         "branch_depth = 2",
+        "[search]",
+        "limit = 30",
     ] {
         assert!(content.contains(section), "{content}");
     }
@@ -339,4 +350,83 @@ fn a_missing_file_loads_as_an_empty_registry_and_save_creates_it() {
     GlobalConfig::default().save_to(&path).unwrap();
     assert!(path.is_file());
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn search_config_loads_without_model_and_resolves_when_set() {
+    let global = config_file(
+        "search-resolve",
+        "[providers.local]\nkind = \"openai\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
+         [models.nomic]\nprovider = \"local\"\nmodel_id = \"nomic-embed-text\"\ntype = \"embedding\"\n\n\
+         [search]\nmodel = \"nomic\"\nlimit = 40\nhybrid_weight = 0.75\n",
+        false,
+    );
+
+    let config = SearchConfig::load_with_global(
+        Some(&global_path(&global)),
+        None,
+        &SearchOverrides::default(),
+    )
+    .unwrap();
+    assert_eq!(config.require_model().unwrap().model_id, "nomic-embed-text");
+    assert_eq!(config.settings.limit, 40);
+    assert!((config.settings.hybrid_weight - 0.75).abs() < f64::EPSILON);
+
+    let empty = config_file("search-empty", "", false);
+    let no_model = SearchConfig::load_with_global(
+        Some(&global_path(&empty)),
+        None,
+        &SearchOverrides::default(),
+    )
+    .unwrap();
+    assert!(no_model.model.is_none());
+    assert!(no_model.require_model().is_err());
+    assert_eq!(no_model.settings.limit, DEFAULT_SEARCH_LIMIT);
+
+    let _ = fs::remove_dir_all(global);
+    let _ = fs::remove_dir_all(empty);
+}
+
+#[test]
+fn renaming_and_removing_search_model_is_tracked_by_registry() {
+    let mut config = GlobalConfig::default();
+    config
+        .put_provider(
+            None,
+            "local",
+            Provider {
+                kind: ApiKind::OpenAi,
+                base_url: "http://localhost:1234/v1".to_string(),
+            },
+        )
+        .unwrap();
+    config
+        .put_model(
+            None,
+            "embed",
+            Model {
+                provider: "local".to_string(),
+                model_id: "nomic".to_string(),
+                capability: Capability::Embedding,
+            },
+        )
+        .unwrap();
+    config.set_search_model(Some("embed")).unwrap();
+    assert!(config.remove_model("embed").is_err());
+
+    config
+        .put_model(
+            Some("embed"),
+            "nomic-local",
+            Model {
+                provider: "local".to_string(),
+                model_id: "nomic".to_string(),
+                capability: Capability::Embedding,
+            },
+        )
+        .unwrap();
+    assert_eq!(config.search.model.as_deref(), Some("nomic-local"));
+
+    config.set_search_model(None).unwrap();
+    config.remove_model("nomic-local").unwrap();
 }

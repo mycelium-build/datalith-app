@@ -1,0 +1,159 @@
+import Foundation
+import Testing
+
+@testable import DatalithDuo
+
+@Test func aConflictWaitsForVerifiedBytesAndOnlyResolvesTheChosenVersion() throws {
+  let here = Data("Here".utf8)
+  let other = Data("Other".utf8)
+  var disk = here
+  var pending = [1, 2]
+  let first = FileConflict(version: 1, current: here, other: other)
+  func replace(_ write: (Data) throws -> Void) throws {
+    try first.resolve(replacing: true, unresolved: pending, read: { disk }, write: write,
+      markResolved: { selected in pending.removeAll { $0 == selected } })
+  }
+
+  #expect(throws: VaultError.Unavailable) { try replace { _ in throw VaultError.Unavailable } }
+  #expect(throws: VaultError.Unavailable) {
+    try replace { bytes in disk = bytes == other ? Data("Truncated".utf8) : bytes }
+  }
+  #expect(disk == here && pending == [1, 2])
+
+  disk = Data("Later".utf8)
+  #expect(throws: VaultError.Conflict) { try replace { disk = $0 } }
+  #expect(disk == Data("Later".utf8) && pending == [1, 2])
+  #expect(!first.matches(draft: "Still writing"))
+
+  disk = here
+  try replace { disk = $0 }
+  #expect(disk == other && pending == [2])
+  let second = FileConflict(version: 2, current: disk, other: other)
+  try second.resolve(replacing: false, unresolved: pending, read: { disk },
+    write: { _ in Issue.record("Identical versions must not be written again") },
+    markResolved: { selected in pending.removeAll { $0 == selected } })
+  #expect(pending.isEmpty)
+}
+
+@Test func conflictPassagesReachTheFirstDifferenceAfterALongSharedStart() {
+  let start = String(repeating: "Same paragraph\n", count: 100)
+  let end = "\nNext\nAnother\nLast"
+  let pair = FileConflict(version: 1, current: Data((start + "🍐" + end).utf8),
+    other: Data((start + "🍎" + end).utf8))
+  let (current, other) = pair.passages
+  #expect(current == "…🍐\nNext\nAnother…")
+  #expect(other == "…🍎\nNext\nAnother…")
+}
+
+@Test func aNewConflictCanReuseThePreviousIdentifier() {
+  var choices = ConflictChoices<Int>()
+  let first = FileConflict(version: 3, current: Data([1]), other: Data([2]), modified: .now)
+  choices.resolved(first)
+  #expect(choices.next(in: [first], presenting: nil) == nil)
+  var later = FileConflict(version: 3, current: first.current, other: Data([4]), modified: first.modified)
+  #expect(choices.next(in: [first, later], presenting: nil)?.other == later.other)
+  later = first
+  later.modified = first.modified?.addingTimeInterval(1)
+  #expect(choices.next(in: [later], presenting: nil)?.modified == later.modified)
+  later.modified = nil
+  choices.resolved(later)
+  #expect(choices.next(in: [later], presenting: nil) != nil)
+}
+
+@Test func aVersionCanDisappearBeforeOrAfterInspection() {
+  let pair = FileConflict(version: 3, current: Data([1]), other: Data([2]), modified: .now)
+  for inspectFirst in [false, true] {
+    var choices = ConflictChoices<Int>()
+    choices.resolved(pair)
+    if inspectFirst { #expect(choices.next(in: [pair], presenting: nil) == nil) }
+    choices.lost(pair.version)
+    #expect(choices.next(in: [pair], presenting: nil) != nil)
+    #expect(choices.next(in: [], presenting: pair) == nil)
+    choices.resolved(pair)
+    #expect(choices.next(in: [], presenting: nil) == nil)
+    #expect(choices.next(in: [pair], presenting: nil) != nil)
+  }
+}
+
+@Test func gainArrivesBeforeTheConflictIsListed() async throws {
+  var reads = 0
+  let pending = try await VersionObserver.Event.gain.pending { () -> [Int] in
+    reads += 1
+    return reads == 1 ? [] : [3]
+  }
+  #expect(pending == [3])
+  #expect(reads == 2)
+}
+
+@MainActor @Test func aChangeReloadsTheReaderInPlaceButNeverReplacesWriting() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let file = root.appending(path: "Sky.md")
+  try Data("Clouds".utf8).write(to: file)
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+  let entry = try #require(folder.files["Sky.md"])
+  var tabs = NoteTabs()
+  tabs.open(try OpenDocument(entry: entry, folder: folder), for: .open(entry))
+  let place = ReadingPlace.offset(74)
+  tabs.save(place)
+  let reader = ReaderNavigation(tabs: tabs)
+  let event = VersionObserver.Event.change
+  async let check = event.inspect(entry, in: folder, reader: reader) { false }
+  try await Task.sleep(for: .milliseconds(80))
+  try Data("Sun".utf8).write(to: file, options: .atomic)
+  _ = try await check
+  #expect(reader.document?.source?.text == "Sun")
+  #expect(reader.tabs.current.place == place)
+  try Data("Rain".utf8).write(to: file, options: .atomic)
+  _ = try await event.inspect(entry, in: folder, reader: reader) { true }
+  #expect(reader.document?.source?.text == "Sun")
+}
+
+@MainActor @Test func changesReloadTaskAndBaseTabsWithoutReplacingTheirState() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let examples = [
+    ("Garden.todotxt", "Sow +Garden\n", "Water +Garden\nSow +Garden\n"),
+    ("Plants.base", "views:\n  - type: table\n    name: Seeds\n", "views:\n  - type: table\n    name: Seeds\n    limit: 3\n")
+  ]
+  for (path, initial, _) in examples { try Data(initial.utf8).write(to: root.appending(path: path)) }
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+  for (path, initial, changed) in examples {
+    let entry = try #require(folder.files[path])
+    var tabs = NoteTabs()
+    tabs.open(try OpenDocument(entry: entry, folder: folder), for: .open(entry))
+    let reader = ReaderNavigation(tabs: tabs)
+    let id = reader.tabs.current.id
+    let place = reader.tabs.current.base
+    place.select("Seeds")
+    place.load(columns: ["file.name", "file.folder"])
+    place.settings.wrappedValue.filters[1] = "Garden"
+    place.scrollY(74)
+    place.settings.wrappedValue.query = "Sow"
+    try Data(changed.utf8).write(to: root.appending(path: path), options: .atomic)
+    _ = try await VersionObserver.Event.change.inspect(entry, in: folder, reader: reader) { false }
+    guard case .text(let current) = reader.document?.content else { Issue.record("Missing content"); return }
+    #expect(current == changed)
+    #expect(reader.tabs.current.id == id)
+    reader.tabs.current.base.load(columns: ["file.folder", "file.name"])
+    #expect(reader.tabs.current.base.name == "Seeds")
+    #expect(reader.tabs.current.base.options.filters == [0: "Garden"])
+    #expect(reader.tabs.current.base.vertical == 74)
+    #expect(reader.tabs.current.base.options.query == "Sow")
+    if entry.icon == "todo" {
+      let filters = TaskFilters(project: "+Garden")
+      let first = try #require(filters.list(initial, collapsed: [], query: "", doneLast: false).rows.first)
+      var draft = NewTask(editing: first, source: initial)
+      draft.text = "Sow basil"
+      let writes = TaskWrites()
+      let id = writes.id(for: first.line)
+      writes.refresh(from: initial, to: current)
+      let moved = try #require(draft.target?.fields()?.line(in: current))
+      #expect(moved == 1)
+      #expect(writes.id(for: moved) == id)
+      #expect(draft.editedFields()?.apply(to: current) == "Water +Garden\nSow basil +Garden\n")
+    }
+  }
+}

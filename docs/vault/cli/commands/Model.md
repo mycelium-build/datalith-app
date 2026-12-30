@@ -14,14 +14,15 @@ category: reference
 | `datalith model remove [alias]` | Remove a model no feature uses. |
 
 - `--capability` accepts `decision`, `embedding`, or `llm` (`systemone` providers serve `decision` models only).
-- Renaming the active sorting model updates `[sorting].model` automatically.
+- Renaming the active sorting or search model updates `[sorting].model` / `[search].model` automatically.
 
 # Examples
 
 ```sh
 datalith model add d1 --provider lmstudio --id d1-2b --capability decision
+datalith model add nomic --provider local-openai --id text-embedding-nomic-embed-text-v1.5 --capability embedding
 datalith model edit d1 --rename fast-d1
 datalith model list
 ```
 
-See [[cli/Overview]], [[cli/commands/Provider]], and [[cli/commands/Sort]].
+See [[cli/Overview]], [[cli/commands/Provider]], [[cli/commands/Sort]], and [[cli/commands/Search]].
