@@ -20,4 +20,13 @@ class SearchTest {
         assertEquals(hits, final.map { it.hit })
         assertEquals(Passage(text.path, "coa", "the coast", "coast"), final.first().passage("coa"))
     }
+
+    @Test fun anImageOpensWithoutATextPassage() {
+        val image = Entry("Coral.png", "", "Coral.png", "image", false, false)
+        val hit = RankedHit(image, 1f, "", emptyList())
+        val result = searchResults(mapOf(image.path to image), listOf(hit)).single()
+        assertSame(hit, result.hit)
+        assertNull(result.passage("coral"))
+        assertNull(SearchRow(image).passage("coral"))
+    }
 }

@@ -24,7 +24,8 @@ import kotlinx.coroutines.flow.first
 data class Passage(val path: String, val query: String, val snippet: String, val excerpt: String)
 
 internal class SearchRow(val entry: Entry, val hit: RankedHit? = null) {
-    fun passage(query: String): Passage {
+    fun passage(query: String): Passage? {
+        if (entry.icon == "image") return null
         val snippet = hit?.snippet.orEmpty()
         val match = hit?.highlights?.firstOrNull()
         val excerpt = match?.let { snippet.substring(it.start.toInt(), it.end.toInt()) } ?: query
@@ -195,12 +196,12 @@ private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
         Text(String.format(java.util.Locale.ROOT, "%.2f", hit.score),
             Modifier.background(tint.copy(alpha = .15f)).padding(horizontal = Tokens.fib8, vertical = Tokens.fib2),
             style = styles.caption, color = tint)
-    }, supportingContent = {
+    }, supportingContent = if (hit.item.parent.isEmpty() && snippet.isBlank()) null else ({
         Column {
             if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
             if (snippet.isNotBlank()) Text(snippet)
         }
-    }) { Text(matchedName(hit.item.displayTitle, term), style = styles.uiStrong) }
+    })) { Text(matchedName(hit.item.displayTitle, term), style = styles.uiStrong) }
     HorizontalDivider(color = colors.hairline)
 }
 
