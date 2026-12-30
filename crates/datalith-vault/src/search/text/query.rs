@@ -25,15 +25,19 @@ pub fn build_query(
 ) -> Box<dyn Query> {
     let mut word_clauses = Vec::new();
 
-    for word in query_str.split_whitespace() {
-        let word = word.to_lowercase();
-        let max_edits = max_edit_distance(&word);
+    let Ok(mut tokenizer) = searcher.index().tokenizer_for_field(name_field) else {
+        return Box::new(EmptyQuery);
+    };
+    let mut words = tokenizer.token_stream(query_str);
+    while words.advance() {
+        let word = &words.token().text;
+        let max_edits = max_edit_distance(word);
 
         let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
-        for expansion in expand_prefix_terms(searcher, name_field, &word, max_edits) {
+        for expansion in expand_prefix_terms(searcher, name_field, word, max_edits) {
             clauses.push(expansion.clause(name_field, NAME_FIELD_BOOST));
         }
-        for expansion in expand_prefix_terms(searcher, content_field, &word, max_edits) {
+        for expansion in expand_prefix_terms(searcher, content_field, word, max_edits) {
             clauses.push(expansion.clause(content_field, 1.0));
         }
 
@@ -291,5 +295,15 @@ mod tests {
     fn short_words_do_not_tolerate_typos() {
         let results = scored_docs(&[("alpha", "gist")], "go");
         assert_eq!(results, Vec::new());
+    }
+
+    #[test]
+    fn queries_are_split_like_file_names() {
+        let documents = [("IMG_1234.md", ""), ("plan-maison.md", "")];
+        for (doc_id, query) in (0..).zip(["IMG_1234", "plan-maison"]) {
+            let results = scored_docs(&documents, query);
+            let found: Vec<u32> = results.iter().map(|(doc_id, _)| *doc_id).collect();
+            assert_eq!(found, [doc_id]);
+        }
     }
 }
