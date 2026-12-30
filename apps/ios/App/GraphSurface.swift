@@ -134,6 +134,7 @@ final class GraphSurface: UIView {
   }
 
   fileprivate func update(_ input: GraphInput, reduced: Bool, theme: ThemeChoice?) {
+    if self.input == nil { fitID = input.fit }
     self.input = input
     if self.theme != theme { self.theme = theme; refreshStyle() }
     if self.reduced != reduced {
