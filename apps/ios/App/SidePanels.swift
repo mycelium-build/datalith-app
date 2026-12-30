@@ -136,7 +136,8 @@ extension PanelLayout {
   }
 }
 
-private let settle = Spring(duration: 0.3, bounce: 0)
+@MainActor private let tablet = UIDevice.current.userInterfaceIdiom == .pad
+@MainActor private let settle = Spring(duration: 0.3, bounce: 0)
 
 struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   let layout: PanelLayout
@@ -337,7 +338,7 @@ private struct PanelTitle: View {
 final class PanelMotion {
   fileprivate var swipe: Swipe?
 
-  func tabletBar<Content: View>(_ layout: PanelLayout, _ panel: Panel?,
+  @MainActor func tabletBar<Content: View>(_ layout: PanelLayout, _ panel: Panel?,
     @ViewBuilder content: @escaping (CGFloat, CGFloat) -> Content
   ) -> some View {
     animate(panel) { reveal in
@@ -345,7 +346,7 @@ final class PanelMotion {
     }
   }
 
-  fileprivate func animate<Content: View>(_ panel: Panel?, @ViewBuilder content: @escaping (Reveal) -> Content) -> some View {
+  @MainActor fileprivate func animate<Content: View>(_ panel: Panel?, @ViewBuilder content: @escaping (Reveal) -> Content) -> some View {
     let rest = Reveal(panel?.shows(.files) == true ? 1 : 0, panel?.shows(.outline) == true ? 1 : 0)
     return Motion(animatableData: swipe?.position ?? rest, content: content)
       .transaction(value: panel) { transaction in
@@ -416,12 +417,15 @@ private struct Swipe {
     return nil
   }
 
-  func spring(to next: Panel?, speed: CGFloat) -> Animation {
+  @MainActor func spring(to next: Panel?, speed: CGFloat) -> Animation {
     // SwiftUI measures initial velocity in remaining distances per second.
     let left = (next?.shows(.files) == true ? 1 : 0) - position.first
     let right = position.second - (next?.shows(.outline) == true ? 1 : 0)
     let distance = abs(left) >= abs(right) ? left : right
-    return .interpolatingSpring(settle, initialVelocity: distance == 0 ? 0 : speed / distance)
+    let pace = distance == 0 ? 0 : speed / distance
+    // On iPad, a spring slower than the finger would run past the edge and stop dead there.
+    let fast = tablet && pace > 2 * .pi / settle.duration
+    return .interpolatingSpring(fast ? Spring(duration: 2 * .pi / pace, bounce: 0) : settle, initialVelocity: pace)
   }
 }
 
