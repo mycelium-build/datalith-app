@@ -54,6 +54,18 @@ struct PanelLayout {
       - (panel?.shows(.outline) == true ? width(.outline) : 0)
   }
 
+  // While the iPad panels move, the note keeps the lines of its wider end. They wrap once, at rest.
+  func steadyWidth(_ visible: Reveal) -> CGFloat {
+    let point = 1 / width
+    return size.width - width * floor(visible.first + visible.second + point)
+  }
+
+  // The column stays centred in the space the panels leave.
+  func columnShift(from laidOut: CGFloat, to visible: CGFloat) -> CGFloat {
+    let column = Tokens.measure + 2 * Tokens.marginIos
+    return (max(0, visible - column) - max(0, laidOut - column)) / 2
+  }
+
   private static let inlineTabsWidth: CGFloat = 300 + 280
 
   func stackedTabs(_ panel: Panel?) -> Bool {
@@ -131,6 +143,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   let windowInsets: EdgeInsets
   let open: OpenPanel
   let hasOutline: Bool
+  var column = false
   let motion: PanelMotion
   @ViewBuilder let files: Files
   @ViewBuilder let reader: (PanelLayout) -> Reader
@@ -159,7 +172,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
         }
         PanelReader(layout: layout.placingTabs(documentWidth: layout.size.width - occupied), content: reader)
           .environment(\.panelReveal, layout.duoBar ? Reveal(left, right) : .zero)
-          .frame(width: layout.size.width - occupied)
+          .modifier(SteadyColumn(layout: layout, reveal: Reveal(left, right), active: column && layout.tablet && layout.split))
           .frame(maxHeight: .infinity)
           .padding(.leading, layout.insets.leading * (layout.split ? 1 - left : 1))
           .padding(.trailing, layout.insets.trailing * (layout.split ? 1 - right : 1))
@@ -259,6 +272,25 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       }
     default:
       withAnimation(.interpolatingSpring(settle)) { motion.swipe = nil }
+    }
+  }
+}
+
+private struct SteadyColumn: ViewModifier {
+  let layout: PanelLayout
+  let reveal: Reveal
+  let active: Bool
+
+  func body(content: Content) -> some View {
+    let visible = layout.split ? layout.size.width - reveal.first * layout.width(.files) - reveal.second * layout.width(.outline) : layout.size.width
+    if layout.tablet {
+      let width = active ? layout.steadyWidth(reveal) : visible
+      content.frame(width: width)
+        .offset(x: active ? layout.columnShift(from: width, to: visible) : 0)
+        .frame(width: visible, alignment: .leading)
+        .clipped()
+    } else {
+      content.frame(width: visible)
     }
   }
 }

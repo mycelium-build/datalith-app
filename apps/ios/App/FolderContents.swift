@@ -148,7 +148,7 @@ struct FolderContents: View {
     let rows = FileTree.rows(in: folder.children, expanded: expanded)
     let actions = actions(layout)
     return SidePanels(layout: layout, windowInsets: windowInsets, open: OpenPanel(navigation: navigation, layout: layout),
-      hasOutline: navigation.document?.headings != nil, motion: panelMotion) {
+      hasOutline: navigation.document?.headings != nil, column: readsInColumn, motion: panelMotion) {
       FileTree(
         rows: rows, downloads: folder.downloads, bottomInset: layout.split ? windowInsets.bottom : layout.insets.bottom,
         expanded: $expanded, reveal: reveal, selected: displayedTabs.current.document?.entry.path,
@@ -207,6 +207,11 @@ struct FolderContents: View {
       }
     }
     .task(id: navigation.requested) { await loadRequested(layout) }
+  }
+
+  private var readsInColumn: Bool {
+    guard let document = navigation.document else { return false }
+    return document.headings != nil || document.entry.icon == "todo"
   }
 
   private var closeImage: some View {
