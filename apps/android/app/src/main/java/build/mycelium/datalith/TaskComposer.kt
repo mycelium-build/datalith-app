@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.mycelium.datalith.core.TaskRow
@@ -246,7 +247,10 @@ private fun TaskChips(
                     val selected = option.value(fields).isNotEmpty()
                     val priority = fields.priority.takeIf { selected && option == Option.Priority }
                     FilterChip(selected = selected, onClick = { last = option; origin = rect; open(option) },
-                        label = { Text(labels[index], Modifier.clearAndSetSemantics {}, style = style, maxLines = 1) },
+                        label = {
+                            val width = if (paired) Modifier.fillMaxWidth() else Modifier
+                            Text(labels[index], width.clearAndSetSemantics {}, style = style, textAlign = TextAlign.Center, maxLines = 1)
+                        },
                         shape = RoundedCornerShape(if (selected) 12.dp else 22.dp), border = null,
                         contentPadding = PaddingValues(horizontal = if (paired) 0.dp else (space - 8.dp).coerceAtLeast(0.dp)),
                         colors = taskChipColors(priority).copy(containerColor = fill),
