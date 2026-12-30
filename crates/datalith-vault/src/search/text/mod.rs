@@ -12,6 +12,8 @@ use tantivy::{TantivyDocument, collector::TopDocs, schema::Value};
 
 use datalith_core::file_types::RegisteredFileTypes;
 
+use crate::path::file_title;
+
 use super::{SNIPPET_MAX_CHARS, SearchHit, fallback_snippet, flatten_whitespace};
 use index::Indexer;
 use query::build_query;
@@ -35,8 +37,21 @@ impl TextSearchEngine {
             return Vec::new();
         };
         let searcher = reader.searcher();
+        // Images and bases are indexed without their extension.
+        let query_str = query_str
+            .split_whitespace()
+            .map(|word| {
+                let path = Path::new(word);
+                if self.indexer.file_types.is_tracked(path) {
+                    file_title(path)
+                } else {
+                    word.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         let query = build_query(
-            query_str,
+            &query_str,
             &searcher,
             self.indexer.name_field,
             self.indexer.content_field,

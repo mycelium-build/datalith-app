@@ -18,4 +18,4 @@ Datalith keeps a search index of your Vault's file names and contents, so you ca
 
 # What is searchable
 
-Search covers files whose registered file type enables text search (like Markdown and todo.txt). The index is derived from your files and updates as you edit, including changes made outside Datalith.
+Search covers the names and contents of notes and to-do files. It finds images and Bases by name only. The index is derived from your files and updates as you edit, including changes made outside Datalith.

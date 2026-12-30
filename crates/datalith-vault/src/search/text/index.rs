@@ -9,7 +9,7 @@ use tantivy::{
     schema::{Field, STORED, STRING, Schema, TEXT, Value},
 };
 
-use crate::path::display_name;
+use crate::path::{display_name, file_title};
 use crate::source;
 use datalith_core::file_types::RegisteredFileTypes;
 
@@ -21,7 +21,7 @@ pub struct Indexer {
     pub(crate) name_field: Field,
     pub(crate) content_field: Field,
     pub(crate) fingerprint_field: Field,
-    file_types: RegisteredFileTypes,
+    pub(crate) file_types: RegisteredFileTypes,
 }
 
 impl Indexer {
@@ -35,12 +35,13 @@ impl Indexer {
         }
         let files = changed
             .iter()
-            .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
+            .filter(|path| source::is_file(path))
             .map(|path| (path.clone(), file_fingerprint(path)))
             .collect();
         add_files(
             &writer,
             &files,
+            &self.file_types,
             self.path_field,
             self.name_field,
             self.content_field,
@@ -87,12 +88,13 @@ impl Indexer {
                 self.index.writer(INDEX_WRITER_BUDGET)?;
             let files = catalogued_paths
                 .iter()
-                .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
+                .filter(|path| source::is_file(path))
                 .cloned()
                 .collect::<Vec<_>>();
             index_files(
                 &writer,
                 &files,
+                &self.file_types,
                 self.path_field,
                 self.name_field,
                 self.content_field,
@@ -134,24 +136,31 @@ pub fn file_fingerprint(path: &Path) -> u64 {
     hasher.finish()
 }
 
-#[must_use]
-pub fn is_indexable(path: &Path, file_types: &RegisteredFileTypes) -> bool {
-    file_types
+/// The name and body to index. Without text search, a file has no body and its name
+/// has no extension: searching `web` must not return every `.webp`.
+fn searchable_text(path: &Path, file_types: &RegisteredFileTypes) -> (String, String) {
+    if file_types
         .capabilities(path)
         .is_some_and(|capabilities| capabilities.text_search)
+    {
+        let content = source::read_to_string(path).unwrap_or_default();
+        (display_name(path).to_owned(), content)
+    } else {
+        (file_title(path), String::new())
+    }
 }
 
 pub fn index_files(
     writer: &IndexWriter,
     paths: &[PathBuf],
+    file_types: &RegisteredFileTypes,
     path_field: Field,
     name_field: Field,
     content_field: Field,
     fingerprint_field: Field,
 ) -> tantivy::Result<()> {
     for path in paths {
-        let name = display_name(path);
-        let content = source::read_to_string(path).unwrap_or_default();
+        let (name, content) = searchable_text(path, file_types);
         let fp = file_fingerprint(path);
         writer.add_document(doc!(
             path_field => path.to_string_lossy().as_ref(),
@@ -166,14 +175,14 @@ pub fn index_files(
 pub fn add_files(
     writer: &IndexWriter,
     files: &HashMap<PathBuf, u64>,
+    file_types: &RegisteredFileTypes,
     path_field: Field,
     name_field: Field,
     content_field: Field,
     fingerprint_field: Field,
 ) -> tantivy::Result<()> {
     for (path, fp) in files {
-        let name = display_name(path);
-        let content = source::read_to_string(path).unwrap_or_default();
+        let (name, content) = searchable_text(path, file_types);
         writer.add_document(doc!(
             path_field => path.to_string_lossy().as_ref(),
             name_field => name,
@@ -198,7 +207,7 @@ pub fn incremental_update(
 
     let current: HashMap<PathBuf, u64> = catalogued_paths
         .iter()
-        .filter(|path| is_indexable(path, file_types) && source::is_file(path))
+        .filter(|path| source::is_file(path))
         .map(|path| (path.clone(), file_fingerprint(path)))
         .collect();
 
@@ -245,6 +254,7 @@ pub fn incremental_update(
     add_files(
         &writer,
         &changed_files,
+        file_types,
         path_field,
         name_field,
         content_field,
