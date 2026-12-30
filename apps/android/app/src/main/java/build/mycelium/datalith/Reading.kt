@@ -116,6 +116,9 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
                 item { Text(source, Modifier.padding(horizontal = Tokens.marginAndroid), style = styles.body) }
             }
             itemsIndexed(note?.paragraphs.orEmpty()) { index, paragraph ->
+                if (index == note?.firstFootnote) {
+                    NoteDivider(Modifier.padding(horizontal = Tokens.marginAndroid).padding(top = Tokens.fib13))
+                }
                 CompositionLocalProvider(LocalItem provides index + 1) { ParagraphView(reader, paragraph) }
             }
         }
@@ -200,6 +203,11 @@ private fun Modifier.paragraphTaps(reader: Reader, p: Line, space: androidx.comp
 }
 
 @Composable
+private fun NoteDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier, thickness = Tokens.borderWidth, color = colors.border)
+}
+
+@Composable
 private fun ParagraphView(reader: Reader, p: Line) {
     val margin = Tokens.marginAndroid
     val space = when {
@@ -226,7 +234,7 @@ private fun ParagraphView(reader: Reader, p: Line) {
         val muted = checked == true || p.heading > 4u
         val ink = if (muted) colors.textMuted else colors.text
         when {
-            p.rule -> HorizontalDivider()
+            p.rule -> NoteDivider()
             p.table.isNotEmpty() -> ReadingTable(reader, p.table)
             p.code -> CodeBlock(p.runs.joinToString("") { it.value }.trimEnd('\n'))
             else -> FormattedParagraph(reader, p, ink)

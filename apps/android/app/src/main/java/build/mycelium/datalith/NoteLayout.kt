@@ -36,6 +36,7 @@ class NoteLayout(model: ReaderModel) {
     val properties = model.properties.map { Field(it.name, it.values.map(NoteValue::inline)) }
     val propertyError = model.propertyError
     val paragraphs = lines(model.blocks)
+    val firstFootnote = paragraphs.indexOfFirst { line -> line.runs.any { it.footnote?.definition == true } }
 }
 
 internal fun List<Line>.paragraphAt(offset: Int): Int? {
