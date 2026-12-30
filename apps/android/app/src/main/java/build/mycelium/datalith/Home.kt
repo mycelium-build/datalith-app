@@ -154,7 +154,7 @@ fun VaultSwitcher(picker: FolderPicker, choose: () -> Unit) {
             }
             RecentList(picker) {
                 OpenFolderButton(choose)
-                Spacer(Modifier.height(Tokens.fib13))
+                Spacer(Modifier.height(Tokens.marginAndroid))
             }
         }
     }

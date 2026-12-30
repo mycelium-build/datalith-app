@@ -217,7 +217,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
                 busy(false)
             }
         }
-    }, Modifier.fillMaxWidth().heightIn(min = Tokens.barAndroid),
+    }, Modifier.fillMaxWidth().padding(bottom = Tokens.marginAndroid).heightIn(min = Tokens.barAndroid),
         enabled = !saving && children.isNotEmpty() && titleIssue == null) {
         PixelIcon("check")
         Spacer(Modifier.width(Tokens.fib8))

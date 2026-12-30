@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import build.mycelium.datalith.core.NoteAction.*
 
+private val groupRadius = 12.dp
 private val LocalPadHeight = compositionLocalOf { Tokens.barAndroid }
 
 internal class PadMetrics(height: Dp) {
@@ -41,8 +42,9 @@ private fun PadLayout(field: SourceField, draft: Draft, height: Dp, padding: Dp,
     val end = maxOf(draft.start, draft.end).toUInt()
     val heading = activeNoteActions(draft.source, start, end).firstOrNull { it in H1..H5 }
     fun shift(out: Boolean) = field.applyChange(indentList(draft.source, start, end, out))
+    val radius = groupRadius + padding
     Column(
-        Modifier.fillMaxWidth().background(colors.surfaceSidebar, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+        Modifier.fillMaxWidth().background(colors.surfaceSidebar, RoundedCornerShape(topStart = radius, topEnd = radius))
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom))
             .then(if (height > 0.dp) Modifier.height(height) else Modifier.heightIn(max = 350.dp)).verticalScroll(rememberScrollState()).padding(padding),
         verticalArrangement = Arrangement.spacedBy(gap),
@@ -148,7 +150,7 @@ private fun CursorPad(field: SourceField, selecting: Boolean, modifier: Modifier
 @Composable
 private fun PadGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val keyColor = if (colors.dark) colors.text.copy(alpha = .14f) else colors.surfaceBar
-    Surface(modifier, color = keyColor, contentColor = colors.text, shape = RoundedCornerShape(12.dp)) {
+    Surface(modifier, color = keyColor, contentColor = colors.text, shape = RoundedCornerShape(groupRadius)) {
         Row(Modifier.heightIn(min = LocalPadHeight.current), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5,
             Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically, content = content)
     }
