@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.focus.*
@@ -68,6 +70,9 @@ private suspend fun Folder.searchRows(term: String, previous: List<SearchRow>, p
     }
     publish(withContext(Dispatchers.IO) { searchResults(index, catalog.search(term)) })
 }
+
+internal fun compactSearch(available: Dp, keyboardVisible: Boolean) =
+    keyboardVisible && available < TextFieldDefaults.MinHeight + Tokens.fib8 * 2 + Tokens.rowAndroid * 2
 
 @Composable
 fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
@@ -155,13 +160,15 @@ private fun SearchContent(
         snapshotFlow { sheet.currentValue == SheetValue.Expanded && sheet.targetValue == SheetValue.Hidden }
             .collect { hiding -> if (hiding) releaseInput() }
     }
-    Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height)) {
-        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+    BoxWithConstraints(Modifier.fillMaxWidth().imePadding()) {
+        val compact = compactSearch(maxHeight, WindowInsets.isImeVisible)
+        val fieldPadding = ((maxHeight - Tokens.rowAndroid - TextFieldDefaults.MinHeight) / 2).coerceIn(0.dp, Tokens.fib8)
+        ListWithControls(Modifier.fillMaxWidth().fillMaxHeight(if (compact) 1f else height), controls = {
             TextField(query, {
                 query = it
                 folder.ui.lastSearch = it.text
                 if (it.text.isNotEmpty()) raised = true
-            }, Modifier.background(colors.surfaceBar).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
+            }, Modifier.background(colors.surfaceBar).padding(horizontal = Tokens.fib13, vertical = fieldPadding)
                 .centeredWidth().focusRequester(focus),
                 keyboardOptions = searchKeyboard,
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
@@ -179,18 +186,20 @@ private fun SearchContent(
                     }) { PixelIcon("close", if (query.text.isEmpty()) "Close search" else "Clear search") }
                 })
         }) { bottom ->
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Tokens.fib13, bottom = bottom), state = state) {
+            val top = if (compact) 0.dp else Tokens.fib13
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = bottom), state = state) {
                 if (term.isEmpty()) {
-                    item { Text("Recents", Modifier.padding(horizontal = Tokens.marginAndroid).padding(bottom = Tokens.fib13), style = styles.uiSection) }
+                    if (!compact) item {
+                        Text("Recents", Modifier.padding(horizontal = Tokens.marginAndroid).padding(bottom = Tokens.fib13), style = styles.uiSection)
+                    }
                     items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
-                        NameResult(entry, term) {
+                        ResultRow(SearchRow(entry), term, compact) {
                             finish { show(entry, null) }
                         }
                     }
                 } else {
                     items(rows, key = { it.entry.path }) { row ->
-                        if (row.hit != null) SearchResult(row.hit, term) { open(row) }
-                        else NameResult(row.entry, term) { open(row) }
+                        ResultRow(row, term, compact) { open(row) }
                     }
                     if (rows.isEmpty()) item {
                         Box(Modifier.padding(horizontal = Tokens.marginAndroid)) {
@@ -205,6 +214,37 @@ private fun SearchContent(
             }
         }
     }
+}
+
+@Composable
+private fun ResultRow(row: SearchRow, term: String, compact: Boolean, open: () -> Unit) {
+    when {
+        compact -> {
+            Row(Modifier.fillMaxWidth().height(Tokens.rowAndroid).clickable(onClick = open)
+                .padding(horizontal = Tokens.marginAndroid),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
+                PixelIcon(row.entry.icon)
+                Text(matchedName(row.entry.displayTitle, term), Modifier.weight(1f), style = styles.uiStrong,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                row.hit?.let { Score(it) }
+            }
+            HorizontalDivider(color = colors.hairline)
+        }
+        row.hit != null -> SearchResult(row.hit, term, open)
+        else -> NameResult(row.entry, term, open)
+    }
+}
+
+@Composable
+private fun Score(hit: RankedHit) {
+    val tint = when {
+        hit.displayScore >= 66u -> colors.prioCInk
+        hit.displayScore >= 33u -> colors.prioBInk
+        else -> colors.prioDInk
+    }
+    Text(String.format(java.util.Locale.ROOT, "%.2f", hit.score),
+        Modifier.background(tint.copy(alpha = .15f)).padding(horizontal = Tokens.fib8, vertical = Tokens.fib2),
+        style = styles.caption, color = tint)
 }
 
 @Composable
@@ -231,21 +271,14 @@ private fun SearchResult(hit: RankedHit, term: String, open: () -> Unit) {
     ListItem(onClick = open, leadingContent = { PixelIcon(hit.item.icon) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         contentPadding = PaddingValues(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8),
-        trailingContent = {
-        val tint = when {
-            hit.displayScore >= 66u -> colors.prioCInk
-            hit.displayScore >= 33u -> colors.prioBInk
-            else -> colors.prioDInk
-        }
-        Text(String.format(java.util.Locale.ROOT, "%.2f", hit.score),
-            Modifier.background(tint.copy(alpha = .15f)).padding(horizontal = Tokens.fib8, vertical = Tokens.fib2),
-            style = styles.caption, color = tint)
-    }, supportingContent = if (hit.item.parent.isEmpty() && snippet.isBlank()) null else ({
-        Column {
-            if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
-            if (snippet.isNotBlank()) Text(snippet)
-        }
-    })) { Text(matchedName(hit.item.displayTitle, term), style = styles.uiStrong) }
+        trailingContent = { Score(hit) },
+        supportingContent = if (hit.item.parent.isEmpty() && snippet.isBlank()) null else ({
+            Column {
+                if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = colors.textMuted)
+                if (snippet.isNotBlank()) Text(snippet)
+            }
+        })
+    ) { Text(matchedName(hit.item.displayTitle, term), style = styles.uiStrong) }
     HorizontalDivider(color = colors.hairline)
 }
 

@@ -5,6 +5,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LayoutTest {
+    @Test fun onlyShortSearchWindowsWithTheKeyboardOpenNeedCompactRows() {
+        assertEquals(true, compactSearch(126.dp, keyboardVisible = true))
+        assertEquals(false, compactSearch(126.dp, keyboardVisible = false))
+        assertEquals(false, compactSearch(168.dp, keyboardVisible = true))
+    }
+
     @Test fun fiveRowsFitTheShortKeyboardWithoutShrinkingTouchTargets() {
         val pad = PadMetrics(286.dp)
         assertEquals(50.dp, pad.row)
