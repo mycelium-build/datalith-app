@@ -39,9 +39,12 @@ fun Panels(
     val position = { drag ?: motion.value }
     val latest by rememberUpdatedState(change)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = minOf(maxWidth - Tokens.barAndroid, DrawerDefaults.MaximumDrawerWidth)
-        val pixels = with(LocalDensity.current) { width.toPx() }
-        val density = LocalDensity.current.density
+        val display = LocalDensity.current
+        val width = with(display) {
+            minOf(constraints.maxWidth.toDp() - Tokens.barAndroid, DrawerDefaults.MaximumDrawerWidth)
+        }
+        val pixels = with(display) { width.toPx() }
+        DisposableEffect(panel, pixels) { onDispose { drag = null } }
         val outlineAvailable by rememberUpdatedState(hasOutline)
         val gestures = Modifier.pointerInput(panel, pixels) {
             val speed = VelocityTracker()
@@ -51,7 +54,7 @@ fun Panels(
                 onDragCancel = { drag = null },
                 onDragEnd = {
                     val velocity = speed.calculateVelocity().x
-                    latest(destination(panel, position(), velocity / density, outlineAvailable, owner))
+                    latest(destination(panel, position(), velocity / display.density, outlineAvailable, owner))
                     drag = null
                 },
             ) { event, distance ->
@@ -76,7 +79,7 @@ fun Panels(
                 override suspend fun onPreFling(available: Velocity): Velocity {
                     if (!handedOff) return Velocity.Zero
                     handedOff = false
-                    latest(destination(panel, position(), available.x / density, false))
+                    latest(destination(panel, position(), available.x / display.density, false))
                     drag = null
                     return Velocity(available.x, 0f)
                 }
