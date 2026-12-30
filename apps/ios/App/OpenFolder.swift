@@ -146,15 +146,18 @@ final class FolderIndex {
     current = folder
   }
 
-  func follow(_ path: String, navigation: ReaderNavigation, newTab: Bool) {
+  func follow(_ path: String, navigation: ReaderNavigation, newTab: Bool,
+    relativeTo source: String? = nil, heading: String? = nil) {
     following?.cancel()
-    let tab = navigation.tabs.current.id
-    let origin = navigation.document?.entry.path
+    let request = navigation.navigationID
     following = Task { [weak self] in
-      while let self, !Task.isCancelled, tab == navigation.tabs.current.id,
-        origin == navigation.document?.entry.path, navigation.requested == nil {
-        if let entry = current.files[path] {
-          navigation.navigate(newTab ? .newTab(entry) : .open(entry))
+      while let self, !Task.isCancelled, request == navigation.navigationID, navigation.requested == nil {
+        if let source, current.listingFinished {
+          await openLink(path, source: source, navigation: navigation, request: request)
+          return
+        }
+        if source == nil, let entry = current.files[path] {
+          navigation.navigate(heading.map { .heading(entry, $0) } ?? (newTab ? .newTab(entry) : .open(entry)))
           return
         }
         if current.listingFinished || (current.catalog.state() == .error && !current.catalog.cacheBusy()) {
@@ -164,6 +167,17 @@ final class FolderIndex {
         try? await Task.sleep(for: .milliseconds(50))
       }
     }
+  }
+
+  private func openLink(_ path: String, source: String, navigation: ReaderNavigation, request: UUID) async {
+    let files = current.files
+    let resolved = await Task.detached {
+      linkPath(files: Array(files.keys), current: source, target: path)
+    }.value
+    guard !Task.isCancelled, request == navigation.navigationID else { return }
+    guard let resolved, let entry = current.files[resolved] else { navigation.fileMissing(); return }
+    let fragment = Destination.local(path: resolved).url(target: path)?.fragment(percentEncoded: false)
+    navigation.navigate(fragment.map { .heading(entry, $0) } ?? .open(entry))
   }
 
   func restore(_ entry: Entry, navigation: ReaderNavigation, missing: () -> Void) async {

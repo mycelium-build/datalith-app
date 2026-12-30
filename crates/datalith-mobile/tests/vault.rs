@@ -3965,6 +3965,12 @@ fn check_progressive_scan() {
         "Recent.md"
     );
     assert!(catalog.search("orchardmarker").is_err());
+    assert!(!catalog.awaiting_listing());
+    let note = catalog.reader("Recent.md", "[[Active]]");
+    assert!(matches!(&note.blocks.first().unwrap().content,
+    datalith_mobile::BlockContent::Paragraph { spans } if spans.iter().any(|s| {
+        matches!(&s.link, Some(datalith_mobile::Destination::Local { path }) if path == "Active.md")
+    })));
     assert!(matches!(
         catalog.move_item("Recent.md", ""),
         Err(VaultError::Indexing)

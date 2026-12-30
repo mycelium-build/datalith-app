@@ -4,6 +4,7 @@ import SwiftUI
 final class ReaderNavigation {
   private(set) var barsHidden = false
   private(set) var requested: NoteTabs.Action?
+  @ObservationIgnored private(set) var navigationID = UUID()
   private(set) var tabs = NoteTabs()
   private(set) var showingTabs = false
   private(set) var failed = false
@@ -114,10 +115,10 @@ final class ReaderNavigation {
 
   func resolveLinks(in folder: OpenFolder) async {
     guard let text = document?.pendingText, let entry = document?.entry else { return }
-    while folder.catalog.state() == .loading {
+    while folder.catalog.awaitingListing() {
       do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
     }
-    guard folder.catalog.state() == .ready else { return }
+    guard folder.catalog.state() != .error else { return }
     let note = await Task.detached {
       NoteSource(text, path: entry.path, catalog: folder.catalog, editable: !folder.readOnly)
     }.value
@@ -151,6 +152,7 @@ final class ReaderNavigation {
   }
 
   func navigate(_ action: NoteTabs.Action) {
+    navigationID = UUID()
     requested = action
     drawer = nil
   }
@@ -193,6 +195,7 @@ final class ReaderNavigation {
   }
 
   func restore(_ layout: PanelLayout) {
+    navigationID = UUID()
     passage = nil
     if let path = document?.entry.path {
       recent.removeAll { $0 == path }

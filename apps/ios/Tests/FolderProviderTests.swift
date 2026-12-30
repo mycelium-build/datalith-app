@@ -442,3 +442,25 @@ private final class SlowNote: NSObject, NSFilePresenter {
   #expect(try folder.vault.readText(path: "Tree.md") == "plum")
   #expect(try folder.catalog.search(query: "plum").count == 1)
 }
+
+@MainActor @Test func pendingReaderLinkKeepsItsHeadingAndCannotStealAnotherNavigation() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data("# South".utf8).write(to: root.appending(path: "Tree.md"))
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+  let entry = try #require(folder.files["Tree.md"])
+  let navigation = ReaderNavigation()
+  let directory = FolderIndex(folder)
+  let url = try #require(Destination.loading(target: "Tree#South").url(target: nil))
+  #expect(url.scheme == "datalith-waiting")
+  let target = String(url.path(percentEncoded: false).dropFirst())
+  directory.follow(target, navigation: navigation, newTab: false, relativeTo: "Index.md")
+  for _ in 0..<20 where navigation.requested == nil { try await Task.sleep(for: .milliseconds(10)) }
+  #expect(navigation.requested == .heading(entry, "South"))
+  let other = ReaderNavigation()
+  directory.follow(target, navigation: other, newTab: false, relativeTo: "Index.md")
+  other.navigate(.newTab(entry))
+  try await Task.sleep(for: .milliseconds(100))
+  #expect(other.requested == .newTab(entry))
+}

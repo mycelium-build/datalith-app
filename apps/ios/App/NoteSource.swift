@@ -13,7 +13,7 @@ struct NoteSource {
   init(_ text: String, path: String, catalog: MobileCatalog, editable: Bool) {
     self.text = text
     self.editable = editable
-    waitingForIndex = catalog.state() == .loading
+    waitingForIndex = catalog.awaitingListing()
     let model = catalog.reader(current: path, source: text)
     properties = model.properties
     if model.propertyError != nil, let issue = propertyIssue(source: text) {
@@ -126,6 +126,11 @@ extension Destination {
       guard let url = URL(string: raw), ["https", "http"].contains(url.scheme?.lowercased()), url.host != nil
       else { return nil }
       return url
+    case .loading(let name):
+      var url = URLComponents()
+      url.scheme = "datalith-waiting"
+      url.path = "/" + name
+      return url.url
     case .local(let path):
       var url = URLComponents()
       url.scheme = "datalith-reader"

@@ -468,9 +468,17 @@ struct FolderContents: View {
       .task(id: document.pendingText) { await navigation.resolveLinks(in: folder) }
       .environment(\.openURL, OpenURLAction { url in
         if url.scheme == "datalith" { internalLink(url); return .handled }
-        guard url.scheme == "datalith-reader" else { return .systemAction }
         let path = String(url.path(percentEncoded: false).dropFirst())
-        guard let target = folder.files[path.isEmpty ? document.entry.path : path] else { return .discarded }
+        if url.scheme == "datalith-waiting" {
+          directory.follow(path, navigation: navigation, newTab: false, relativeTo: document.entry.path)
+          return .handled
+        }
+        guard url.scheme == "datalith-reader" else { return .systemAction }
+        guard let target = folder.files[path.isEmpty ? document.entry.path : path] else {
+          guard !folder.listingFinished else { return .discarded }
+          directory.follow(path, navigation: navigation, newTab: false, heading: url.fragment(percentEncoded: false))
+          return .handled
+        }
         if let heading = url.fragment(percentEncoded: false) {
           navigate(.heading(target, heading), layout)
         } else {
