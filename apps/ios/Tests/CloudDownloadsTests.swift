@@ -207,3 +207,46 @@ func externalChangesSurviveAnActionDuringListing(create: Bool) async throws {
   #expect(index.current.files["Outside.md"] != nil)
   #expect(try folder.catalog.search(query: "orchardmarker").count == 1)
 }
+
+@MainActor @Test func replacingTheFolderKeepsTheRefreshForAnArrivingFile() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data("cloudword".utf8).write(to: root.appending(path: "Cloud.md"))
+  let missing = Mutex(true)
+  let provider = try FolderProvider(root: root) { file, _ in
+    file.lastPathComponent == "Cloud.md" && missing.withLock { $0 }
+  }
+  let folder = try await OpenFolder(root: root, provider: provider, streamDownloads: true)
+  let downloads = try #require(folder.downloads)
+  try await folder.prepareSearch(retry: false)
+  let index = FolderIndex(folder)
+  let navigation = ReaderNavigation()
+  let created = try await Task.detached {
+    try FileChange.create("", .newNote, "Garden").execute(in: folder, opened: [])
+  }.value
+
+  // Hold a scan that has already seen the placeholder until both UI events have fired.
+  let listed = AsyncStream<Void>.makeStream()
+  let resume = DispatchSemaphore(value: 0)
+  defer { resume.signal() }
+  provider.listing.withLock { callback in
+    callback = { _ in
+      listed.continuation.yield()
+      _ = resume.wait(timeout: .now() + 5)
+    }
+  }
+  let scan = Task.detached { try folder.catalog.refresh() }
+  for await _ in listed.stream { break }
+  missing.withLock { $0 = false }
+  try await downloads.prioritize("Cloud.md")
+  try #require(downloads.indexing && folder.catalog.state() == .loading)
+  index.refresh(navigation, excluding: nil, watching: true)
+  index.replace(created.folder)
+  resume.signal()
+  try await scan.value
+  for _ in 0..<150 where downloads.busy { try await Task.sleep(for: .milliseconds(20)) }
+  #expect(!downloads.busy)
+  #expect(index.current.files["Garden.md"] != nil)
+  #expect(try folder.catalog.search(query: "cloudword").map(\.item.path) == ["Cloud.md"])
+}

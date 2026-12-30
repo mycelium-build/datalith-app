@@ -163,17 +163,13 @@ extension MobileCatalog {
 @MainActor @Observable
 final class FolderIndex {
   private(set) var current: OpenFolder
+  private var pendingRefresh: (navigation: ReaderNavigation, draft: NoteDraft?, watching: Bool)?
   private var refreshing: Task<Void, Never>?
   private var following: Task<Void, Never>?
 
   init(_ folder: OpenFolder) { current = folder }
 
   func replace(_ folder: OpenFolder) {
-    refreshing?.cancel()
-    install(folder)
-  }
-
-  private func install(_ folder: OpenFolder) {
     if !current.listingFinished && folder.listingFinished { folder.downloads?.start() }
     current = folder
   }
@@ -231,7 +227,7 @@ final class FolderIndex {
     while !Task.isCancelled, !current.listingFinished {
       do {
         if next.revision != current.revision {
-          install(next)
+          replace(next)
           if next.listingFinished { return }
           try await Task.sleep(for: .milliseconds(100))
         }
@@ -254,7 +250,7 @@ final class FolderIndex {
       if current.downloads?.running == true { continue }
       repeat {
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-      } while busy() || current.catalog.state() == .loading || current.downloads?.busy == true
+      } while busy()
       refresh(navigation, excluding: draft(), watching: true)
       await refreshing?.value
     }
@@ -262,32 +258,55 @@ final class FolderIndex {
 
   func refresh(_ navigation: ReaderNavigation, excluding draft: NoteDraft?,
     retryDownloads: Bool = false, watching: Bool = false) {
-    if !current.listingFinished, current.catalog.state() == .loading { return }
     if retryDownloads, let downloads = current.downloads, downloads.incomplete {
       downloads.start()
       return
     }
-    refreshing?.cancel()
-    var opened = navigation.tabs.opened
-    if let draft { opened.remove(draft.entry.path) }
-    // The iCloud file presenter checks for conflicts before updating the selected document.
-    if watching, current.provider.inICloud, let entry = navigation.document?.entry { opened.remove(entry.path) }
-    refreshing = Task { [current, opened] in
-      while current.catalog.state() == .loading {
-        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-      }
-      let result = await Task.detached {
-        var next = FileChange.Result(folder: current)
-        guard let tree = try? current.catalog.refreshTree() else { return next }
-        try? next.reload(opened, tree: tree)
-        return next
-      }.value
-      guard !Task.isCancelled else { return }
-      install(result.folder)
+    pendingRefresh = (navigation, draft, watching)
+    if refreshing == nil { refreshing = Task { await drainRefreshes() } }
+  }
+
+  private func drainRefreshes() async {
+    defer {
+      refreshing = nil
       current.downloads?.indexed()
-      for document in result.documents.values { navigation.update(document) }
+    }
+    while let request = pendingRefresh {
+      if current.catalog.state() == .loading {
+        try? await Task.sleep(for: .milliseconds(100))
+        continue
+      }
+      pendingRefresh = nil
+      let folder = current
+      let (navigation, draft, watching) = request
+      var opened = navigation.tabs.opened
+      if let draft { opened.remove(draft.entry.path) }
+      // The iCloud file presenter checks for conflicts before updating the selected document.
+      if watching, folder.provider.inICloud, let entry = navigation.document?.entry { opened.remove(entry.path) }
+      do {
+        let result = try await Self.reload(folder, opened: opened)
+        // A file action may have installed a newer tree while the provider was reading.
+        guard current.revision == folder.revision else {
+          pendingRefresh = pendingRefresh ?? request
+          continue
+        }
+        replace(result.folder)
+        for document in result.documents.values { navigation.update(document) }
+      } catch VaultError.Indexing {
+        pendingRefresh = pendingRefresh ?? request
+        continue
+      } catch {
+        // Keep the last readable tree until the next provider notification or retry.
+      }
       draft?.checkForChanges()
     }
+  }
+
+  @concurrent private static func reload(_ folder: OpenFolder, opened: Set<String>) async throws -> FileChange.Result {
+    var next = FileChange.Result(folder: folder)
+    guard let tree = try folder.catalog.refreshTree() else { throw VaultError.Unavailable }
+    try next.reload(opened, tree: tree)
+    return next
   }
 }
 
