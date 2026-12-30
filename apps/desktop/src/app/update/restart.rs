@@ -36,13 +36,11 @@ fn relaunch(executable: std::path::PathBuf) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
 
     #[cfg(target_os = "macos")]
-    let (script, target) = macos_app_bundle(&executable).map_or_else(
-        || {
-            (
-                "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; exec \"$2\"",
-                executable,
-            )
-        },
+    let (script, target) = macos_app_bundle(&executable).map_or(
+        (
+            "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; exec \"$2\"",
+            executable,
+        ),
         |bundle| {
             (
                 "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; open \"$2\"",

@@ -146,12 +146,6 @@ impl Purposes {
             .collect()
     }
 
-    /// Whether the vault declares any folder rules at all.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
     /// Write the purpose text of one folder, preserving its `exclude` and `inbox` flags.
     /// Blank text clears the purpose text and prunes the entry when no flags remain.
     ///
@@ -442,7 +436,7 @@ mod tests {
         let root = vault("missing");
         let store = Purposes::load(&root).unwrap();
 
-        assert!(store.is_empty());
+        assert!(store.entries.is_empty());
         assert_eq!(store.text("projects"), None);
         fs::remove_dir_all(root).unwrap();
     }
@@ -461,7 +455,7 @@ mod tests {
         assert_eq!(store.text("projects"), Some("Sharpening files"));
         assert_eq!(store.text("projects/deep"), Some("Deep work"));
         assert_eq!(store.text("journal"), None);
-        assert!(!store.is_empty());
+        assert!(!store.entries.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 
