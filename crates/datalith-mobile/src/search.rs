@@ -49,64 +49,23 @@ impl MobileCatalog {
     }
 }
 
-#[must_use]
-pub fn folded(text: &str) -> String {
-    if text.is_ascii() {
-        return text.to_ascii_lowercase();
-    }
-    let classes = icu_normalizer::properties::CanonicalCombiningClassMap::new();
-    icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
-        .normalize_iter(text.chars())
-        .filter(|&ch| classes.get_u8(ch) == 0)
-        .flat_map(char::to_lowercase)
-        .collect()
-}
+use datalith_vault::search::names;
+pub use datalith_vault::search::names::folded;
 
-fn rank(name: &str, needle: &str) -> Option<u8> {
-    if name.starts_with(needle) {
-        Some(0)
-    } else if !name.contains(needle) {
-        None
-    } else if name.char_indices().any(|(i, c)| {
-        !c.is_alphanumeric()
-            && name
-                .get(i.saturating_add(c.len_utf8())..)
-                .is_some_and(|tail| tail.starts_with(needle))
-    }) {
-        Some(1)
-    } else {
-        Some(2)
-    }
+fn name_and_path(file: &Entry) -> Option<(&str, &str)> {
+    (file.readable || file.icon == "image").then_some((&file.title, &file.path))
 }
 
 /// Search the current file tree without waiting for the text index.
 #[uniffi::export]
 #[must_use]
 pub fn search_names(entries: &[Entry], query: &str) -> Vec<Entry> {
-    let needle = folded(query.trim());
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    let mut matches = Vec::new();
-    for file in entries {
-        if !file.readable && file.icon != "image" {
-            continue;
-        }
-        let name = folded(&file.title);
-        if let Some(rank) = rank(&name, &needle) {
-            matches.push((rank, name, file));
-        }
-    }
-    matches.sort_unstable_by(|a, b| (a.0, &a.1, &a.2.path).cmp(&(b.0, &b.1, &b.2.path)));
-    matches
-        .into_iter()
-        .map(|(_, _, file)| file.clone())
-        .collect()
+    names::search_names(entries, query, name_and_path)
 }
 
 /// Sort once per tree. A result refers to positions in that exact snapshot.
 #[derive(uniffi::Object)]
-pub struct NameIndex(Vec<(String, u32)>);
+pub struct NameIndex(names::NameIndex);
 
 #[derive(uniffi::Object)]
 pub struct NameMatches(Vec<u32>);
@@ -116,34 +75,12 @@ impl NameIndex {
     #[uniffi::constructor]
     #[must_use]
     pub fn new(entries: &[Entry]) -> Self {
-        let mut names: Vec<_> = (0u32..)
-            .zip(entries)
-            .filter(|(_, file)| file.readable || file.icon == "image")
-            .map(|(index, file)| (folded(&file.title), &file.path, index))
-            .collect();
-        names.sort_unstable();
-        Self(names.into_iter().map(|(name, _, i)| (name, i)).collect())
+        Self(names::NameIndex::new(entries, name_and_path))
     }
 
     #[must_use]
     pub fn find(&self, query: &str) -> std::sync::Arc<NameMatches> {
-        let needle = folded(query.trim());
-        let mut start = Vec::new();
-        let mut word = Vec::new();
-        let mut rest = Vec::new();
-        if !needle.is_empty() {
-            for (name, index) in &self.0 {
-                match rank(name, &needle) {
-                    Some(0) => start.push(*index),
-                    Some(1) => word.push(*index),
-                    Some(_) => rest.push(*index),
-                    None => {}
-                }
-            }
-        }
-        start.extend(word);
-        start.extend(rest);
-        std::sync::Arc::new(NameMatches(start))
+        std::sync::Arc::new(NameMatches(self.0.find(query)))
     }
 }
 
