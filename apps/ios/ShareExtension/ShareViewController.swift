@@ -49,8 +49,21 @@ private struct ShareForm: View {
   let draft: ShareDraft
   let close: () -> Void
   let save: () -> Void
+  private let tablet = UIDevice.current.userInterfaceIdiom == .pad
 
   var body: some View {
+    if tablet {
+      form
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if !draft.saved { tabletSave }
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+    } else {
+      form
+    }
+  }
+
+  private var form: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.fib13) {
@@ -83,7 +96,12 @@ private struct ShareForm: View {
       }
       .scrollDismissesKeyboard(.interactively)
       .background(Colors.surface)
-      .safeAreaInset(edge: .bottom) { if !draft.saved { confirm } }
+      .safeAreaInset(edge: .bottom) {
+        if !tablet && !draft.saved {
+          SheetSave(saving: draft.saving) { Task { await draft.save(save) } }
+            .disabled(!draft.ready)
+        }
+      }
       .navigationTitle("New Note")
       .navigationBarTitleDisplayMode(.inline)
       .sheetClose(close)
@@ -149,8 +167,19 @@ private struct ShareForm: View {
     .frame(minHeight: Tokens.rowIos)
   }
 
-  private var confirm: some View {
-    SheetSave(saving: draft.saving) { Task { await draft.save(save) } }
-      .disabled(!draft.ready)
+  private var tabletSave: some View {
+    Button { Task { await draft.save(save) } } label: {
+      HStack {
+        if draft.saving { ProgressView() } else { PixelIcon(.check) }
+        Text("Save").textStyle(.uiStrong)
+      }
+      .foregroundStyle(Colors.textOnAccent)
+      .frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
+      .glassEffect(.regular.tint(draft.ready ? Colors.accent : Colors.textMuted).interactive(), in: .capsule)
+      .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .disabled(!draft.ready)
+    .padding(10)
   }
 }
