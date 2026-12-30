@@ -70,6 +70,7 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
     }
     LaunchedEffect(folder.ui.incomingPath) {
         val path = folder.ui.incomingPath ?: return@LaunchedEffect
+        while (folder.listingPending && path !in folder.files) delay(50)
         folder.ui.incomingPath = null
         val entry = folder.files[path]
         if (entry == null) files.notifyUser("This file couldn’t be found.")

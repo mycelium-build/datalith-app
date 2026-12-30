@@ -55,12 +55,17 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
     @Volatile var omitted: Set<String> = emptySet()
         private set
 
+    @Volatile internal var preview = emptyList<DocumentInfo>()
+        private set
+    private var initial = true
+
     override fun list(): List<DocumentInfo> = synchronized(lock.listing) {
         synchronized(lock) { tryRecover() }
         val files = linkedMapOf<String, Uri>()
         val listing = mutableListOf<DocumentInfo>()
         val pending = ArrayDeque<Pair<String, String>>()
         val visited = mutableSetOf(rootId)
+        var publishedAt = 0L
         pending.add(rootId to "")
         while (pending.isNotEmpty()) {
             val (id, prefix) = pending.removeFirst()
@@ -73,11 +78,18 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
                 listing.add(info)
                 if (info.folder && !info.path.removePrefix(prefix).startsWith('.')) pending.add(child to info.path + "/")
             }
+            if (initial && pending.isNotEmpty() && SystemClock.elapsedRealtime() - publishedAt >= 120) {
+                synchronized(lock) { children.putAll(files) }
+                preview = listing.toList()
+                publishedAt = SystemClock.elapsedRealtime()
+            }
         }
         synchronized(lock) {
             children.clear()
             children.putAll(files)
         }
+        initial = false
+        preview = emptyList()
         omitted = listing.filterNot { it.available }.mapTo(mutableSetOf()) { it.path }
         listing
     }
@@ -143,7 +155,7 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
         val size = if (isNull(4)) null else getLong(4).takeIf { it >= 0 }?.toULong()
         val modified = if (isNull(5)) null else TimeUnit.MILLISECONDS.toNanos(getLong(5))
         return DocumentInfo(path, getString(2) == Document.MIME_TYPE_DIR, sizeBytes = size,
-            modifiedNs = modified, available = available, weakMetadata = !local)
+            modifiedNs = modified, available = available, weakMetadata = size != null && modified != null && modified > 0)
     }
 
     private fun parent(path: String) = path.substringBeforeLast('/', "").let {
@@ -205,6 +217,7 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     fun hasChildren(path: String) = synchronized(lock) { siblings(uri(path)).isNotEmpty() }
 
+    internal fun listed(path: String) = synchronized(lock) { path in children }
     fun uri(path: String) = synchronized(lock) { children[path] ?: throw VaultException.Unavailable() }
     override fun read(path: String) = synchronized(lock) { bytes(uri(path)) }
 

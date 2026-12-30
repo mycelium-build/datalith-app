@@ -55,6 +55,31 @@ class CloudRefreshTest : CloudFixture() {
         }
     }
 
+    @Test fun foregroundRefreshSurvivesCreatingANoteDuringIndexing() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        check(RecentFolders(context).last == null)
+        cloud("slowReads")
+        val picker = FolderPicker(context.applicationContext as Application)
+        try {
+            instrumentation.runOnMainSync { picker.open(cloudTree) }
+            withTimeout(5000) { while (picker.loading) delay(25) }
+            val folder = checkNotNull(picker.folder)
+            withTimeout(5000) { while (folder.catalog.awaitingListing()) delay(25) }
+            cloud("arrive")
+            instrumentation.runOnMainSync { picker.refresh() }
+            assertEquals(IndexState.LOADING, folder.catalog.state())
+            val path = folder.vault.createItem("", build.mycelium.datalith.core.TextKey.NEW_NOTE, "Local")
+            folder.refresh()
+            assertTrue(path in folder.files)
+            withTimeout(12000) { while (folder.catalogRevision == 0) delay(25) }
+            assertTrue(path in folder.files)
+            assertTrue("Arrival.md" in folder.files)
+            assertEquals("New", folder.vault.readText("Arrival.md"))
+        } finally {
+            instrumentation.runOnMainSync { picker.remove(cloudTree) }
+        }
+    }
+
     @Test fun refreshingListsEachDirectoryOnce() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         check(RecentFolders(context).last == null)

@@ -48,6 +48,16 @@ fun SaveOnLeave(save: () -> Unit) {
 class MainActivity : ComponentActivity() {
     private val folders by viewModels<FolderPicker>()
 
+    private var lastTouch = -250L
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.eventTime - lastTouch >= 120) {
+            folders.folder?.catalog?.userActivity()
+            lastTouch = event.eventTime
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         folders.receive(intent)
@@ -124,6 +134,21 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().vaultState(uri).edit { putString("tabs", tabs.snapshot()) }
     }
 
+    private fun priorities(uri: Uri?, path: String?): List<String> {
+        val raw = uri?.let { getApplication<Application>().vaultState(it).getString("tabs", null) }
+            ?: return listOfNotNull(path)
+        val state = org.json.JSONObject(raw)
+        val tabs = state.getJSONArray("tabs")
+        val active = tabs.optJSONObject(state.optInt("active"))
+        val past = active?.optJSONArray("past")
+        return buildList {
+            path?.let { add(it) }
+            active?.optString("path")?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            for (i in 0 until tabs.length()) add(tabs.getJSONObject(i).optString("path"))
+            if (past != null) for (i in past.length() - 1 downTo 0) add(past.getJSONObject(i).optString("path"))
+        }.filter { it.isNotEmpty() }.distinct().take(20)
+    }
+
     private fun restoreTabs(next: Folder) {
         val uri = next.provider?.tree ?: return
         val raw = getApplication<Application>().vaultState(uri).getString("tabs", null) ?: return
@@ -183,6 +208,7 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         opening = viewModelScope.launch {
             val request = coroutineContext.job
             var pending = scanning.also { scanning = null }
+            val transferred = pending
             try {
                 withContext(Dispatchers.IO) {
                     if (grant && uri != null) recents.grant(uri)
@@ -194,7 +220,8 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                     } else {
                         prior?.close()
                         pending = null
-                        Folder(files).also { pending = it; it.loadTree() }
+                        val order = priorities(uri, path)
+                        Folder(files, order).also { pending = it; it.firstEntries(order) }
                     }
                     restorePages(next, path)
                 }
@@ -206,6 +233,8 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
                 active = uri
                 pending = null
                 recents.last = uri
+                if (next.listingPending) completeListing(next, uri)
+                if (next === transferred) requestRefresh(next)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -213,6 +242,18 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
             } finally {
                 pending?.close()
                 if (isActive) loading = false
+            }
+        }
+    }
+
+    private fun completeListing(next: Folder, uri: Uri?) {
+        viewModelScope.launch {
+            try {
+                next.finishTree()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (folder === next) failure = openingFailure(uri)
             }
         }
     }
@@ -227,27 +268,45 @@ class FolderPicker(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var pendingRefresh: Folder? = null
     private var refreshing: Job? = null
 
     fun refresh() {
         val current = folder ?: return
         if (current.documentation || loading) return
-        val previous = refreshing
+        requestRefresh(current)
+    }
+
+    private fun requestRefresh(current: Folder) {
+        pendingRefresh = current
+        if (refreshing?.isActive == true) return
         refreshing = viewModelScope.launch {
-            previous?.join()
-            if (folder !== current || loading) return@launch
-            try {
-                current.ui.tasks.flush()
-                withContext(Dispatchers.IO) { current.catalog.refresh() }
-                current.loadTree()
-                if (folder === current) current.reloadDocuments()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: build.mycelium.datalith.core.VaultException.Indexing) {
-                // The initial scan is still running.
-            } catch (_: Exception) {
-                if (folder === current) current.ui.notices.add(Notice("Couldn’t refresh this folder.", true))
+            while (true) {
+                val next = pendingRefresh ?: break
+                if (folder !== next) {
+                    pendingRefresh = null
+                } else if (loading || next.catalog.state() == IndexState.LOADING) {
+                    delay(100)
+                } else {
+                    pendingRefresh = null
+                    refreshFolder(next)
+                }
             }
+        }
+    }
+
+    private suspend fun refreshFolder(current: Folder) {
+        try {
+            current.ui.tasks.flush()
+            current.refreshCatalog()
+            if (folder === current) current.reloadDocuments()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: build.mycelium.datalith.core.VaultException.Indexing) {
+            if (folder === current) pendingRefresh = current
+            delay(100)
+        } catch (_: Exception) {
+            if (folder === current) current.ui.notices.add(Notice("Couldn’t refresh this folder.", true))
         }
     }
 

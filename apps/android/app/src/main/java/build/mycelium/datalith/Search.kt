@@ -34,14 +34,22 @@ private class SearchRow(val entry: Entry, val hit: RankedHit? = null) {
 private suspend fun Folder.searchRows(term: String, publish: (List<SearchRow>) -> Unit) {
     val index = files
     val names = withContext(Dispatchers.Default) { searchNames(index.values.toList(), term) }
-    if (names.isNotEmpty() && catalog.state() == IndexState.LOADING) publish(names.map { SearchRow(it) })
-    while (catalog.state() == IndexState.LOADING) delay(150)
-    val rows = withContext(Dispatchers.IO) {
-        val ranked = catalog.search(term).associateBy { it.item.path }.toMutableMap()
-        names.map { SearchRow(it, ranked.remove(it.path)) } +
-            ranked.values.mapNotNull { hit -> index[hit.item.path]?.let { SearchRow(it, hit) } }
+    var seen: ULong? = null
+    while (true) {
+        val scanning = catalog.state() == IndexState.LOADING
+        val revision = catalog.searchRevision()
+        if (!scanning || revision != seen) {
+            val rows = withContext(Dispatchers.IO) {
+                val ranked = catalog.searchAvailable(term).associateBy { it.item.path }.toMutableMap()
+                names.map { SearchRow(it, ranked.remove(it.path)) } +
+                    ranked.values.mapNotNull { hit -> index[hit.item.path]?.let { SearchRow(it, hit) } }
+            }
+            if (!scanning || rows.isNotEmpty() || revision > 0uL) publish(rows)
+            if (!scanning) return
+            seen = revision
+        }
+        delay(120)
     }
-    publish(rows)
 }
 
 @Composable
@@ -60,12 +68,14 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
     var error by remember(term) { mutableStateOf<String?>(null) }
     var loading by remember(term) { mutableStateOf(term.isNotEmpty()) }
     fun open(row: SearchRow) = show(row.entry, row.passage(displayed))
-    LaunchedEffect(term) {
+    LaunchedEffect(term, folder.entries, folder.catalogRevision) {
         if (term.isEmpty()) {
             results = "" to emptyList()
             return@LaunchedEffect
         }
         try {
+            error = null
+            loading = true
             folder.searchRows(term) { results = term to it }
         } catch (e: CancellationException) {
             throw e
@@ -108,7 +118,7 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                             NameResult(entry, term) { show(entry, null) }
                         }
                     } else {
-                        items(rows) { row ->
+                        items(rows, key = { it.entry.path }) { row ->
                             if (row.hit != null) SearchResult(row.hit, displayed) { open(row) }
                             else NameResult(row.entry, displayed) { open(row) }
                         }

@@ -56,13 +56,16 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
             CreateButton(true, Modifier.align(Alignment.End).padding(end = 4.dp, bottom = 16.dp))
             VaultControls(folder, choose) { settings = true }
         }) { bottom ->
-            if (rows.isEmpty()) Text("No files yet", color = colors.textMuted)
+            if (rows.isEmpty()) {
+                if (folder.listingPending) LinearProgressIndicator()
+                else Text("No files yet", color = colors.textMuted)
+            }
             LazyColumn(Modifier.fillMaxSize(), state = folder.ui.treeScroll, contentPadding = PaddingValues(bottom = bottom)) {
                 items(keyed, key = { it.first }) { (_, entry) ->
                     val isOpen = entry.path in expanded
                     var menu by remember { mutableStateOf(false) }
                     Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.fastSpatialSpec(), motion.fastEffectsSpec())) {
-                        FileRow(entry, isOpen, active == entry.path, { menu = true }) {
+                        FileRow(entry, isOpen, active == entry.path, { if (folder.confirmed(entry)) menu = true }) {
                             when {
                                 !entry.folder -> navigate(entry, Visit.Open)
                                 isOpen -> folder.ui.expanded -= entry.path

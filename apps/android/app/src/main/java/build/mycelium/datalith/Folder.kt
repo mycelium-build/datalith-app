@@ -30,11 +30,16 @@ class LibraryState(folder: Folder) {
     val aspectRatios = mutableStateMapOf<String, Float>()
 }
 
-class Folder private constructor(val provider: SafProvider?, previous: Folder?) : AutoCloseable {
-    constructor(provider: SafProvider?) : this(provider, null)
+class Folder private constructor(
+    val provider: SafProvider?, priority: List<String>, previous: Folder?,
+) : AutoCloseable {
+    constructor(provider: SafProvider?, priority: List<String> = emptyList()) : this(provider, priority, null)
 
     // Transfer the open handles without retaining the old tabs, editor or activity.
-    internal fun transferScan() = Folder(provider, this)
+    internal fun transferScan(): Folder {
+        treeVersion++
+        return Folder(provider, emptyList(), this)
+    }
 
     val writable = provider?.writable == true
     val documentation get() = provider == null
@@ -56,28 +61,95 @@ class Folder private constructor(val provider: SafProvider?, previous: Folder?) 
     var entries by mutableStateOf(emptyList<Entry>())
         private set
 
-    suspend fun loadTree() {
-        var tree = catalog.scanTree()
-        while (!documentation && tree == null && catalog.state() == IndexState.LOADING) {
-            delay(25)
-            tree = catalog.scanTree()
+    // A live listing after a write supersedes every snapshot from the initial scan.
+    private var treeVersion = 0
+    private var cached = false
+    private var lastPreview = emptyList<DocumentInfo>()
+    var listingPending by mutableStateOf(false)
+        private set
+
+    fun confirmed(entry: Entry) = !listingPending || !cached || provider?.listed(entry.path) == true
+
+    suspend fun firstEntries(restoring: List<String>) {
+        val files = provider ?: return loadTree()
+        if (catalog.awaitingListing()) {
+            entries = listing(catalog.cachedTree())
+            cached = entries.isNotEmpty() && restoring.all { it in this.files }
         }
-        entries = listing(tree)
+        while (catalog.awaitingListing()) {
+            if (!cached) preview(files.preview)?.let { entries = it }
+            if (entries.isNotEmpty() && restoring.all { it in this.files }) {
+                listingPending = true
+                return
+            }
+            delay(20)
+        }
+        loadTree()
+    }
+
+    private fun preview(documents: List<DocumentInfo>): List<Entry>? {
+        if (cached || documents.isEmpty() || documents === lastPreview) return null
+        lastPreview = documents
+        val visible = documents.filter {
+            it.available && !it.path.startsWith('.') && "/." !in it.path && '\u0000' !in it.path
+        }
+        val (folders, files) = visible.partition { it.folder }
+        return listing(fileTree(files.map { it.path }, folders.map { it.path }))
+    }
+
+    suspend fun finishTree() {
+        val files = provider ?: return
+        val version = treeVersion
+        try {
+            while (treeVersion == version && catalog.awaitingListing()) {
+                delay(100)
+                if (version != treeVersion) return
+                val rows = withContext(Dispatchers.Default) { preview(files.preview) }
+                if (version == treeVersion && rows != null) entries = rows
+            }
+            if (version == treeVersion) loadTree()
+        } finally {
+            lastPreview = emptyList()
+            listingPending = false
+        }
+    }
+
+    suspend fun loadTree() {
+        val version = ++treeVersion
+        val values = withContext(Dispatchers.IO) {
+            while (!documentation && catalog.awaitingListing()) delay(25)
+            listing(catalog.scanTree())
+        }
+        if (version == treeVersion) entries = values
     }
 
     val children by derivedStateOf { entries.groupBy { it.parent } }
     val files by derivedStateOf { entries.filterNot { it.folder }.associateBy { it.path } }
-    val catalog: MobileCatalog = previous?.catalog ?: try { provider?.let { vault.openCatalog(it.tree.toString()) } ?: documentationCatalog() }
+    val catalog: MobileCatalog = previous?.catalog ?: try { provider?.let { vault.openPrioritized(it.tree.toString(), priority) } ?: documentationCatalog() }
         catch (e: Exception) { storage?.close(); throw e }
 
+    suspend fun refreshCatalog() {
+        val version = treeVersion
+        withContext(Dispatchers.IO) { catalog.refresh() }
+        if (version == treeVersion) loadTree()
+    }
+
     suspend fun refresh() {
-        entries = withContext(Dispatchers.IO) { listing() }
+        val version = ++treeVersion
+        val values = withContext(Dispatchers.IO) { listing() }
+        if (version == treeVersion) entries = values
     }
 
     private fun source(path: String) = storage?.readText(path) ?: requireNotNull(documentationFile(path))
 
     suspend fun read(entry: Entry): Page {
         if (entry.icon == "todo") ui.tasks.flush()
+        if (provider != null && catalog.state() == IndexState.LOADING) {
+            catalog.prioritize(entry.path)
+            withContext(Dispatchers.IO) {
+                while (catalog.awaitingListing() && !provider.listed(entry.path)) delay(25)
+            }
+        }
         return load(entry)
     }
 
@@ -92,7 +164,7 @@ class Folder private constructor(val provider: SafProvider?, previous: Folder?) 
             }
             "note" -> {
                 val source = source(entry.path)
-                val indexing = catalog.state() == IndexState.LOADING
+                val indexing = catalog.awaitingListing()
                 Page(entry, note = NoteLayout(catalog.reader(entry.path, source)), source = source, indexing = indexing)
             }
             else -> Page(entry, text = source(entry.path))
@@ -100,7 +172,7 @@ class Folder private constructor(val provider: SafProvider?, previous: Folder?) 
     }
 
     suspend fun finishLinks(page: Page) {
-        while (catalog.state() == IndexState.LOADING) delay(200)
+        while (listingPending || catalog.awaitingListing()) delay(50)
         val ready = withContext(Dispatchers.Default) {
             Page(page.entry, note = NoteLayout(catalog.reader(page.entry.path, page.source)), source = page.source)
         }
@@ -164,7 +236,9 @@ class Folder private constructor(val provider: SafProvider?, previous: Folder?) 
     }
 
     override fun close() {
+        treeVersion++
         ui.tasks.whenFinished {
+            catalog.cancelScan()
             catalog.close()
             storage?.close()
         }

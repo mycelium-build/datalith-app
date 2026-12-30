@@ -90,7 +90,7 @@ class FileCommands(
             val next = toggleCheckbox(page.source, marker.offset) ?: throw VaultException.Conflict()
             val path = page.entry.path
             folder.vault.save(path, page.source, next)
-            val indexing = folder.catalog.state() == IndexState.LOADING
+            val indexing = folder.catalog.awaitingListing()
             Page(page.entry, note = NoteLayout(folder.catalog.reader(path, next)), source = next, indexing = indexing)
         }
         folder.ui.tabs.all.filter { it.page?.entry == page.entry }.forEach { it.reload(updated) }
