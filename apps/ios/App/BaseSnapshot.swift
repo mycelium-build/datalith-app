@@ -8,7 +8,7 @@ struct BaseSnapshot {
   let rows: [BaseRecord]
   let groups: [BaseGroup]
   let cards: BaseCardLayout?
-  let graph: MobileGraph?
+  let graph: GraphEngine?
 
   init?(_ request: BaseRequest) {
     guard let info = request.info() else { return nil }
@@ -18,7 +18,7 @@ struct BaseSnapshot {
     self.info = info
     self.views = views
     view = views[Int(info.selected)]
-    graph = request.graph()
+    graph = request.graph().map(GraphEngine.init)
     cards = request.cardLayout()
     rows = graph == nil ? Self.pages(info.count, request.rows) : []
     groups = Self.pages(info.groupCount, request.groups)
