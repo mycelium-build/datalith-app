@@ -16,7 +16,6 @@ crate-type = ["lib"]
 [dependencies]
 datalith-vault.workspace = true
 datalith-core.workspace = true
-txtodo.workspace = true
 icu_normalizer = "2.4"
 percent-encoding.workspace = true
 sha2.workspace = true

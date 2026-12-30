@@ -1,4 +1,7 @@
-//! Tree operations on todo.txt's flat, indented lines.
+//! Views and source edits on todo.txt's flat, indented lines.
+
+mod tasks;
+pub use tasks::*;
 
 #[derive(Debug)]
 pub struct TaskPosition {

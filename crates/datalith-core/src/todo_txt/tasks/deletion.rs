@@ -1,13 +1,11 @@
 use super::{TodoTxtParser, task_line, toggle_task};
 
-#[derive(uniffi::Record)]
 pub struct TaskDeletion {
     pub source: String,
     pub original: String,
     pub removed: Vec<u64>,
 }
 
-#[uniffi::export]
 #[must_use]
 pub fn delete_task(source: &str, line: u64) -> Option<TaskDeletion> {
     let (offset, raw, parent) = task_line(source, line)?;
@@ -40,7 +38,6 @@ pub fn delete_task(source: &str, line: u64) -> Option<TaskDeletion> {
     })
 }
 
-#[uniffi::export]
 #[must_use]
 pub fn undo_task_deletion(source: &str, deletion: TaskDeletion) -> Option<String> {
     if source == deletion.source {
