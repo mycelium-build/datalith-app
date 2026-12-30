@@ -11,6 +11,7 @@ struct ReadingBlock: View, @MainActor Equatable {
   let paragraph: ReadingRow
   var edit: ((Int, Int) -> Void)?
   let toggle: (UInt32) -> Void
+  let follow: (Footnote) -> Void
 
   var body: some View {
     HStack(alignment: .top, spacing: Tokens.fib8) {
@@ -46,9 +47,9 @@ struct ReadingBlock: View, @MainActor Equatable {
     case .code(_, let value):
       codeBlock(value)
     case .table(let headers, let rows):
-      MarkdownTable(rows: [headers] + rows)
+      MarkdownTable(rows: [headers] + rows, follow: follow)
     default:
-      NoteText(runs: paragraph.runs, style: style, edit: edit)
+      NoteText(runs: paragraph.runs, style: style, edit: edit, follow: follow)
         .strikethrough(paragraph.checkbox?.checked == true)
         .accessibilityAddTraits(paragraph.heading > 0 ? .isHeader : [])
     }
@@ -89,6 +90,7 @@ struct NoteText: View {
   var column = 0
   let style: TypeStyle
   var edit: ((Int, Int) -> Void)?
+  var follow: ((Footnote) -> Void)?
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.colorScheme) private var scheme
 
@@ -137,23 +139,28 @@ struct NoteText: View {
         let missing = destination == nil
         if run.showsLinkArrow { part += AttributedString("↗") }
         part.link = destination
-        let mockBlue = Color(red: 22 / 255, green: 102 / 255, blue: 184 / 255)
-        let standard = Preferences.shared.light?.variant.family == "Datalith"
-        let blue = scheme == .light && standard ? mockBlue : Colors.textLink
-        part.foregroundColor = missing ? Colors.textMuted : blue
+        part.foregroundColor = missing ? Colors.textMuted : linkColor
         part.underlineStyle = .init(pattern: missing ? .dot : .solid)
       }
+      if run.footnote != nil { part.foregroundColor = linkColor }
       string += part
     }
     let offset = runs[..<slice.startIndex].visibleText.utf16.count
     let body = Text(marks.marked(content, row: row, column: column, offset: offset)).textStyle(style)
-    body.modifier(SourcePosition(runs: slice, edit: edit))
+    body.modifier(SourcePosition(runs: slice, edit: edit, follow: follow))
+  }
+
+  private var linkColor: Color {
+    let mockBlue = Color(red: 22 / 255, green: 102 / 255, blue: 184 / 255)
+    let standard = Preferences.shared.light?.variant.family == "Datalith"
+    return scheme == .light && standard ? mockBlue : Colors.textLink
   }
 
 }
 
 private struct MarkdownTable: View {
   let rows: [[[NoteSpan]]]
+  let follow: (Footnote) -> Void
 
   var body: some View {
     ScrollView(.horizontal) {
@@ -161,7 +168,7 @@ private struct MarkdownTable: View {
         ForEach(rows.indices, id: \.self) { row in
           GridRow {
             ForEach(rows[row].indices, id: \.self) { column in
-              NoteText(runs: rows[row][column], row: row, column: column, style: .ui)
+              NoteText(runs: rows[row][column], row: row, column: column, style: .ui, follow: follow)
                 .foregroundStyle(row == 0 ? Colors.textMuted : Colors.text)
                 .padding(.vertical, Tokens.fib8)
                 .accessibilityAddTraits(row == 0 ? .isHeader : [])

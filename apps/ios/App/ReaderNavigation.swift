@@ -28,7 +28,7 @@ final class ReaderNavigation {
   @ObservationIgnored private var drawer: Panel? = .files { didSet { panelChanges += 1 } }
   private var panelChanges = 0
   private(set) var position = ScrollPosition(idType: Int.self)
-  @ObservationIgnored private var place = ReadingPlace.offset(0)
+  @ObservationIgnored private(set) var place = ReadingPlace.offset(0)
 
   init(tabs: NoteTabs = NoteTabs(), barsHidden: Bool = false) {
     self.tabs = tabs
@@ -118,8 +118,7 @@ final class ReaderNavigation {
       tabs.open(item, for: .open(item.entry))
     }
     if let note = document?.source {
-      let row = note.paragraphs.lastIndex { Int($0.block.sourceStart) <= cursor }
-      if let row, row > 0 { tabs.save(.paragraph(row, anchor: 0.15)) }
+      if let row = note.paragraph(at: cursor), row > 0 { tabs.save(.paragraph(row, anchor: 0.15)) }
       else { tabs.save(.offset(0)) }
     }
     restore(layout)

@@ -54,7 +54,7 @@ struct ReadingMatches {
       let range = note.text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
       let hit = note.text.range(of: passage.excerpt, options: [.caseInsensitive, .diacriticInsensitive], range: range)
       let start = NSRange(hit ?? range, in: note.text).location
-      let row = note.paragraphs.lastIndex { Int($0.block.sourceStart) <= start } ?? 0
+      let row = note.paragraph(at: start) ?? 0
       if let index = found.results.firstIndex(where: { $0.paragraph >= row }) { found.current = index }
     }
     if let match = found.selected { results = [match] }

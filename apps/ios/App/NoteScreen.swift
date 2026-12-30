@@ -83,6 +83,8 @@ struct NoteScreen: View, @MainActor Equatable {
   @State private var matches = ReadingMatches()
   @State private var highlighted: Int?
   @State private var line = ReadingLine()
+  // The view each footnote was called from.
+  @State private var calls: [UInt32: ReadingPlace] = [:]
 
   var body: some View {
     let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + layout.tabRowHeight
@@ -131,6 +133,7 @@ struct NoteScreen: View, @MainActor Equatable {
       }
     }
     .task(id: passage) { await reveal() }
+    .onChange(of: document.id) { calls = [:] }
     .onChange(of: query) { _, value in
       guard finding else { return }
       matches = ReadingMatches(value, document: document)
@@ -204,6 +207,16 @@ struct NoteScreen: View, @MainActor Equatable {
     }
   }
 
+  private func follow(_ note: Footnote) {
+    guard case .note(let reading) = document.content, let rows = reading.footnotes[note.number] else { return }
+    if !note.definition {
+      calls[note.number] = onTop ? .offset(0) : navigation.place
+      if let row = rows.definition { show(row) }
+    } else if let place = calls[note.number] {
+      navigation.scroll(place == .offset(0) ? ScrollPosition(edge: .top) : place.position)
+    } else if let row = rows.call { show(row) }
+  }
+
   private func editProperty(_ reading: NoteSource) {
     if reading.editable { edit(reading.propertyOffset) }
     else { commands?.perform(.readOnly) }
@@ -232,7 +245,7 @@ struct NoteScreen: View, @MainActor Equatable {
           else { commands?.perform(.readOnly) }
         }, toggle: { offset in
           commands?.perform(reading.editable ? .toggle(document.entry, reading.text, offset) : .readOnly)
-        })
+        }, follow: follow)
           .equatable()
           .environment(\.readingMarks, matches.marks(index))
           .passageHighlight(highlighted == index)

@@ -9,6 +9,7 @@ struct NoteSource {
   let propertyOffset: Int
   let paragraphs: [ReadingRow]
   let headings: [Heading]
+  let footnotes: [UInt32: FootnoteRows]
 
   init(_ text: String, path: String, catalog: MobileCatalog, editable: Bool) {
     self.text = text
@@ -27,6 +28,7 @@ struct NoteSource {
     }
     let paragraphs = ReadingRow.rows(model.blocks)
     self.paragraphs = paragraphs
+    footnotes = FootnoteRows.index(paragraphs)
     let indices = paragraphs.indices.filter { paragraphs[$0].heading > 0 }
     headings = zip(indices, model.headings).map { Heading(id: $0, level: $1.level, title: $1.text) }
   }
@@ -37,6 +39,35 @@ struct NoteSource {
     guard row.runs.indices.contains(run) else { return Int(row.block.sourceStart) }
     let span = row.runs[run]
     return min(Int(span.sourceStart) + offset, Int(span.sourceEnd))
+  }
+
+  /// The paragraph written at this place of the file. Footnotes are read after the text, so the
+  /// paragraphs do not follow the file, and an inline note is written inside another paragraph.
+  func paragraph(at offset: Int) -> Int? {
+    let started = paragraphs.indices.filter { paragraphs[$0].block.sourceStart <= offset }
+    let written = started.filter { offset < paragraphs[$0].block.sourceEnd }
+    if let inner = written.max(by: { paragraphs[$0].block.sourceStart < paragraphs[$1].block.sourceStart }) { return inner }
+    return started.max { left, right in
+      let (left, right) = (paragraphs[left].block, paragraphs[right].block)
+      return (left.sourceEnd, right.sourceStart) < (right.sourceEnd, left.sourceStart)
+    }
+  }
+}
+
+/// Where a footnote is read, and where the text first calls it.
+struct FootnoteRows: Equatable {
+  var definition: Int?
+  var call: Int?
+
+  static func index(_ paragraphs: [ReadingRow]) -> [UInt32: Self] {
+    var notes: [UInt32: Self] = [:]
+    for (row, paragraph) in paragraphs.enumerated() {
+      for note in paragraph.spans.compactMap(\.footnote) {
+        if note.definition { notes[note.number, default: Self()].definition = row }
+        else if notes[note.number]?.call == nil { notes[note.number, default: Self()].call = row }
+      }
+    }
+    return notes
   }
 }
 
@@ -68,6 +99,11 @@ struct ReadingRow {
     case .heading(_, let spans), .paragraph(let spans): spans
     default: []
     }
+  }
+
+  var spans: [NoteSpan] {
+    if case .table(let headers, let rows) = block.content { return ([headers] + rows).flatMap { $0.flatMap { $0 } } }
+    return runs
   }
 
   static func rows(_ blocks: [NoteBlock]) -> [ReadingRow] {
