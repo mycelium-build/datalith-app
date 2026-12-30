@@ -1,7 +1,9 @@
 //! Views and source edits on todo.txt's flat, indented lines.
 
 mod tasks;
+mod writes;
 pub use tasks::*;
+pub use writes::*;
 
 #[derive(Debug)]
 pub struct TaskPosition {

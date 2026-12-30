@@ -143,7 +143,10 @@ class Folder private constructor(
     private fun source(path: String) = storage?.readText(path) ?: requireNotNull(documentationFile(path))
 
     suspend fun read(entry: Entry): Page {
-        if (entry.icon == "todo") ui.tasks.flush()
+        if (entry.icon == "todo") {
+            ui.tasks.flush()
+            ui.tasks.local(entry.path)?.let { return Page(entry, text = it) }
+        }
         if (provider != null && catalog.state() == IndexState.LOADING) {
             catalog.prioritize(entry.path)
             withContext(Dispatchers.IO) {

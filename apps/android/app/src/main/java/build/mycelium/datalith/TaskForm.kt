@@ -24,11 +24,11 @@ internal data class TaskFields(
         }.joinToString(" ").trim()
     }
 
-    fun newTask(): String {
+    fun newTask(today: String): String {
         val text = body()
         val typed = Regex("^\\([A-Z]\\) ").find(text)?.value
         val prefix = typed ?: priority.takeIf { it.isNotEmpty() }?.let { "($it) " }.orEmpty()
-        return prefix + LocalDate.now() + " " + text.removePrefix(typed.orEmpty())
+        return prefix + today + " " + text.removePrefix(typed.orEmpty())
     }
 }
 
@@ -55,16 +55,20 @@ private class AuthoredTask(source: String, row: TaskRow) {
     }
 }
 
-internal fun unchangedTask(before: List<String>, index: Int, after: List<String>): Int? {
-    val raw = before.getOrNull(index) ?: return null
-    if (before.count { it == raw } != 1) return null
-    return after.indices.singleOrNull { after[it] == raw }
+internal fun matchingDeletion(original: TaskDeletion, line: ULong, current: String): TaskDeletion? {
+    val index = unchangedTaskLine(original.original, line, current) ?: return null
+    val next = deleteTask(current, index) ?: return null
+    fun removed(deletion: TaskDeletion): List<String> {
+        val lines = deletion.original.lines()
+        return deletion.removed.map { lines[it.toInt()] }
+    }
+    return next.takeIf { removed(original) == removed(it) }
 }
 
 internal fun childPosition(source: String, line: ULong) = deleteTask(source, line)?.removed?.lastOrNull()?.plus(1uL)
 
-private fun appendChild(source: String, parent: ULong, index: ULong, fields: TaskFields): String? {
-    val first = addSubtask(source, parent, LocalDate.now().toString(), fields.body()) ?: return null
+private fun appendChild(source: String, parent: ULong, index: ULong, fields: TaskFields, today: String): String? {
+    val first = addSubtask(source, parent, today, fields.body()) ?: return null
     val result = if (index == parent + 1uL) first else {
         val lines = source.split('\n').toMutableList()
         val child = first.lineSequence().elementAt(parent.toInt() + 1)
@@ -134,29 +138,29 @@ internal class TaskForm(
     }
 
     private fun locate(current: String, previous: ULong, deleting: Boolean): ULong? {
-        val before = source.lines()
-        val after = current.lines()
-        val index = unchangedTask(before, previous.toInt(), after)?.toULong() ?: return null
-        if (deleting) {
-            val old = deleteTask(source, previous) ?: return null
-            val new = deleteTask(current, index) ?: return null
-            if (old.removed.map { before[it.toInt()] } != new.removed.map { after[it.toInt()] }) return null
-        }
-        return index
+        if (!deleting) return unchangedTaskLine(source, previous, current)
+        val old = deleteTask(source, previous) ?: return null
+        return matchingDeletion(old, previous, current)?.removed?.firstOrNull()
     }
 
-    private fun revised(): Pair<String, ULong?>? {
+    private fun revision(): (String) -> Pair<String, ULong?>? {
+        val before = source
         val target = line
-        if (target == null) {
-            val result = addTask(source, fields.newTask())
-            return result to (result.count { it == '\n' } - 1).toULong()
+        val next = fields
+        val today = LocalDate.now().toString()
+        return fun(current: String): Pair<String, ULong?>? {
+            if (target == null) {
+                val result = addTask(current, next.newTask(today))
+                return result to (result.count { it == '\n' } - 1).toULong()
+            }
+            val at = unchangedTaskLine(before, target, current) ?: return null
+            if (!child) return (original?.apply(current, at, next) ?: return null) to null
+            val index = childPosition(current, at) ?: return null
+            return (appendChild(current, at, index, next, today) ?: return null) to index
         }
-        if (!child) return (original?.apply(source, target, fields) ?: return null) to null
-        val index = childPosition(source, target) ?: return null
-        return (appendChild(source, target, index, fields) ?: return null) to index
     }
 
-    fun save(finish: Boolean, retry: Boolean = true, saved: (ULong?) -> Unit = {}) {
+    fun save(finish: Boolean, saved: (ULong?) -> Unit = {}) {
         if (busy || closed) return
         if (fields == initial || !editing && fields.title.isBlank()) {
             if (finish) discard()
@@ -168,25 +172,25 @@ internal class TaskForm(
             return
         }
         if (!rebase(false)) return changed()
-        val (result, inserted) = revised() ?: return fail()
-        submit(result, inserted, finish, retry, saved)
-    }
-
-    private fun submit(result: String, inserted: ULong?, finish: Boolean, retry: Boolean, saved: (ULong?) -> Unit) {
-        persist(result)
+        val revise = revision()
+        var revision = revise(source) ?: return fail()
+        persist(revision.first)
         busy = true
-        writes.submit(page, source, result) { success ->
+        writes.submit(page, source, revision.first, { latest ->
+            revise(latest)?.also { revision = it }?.first
+        }) { success ->
             busy = false
             if (success) {
                 if (finish) discard() else {
-                    source = result
+                    val updated = revision.first
+                    line = line?.let { unchangedTaskLine(source, it, updated) ?: it }
+                    source = updated
                     fields = initial
                     error = null
                     persist()
                 }
-                saved(inserted)
-            } else if (retry && page.text != source) save(finish, false, saved)
-            else fail()
+                saved(revision.second)
+            } else fail()
         }
     }
 
@@ -200,14 +204,13 @@ internal class TaskForm(
         close()
     }
 
-    fun delete(retry: Boolean = true) {
+    fun delete() {
         if (busy || closed || row == null) return
         if (!rebase(true)) return changed()
         busy = true
         writes.delete(page, source, row.copy(line = checkNotNull(line))) { saved ->
             busy = false
             if (saved) discard()
-            else if (retry && page.text != source) delete(false)
             else fail()
         }
     }
@@ -302,7 +305,8 @@ internal class TaskEditor(private val page: Page, private val folder: Folder) {
 
     fun toggle(row: TaskRow) {
         onRow(row) { target ->
-            folder.ui.tasks.change(page) { toggleTask(it, target.line, LocalDate.now().toString()) }
+            val today = LocalDate.now().toString()
+            folder.ui.tasks.change(page, target.line) { source, line -> toggleTask(source, line, today) }
         }
     }
 

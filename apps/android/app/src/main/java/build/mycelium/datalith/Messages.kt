@@ -16,15 +16,19 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.*
 import kotlinx.coroutines.delay
 
-class Notice(val text: String, val error: Boolean, val undo: ((() -> Unit) -> Unit)? = null)
+open class Notice(val text: String, val error: Boolean, val undo: ((() -> Unit) -> Unit)? = null)
 
 @Composable
 fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = commands.messages, inFiles: Boolean = false) {
     val accessibility = LocalAccessibilityManager.current
-    LaunchedEffect(items.size) {
-        while (items.size > 3) items.removeAt(0)
+    items.filterIsInstance<TaskSaveProblem>().firstOrNull()?.let { problem ->
+        TaskSaveDialog(commands, problem) { items.remove(problem) }
     }
-    if (items.isEmpty()) return
+    val notices = items.filterNot { it is TaskSaveProblem }
+    LaunchedEffect(notices.size) {
+        notices.dropLast(3).forEach { items.remove(it) }
+    }
+    if (notices.isEmpty()) return
     val position = if (inFiles) Modifier.align(Alignment.BottomStart).padding(end = Tokens.barAndroid)
         .widthIn(max = DrawerDefaults.MaximumDrawerWidth) else Modifier.align(Alignment.BottomCenter)
     val clearance = if (inFiles) {
@@ -36,7 +40,7 @@ fun BoxScope.Messages(commands: FileCommands, items: MutableList<Notice> = comma
         .padding(start = 16.dp, end = 16.dp, bottom = maxOf(clearance, barClearance))
         .centeredWidth(560.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-        items.takeLast(3).forEach { notice ->
+        notices.takeLast(3).forEach { notice ->
             key(notice) {
                 if (notice.error) RejectFeedback(notice)
                 if (!notice.error) LaunchedEffect(notice) {
@@ -71,4 +75,23 @@ private fun Modifier.swipeNotice(dismiss: () -> Unit): Modifier {
         translationY = 14.dp.toPx() * (1f - arrival.value)
         alpha = arrival.value
     }.swipeAway(notice = true, close = dismiss)
+}
+
+@Composable
+private fun TaskSaveDialog(commands: FileCommands, issue: TaskSaveProblem, close: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun copy() {
+        commands.copy(context, issue.local)
+        issue.leave()
+        close()
+    }
+    AlertDialog({}, title = { Text("Couldn’t Save Task") }, text = { Text(issue.text) },
+        confirmButton = {
+            if (issue.retry != null) TextButton({ close(); issue.retry.invoke() }) { Text("Try Again") }
+            else TextButton(::copy) { Text("Copy My List") }
+        },
+        dismissButton = {
+            if (issue.retry != null) TextButton(::copy) { Text("Copy My List and Close") }
+            else TextButton(close) { Text("Discard My Changes", color = colors.danger) }
+        })
 }
