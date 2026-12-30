@@ -1,5 +1,6 @@
 //! Paths are relative to the granted folder. Native adapters retain the actual provider handles.
 use crate::TextKey;
+use datalith_core::file_names::{self, ChildKind};
 use datalith_core::file_types::FileKind;
 use datalith_core::links::{normalized_target, qualified_target};
 use std::path::Path;
@@ -188,15 +189,11 @@ impl LinkPaths {
     }
 }
 
-pub const fn refused_name_character(c: char) -> bool {
-    c.is_control() || matches!(c, '/' | '\\' | '"' | '*' | ':' | '<' | '>' | '?' | '|')
-}
-
 /// Existing provider names need only the character check, without trimming.
 #[uniffi::export]
 #[must_use]
 pub fn has_refused_name_character(name: &str) -> bool {
-    name.contains(refused_name_character)
+    file_names::has_refused_name_character(name)
 }
 
 /// Explain the first refusal before preparing a typed name for creation or rename.
@@ -204,26 +201,7 @@ pub fn has_refused_name_character(name: &str) -> bool {
 #[uniffi::export]
 #[must_use]
 pub fn invalid_name_text(name: &str) -> Option<String> {
-    if let Some(bad) = name.chars().find(|&c| refused_name_character(c)) {
-        return Some(if bad.is_control() {
-            "A name cannot contain a control character.".to_owned()
-        } else {
-            format!("A name cannot contain “{bad}”.")
-        });
-    }
-    let typed = name.trim();
-    Some(
-        if typed.is_empty() {
-            "Enter a name."
-        } else if typed.starts_with('.') {
-            "A name cannot start with a dot."
-        } else if typed.ends_with('.') {
-            "A name cannot end with a dot."
-        } else {
-            return None;
-        }
-        .to_owned(),
-    )
+    file_names::invalid_name_text(name)
 }
 
 pub fn name_key(path: &str) -> String {
@@ -250,20 +228,12 @@ pub fn check_destination(entries: &[Entry], path: &str) -> Result<(), crate::Vau
 #[uniffi::export]
 #[must_use]
 pub fn child_name(kind: TextKey, input: &str) -> Option<String> {
-    if invalid_name_text(input).is_some() {
-        return None;
-    }
-    let name = input.trim();
-    let ext = match kind {
-        TextKey::NewNote => ".md",
-        TextKey::NewTasks => ".todotxt",
-        TextKey::NewBase => ".base",
-        TextKey::NewFolder => "",
+    let kind = match kind {
+        TextKey::NewNote => ChildKind::Note,
+        TextKey::NewTasks => ChildKind::Tasks,
+        TextKey::NewBase => ChildKind::Base,
+        TextKey::NewFolder => ChildKind::Folder,
         _ => return None,
     };
-    Some(if name.to_lowercase().ends_with(ext) {
-        name.to_owned()
-    } else {
-        format!("{name}{ext}")
-    })
+    file_names::child_name(kind, input)
 }
