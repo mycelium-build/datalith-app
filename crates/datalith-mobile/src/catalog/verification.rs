@@ -63,7 +63,7 @@ impl Verification {
 impl MobileVault {
     pub(crate) fn user_activity(&self) {
         for catalog in self.catalogs() {
-            catalog.defer_verification();
+            catalog.user_activity();
         }
     }
 }
@@ -261,7 +261,8 @@ fn verify(owner: &Weak<MobileCatalog>, generation: u64) {
                     .is_ok_and(|s| s.current(generation) && s.idle())
             })
         };
-        let Ok(receiver) = session.read_batch(&paths, 2, cursor.as_deref(), ready.clone()) else {
+        let Ok(receiver) = session.read_batch(&paths, 2, cursor.as_deref(), None, ready.clone())
+        else {
             if let Some(c) = owner.upgrade() {
                 c.failed.store(true, Ordering::Release);
             }

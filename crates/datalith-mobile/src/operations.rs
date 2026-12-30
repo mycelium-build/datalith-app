@@ -390,6 +390,9 @@ impl MobileCatalog {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         self.ensure_ready()?;
+        if self.verification_remaining().remaining != 0 {
+            return Err(VaultError::Indexing);
+        }
         let entries = vault.entries()?;
         let item = entries
             .iter()

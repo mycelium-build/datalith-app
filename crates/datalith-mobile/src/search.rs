@@ -20,6 +20,21 @@ pub struct RankedHit {
 
 #[uniffi::export]
 impl MobileCatalog {
+    /// Read committed text batches without declaring the catalogue complete.
+    /// # Errors
+    /// Returns the same failure as strict search if reconciliation failed.
+    pub fn search_available(&self, query: &str) -> Result<Vec<RankedHit>, VaultError> {
+        if self.state() != IndexState::Loading {
+            return self.search(query);
+        }
+        if self.search_revision() == 0 {
+            return Ok(Vec::new());
+        }
+        let mut hits = ranked_hits(&self.index.root(), self.index.search(query));
+        self.exclude_pending(&mut hits);
+        Ok(hits)
+    }
+
     /// # Errors
     /// The caller must wait for the current snapshot before displaying results.
     pub fn search(&self, query: &str) -> Result<Vec<RankedHit>, VaultError> {
