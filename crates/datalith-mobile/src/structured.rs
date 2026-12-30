@@ -497,28 +497,7 @@ fn callout(children: &[Block]) -> Option<String> {
 /// Revalidate against parser events, so literal examples in code cannot be edited.
 #[uniffi::export]
 #[must_use]
-pub fn toggle_checkbox(mut source: String, offset: u32) -> Option<String> {
-    let mut byte = 0usize;
-    let mut units = 0u32;
-    for marker in markdown::positioned_note(&source)
-        .positions
-        .markers
-        .into_iter()
-        .flatten()
-    {
-        let count = u32::try_from(source.get(byte..marker)?.encode_utf16().count()).ok()?;
-        byte = marker;
-        units = units.checked_add(count)?;
-        if units == offset {
-            let pos = marker.checked_add(1)?;
-            let replacement = match source.as_bytes().get(pos)? {
-                b'x' | b'X' => " ",
-                b' ' => "x",
-                _ => return None,
-            };
-            source.replace_range(pos..pos.checked_add(1)?, replacement);
-            return Some(source);
-        }
-    }
-    None
+pub fn toggle_checkbox(source: String, offset: u32) -> Option<String> {
+    let byte = crate::editing::byte_at(&source, offset)?;
+    markdown::editing::toggle_checkbox(source, byte)
 }

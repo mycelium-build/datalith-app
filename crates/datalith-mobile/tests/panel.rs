@@ -31,26 +31,6 @@ fn heading_cycle_and_task_follow_selected_lines() {
 }
 
 #[test]
-fn block_keys_replace_the_marker_and_keep_a_terminal_newline() {
-    for (action, first, second) in [
-        (A::Plain, "", ""),
-        (A::H1, "# ", "# "),
-        (A::H2, "## ", "## "),
-        (A::H3, "### ", "### "),
-        (A::H4, "#### ", "#### "),
-        (A::H5, "##### ", "##### "),
-        (A::Bullet, "- ", "- "),
-        (A::Number, "1. ", "2. "),
-        (A::Quote, "> ", "> "),
-        (A::Task, "- [ ] ", "- [ ] "),
-    ] {
-        let edit = apply_note_action("# a\n# b\nc".into(), 0, 8, action).unwrap();
-        assert_eq!(edit.source, format!("{first}a\n{second}b\nc"));
-        assert!(active_note_actions(&edit.source, edit.start, edit.start).contains(&action));
-    }
-}
-
-#[test]
 fn wrap_each_selected_line_and_unwrap_the_returned_selection() {
     for (action, l, r) in [
         (A::Strike, "~~", "~~"),

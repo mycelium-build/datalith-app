@@ -24,7 +24,9 @@ pub struct LinkSuggestion {
     pub detail: Option<String>,
 }
 
-fn byte_at(source: &str, offset: u32) -> Option<usize> {
+/// Convert a native UTF-16 position to a UTF-8 byte boundary.
+#[must_use]
+pub fn byte_at(source: &str, offset: u32) -> Option<usize> {
     let mut remaining = usize::try_from(offset).ok()?;
     for (index, c) in source.char_indices() {
         if remaining == 0 {
@@ -35,20 +37,24 @@ fn byte_at(source: &str, offset: u32) -> Option<usize> {
     (remaining == 0).then_some(source.len())
 }
 
+impl EditorChange {
+    fn from_bytes(change: editing::EditorChange) -> Option<Self> {
+        let units = |at| u32::try_from(change.source.get(..at)?.encode_utf16().count()).ok();
+        Some(Self {
+            start: units(change.start)?,
+            end: units(change.end)?,
+            source: change.source,
+        })
+    }
+}
+
 fn replace(
-    mut source: String,
+    source: String,
     range: Range<usize>,
     value: &str,
     inner: Range<usize>,
 ) -> Option<EditorChange> {
-    let prefix = source.get(..range.start)?.encode_utf16().count();
-    let units =
-        |at| u32::try_from(prefix.checked_add(value.get(..at)?.encode_utf16().count())?).ok();
-    let start = units(inner.start)?;
-    let end = units(inner.end)?;
-    source.get(range.clone())?;
-    source.replace_range(range, value);
-    Some(EditorChange { source, start, end })
+    EditorChange::from_bytes(editing::replace(source, range, value, inner)?)
 }
 
 #[uniffi::export]
@@ -73,13 +79,7 @@ pub fn format_selection(
 #[uniffi::export]
 #[must_use]
 pub fn continue_list(source: String, cursor: u32) -> Option<EditorChange> {
-    let (range, value) = editing::continue_list(&source, byte_at(&source, cursor)?)?;
-    if !range.is_empty() {
-        let token = source.get(range.clone())?.split_ascii_whitespace().next()?;
-        if token.ends_with(['.', ')']) && !panel::numbered_item(&source, range.start, token) {
-            return None;
-        }
-    }
+    let (range, value) = editing::continue_list_in_context(&source, byte_at(&source, cursor)?)?;
     replace(source, range, &value, value.len()..value.len())
 }
 
