@@ -45,6 +45,7 @@ extension LineStarts {
   private var row: Row?
   private var wrapped = false
   private var kept: ScrollPosition?
+  private var asked: CGFloat?
 
   func resized(_ next: CGFloat) {
     if width != nil { wrapped = true }
@@ -55,6 +56,23 @@ extension LineStarts {
   func release() {
     wrapped = false
     kept = nil
+    asked = nil
+  }
+
+  /// Another page takes over, on the other screen of the Duo for instance: find the line that was read.
+  func resume(_ place: ReadingPlace) {
+    guard case .paragraph(let index, _, let line?) = place else { return }
+    paragraph = index
+    character = line.character
+    top = line.top
+    padding = line.padding
+    wrapped = true
+    kept = place.position
+    asked = nil
+  }
+
+  func visible(in index: Int) -> ReadingPlace.Line? {
+    index == paragraph ? ReadingPlace.Line(character: character, top: top, padding: padding) : nil
   }
 
   func placed(_ position: ScrollPosition) {
@@ -77,12 +95,23 @@ extension LineStarts {
   func correction() -> ScrollPosition? {
     guard wrapped, let paragraph, let row, row.width == width, row.travel > 0 else { return nil }
     let text = texts[paragraph]
+    if text == nil && character > 0 { return nil }
     // SwiftUI can drop the second of two scrolls in one update. Wait until the lines and the paragraph
     // come from the same wrap, and scroll once.
     if let padding { guard let text, abs(row.height - text.height - padding) < 1 else { return nil } }
     let start = top - (text?.top(of: character) ?? 0)
-    let next = ReadingPlace.paragraph(paragraph, anchor: start / row.travel).position
-    guard next != kept else { return nil }
+    let anchor = start / row.travel
+    guard anchor != asked else { return nil }
+    kept = ReadingPlace.paragraph(paragraph, anchor: anchor).position
+    asked = anchor
+    return kept
+  }
+
+  /// SwiftUI can drop a scroll asked while it lays out a fold of the Duo. Ask again after that layout, with
+  /// a position that differs from the last one.
+  func missed() -> ScrollPosition? {
+    guard let asked, let row, var next = kept, abs(row.top - asked * row.travel) >= 1 else { return nil }
+    next.scrollTo(id: row.paragraph, anchor: UnitPoint(x: 0.5, y: asked))
     kept = next
     return next
   }
@@ -123,10 +152,21 @@ struct LineTracking: ViewModifier {
 struct NotePosition: ViewModifier {
   let navigation: ReaderNavigation
   let line: ReadingLine
+  // While the Duo folds, several pages show the note. Only the one being read shares its position: two
+  // scroll views that answer each other's moves can freeze the app.
+  @State private var own = ScrollPosition(idType: Int.self)
 
   func body(content: Content) -> some View {
+    let reading = navigation.isRead(on: line)
+    let shared = navigation.position
     content
-      .scrollPosition(Binding(get: { navigation.position }, set: navigation.scroll), anchor: .top)
-      .onChange(of: navigation.position) { _, next in line.placed(next) }
+      .scrollPosition(Binding(get: { reading ? shared : own }, set: { next in
+        if navigation.isRead(on: line) { navigation.scroll(next) } else { own = next }
+      }), anchor: .top)
+      .onChange(of: shared) { _, next in
+        guard navigation.isRead(on: line) else { return }
+        own = next
+        line.placed(next)
+      }
   }
 }

@@ -464,7 +464,7 @@ struct FolderContents: View {
 
   private func note(_ document: OpenDocument, _ layout: PanelLayout) -> some View {
     NoteScreen(
-      document: document, layout: layout, initial: navigation.tabs.current.place, navigation: navigation,
+      document: document, layout: layout, initial: navigation.place, navigation: navigation,
       edit: beginEditing, hideBars: { hidden in
         if layout.phone { navigation.hideBars(hidden) }
       })

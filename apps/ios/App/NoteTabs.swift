@@ -1,12 +1,20 @@
 import SwiftUI
 
 enum ReadingPlace: Equatable, Codable {
+  /// The first visible line. The anchor only fits the page it was measured on.
+  struct Line: Equatable, Codable {
+    let character: Int
+    let top: CGFloat
+    /// The height of its paragraph around the text.
+    let padding: CGFloat?
+  }
+
   case offset(CGFloat)
-  case paragraph(Int, anchor: CGFloat)
+  case paragraph(Int, anchor: CGFloat, line: Line? = nil)
 
   var position: ScrollPosition {
     switch self {
-    case .paragraph(let id, let anchor):
+    case .paragraph(let id, let anchor, _):
       ScrollPosition(id: id, anchor: UnitPoint(x: 0.5, y: anchor))
     case .offset(let y):
       ScrollPosition(idType: Int.self, y: y)

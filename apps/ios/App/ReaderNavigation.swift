@@ -29,6 +29,7 @@ final class ReaderNavigation {
   private var panelChanges = 0
   private(set) var position = ScrollPosition(idType: Int.self)
   @ObservationIgnored private(set) var place = ReadingPlace.offset(0)
+  private var pages: [ReadingLine] = []
 
   init(tabs: NoteTabs = NoteTabs(), barsHidden: Bool = false) {
     self.tabs = tabs
@@ -49,6 +50,19 @@ final class ReaderNavigation {
 
   func scroll(_ value: ScrollPosition) { position = value }
   func remember(_ value: ReadingPlace) { place = value }
+
+  // Folding the Duo builds other pages of the note while the first one is still there. Only the last one
+  // that found its place says where the note is read. When it goes, the one that stays finds the place again.
+  func opened(_ page: ReadingLine) { pages.append(page) }
+  func isRead(on page: ReadingLine) -> Bool { pages.last === page }
+
+  func closed(_ page: ReadingLine) {
+    let reading = isRead(on: page)
+    pages.removeAll { $0 === page }
+    guard reading, let next = pages.last, place != .offset(0) else { return }
+    next.resume(place)
+    scroll(place.position)
+  }
   func fileMissing() { failed = true }
   func showTabs() { showingTabs = true }
   func closeDrawer() { drawer = nil }
@@ -84,7 +98,7 @@ final class ReaderNavigation {
 
   var cursor: Int {
     guard let note = document?.source else { return 0 }
-    if case .paragraph(let index, _) = place { return note.position(index) }
+    if case .paragraph(let index, _, _) = place { return note.position(index) }
     if place == .offset(0) { return 0 }
     if let first = note.paragraphs.first { return Int(first.block.sourceStart) }
     return note.text.utf16.count

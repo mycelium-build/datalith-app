@@ -65,7 +65,7 @@ extension OpenDocument {
 // so files that arrive in the vault leave the open note alone.
 struct NoteScreen: View, @MainActor Equatable {
   static func == (old: Self, new: Self) -> Bool {
-    old.document.id == new.document.id && old.layout == new.layout && old.initial == new.initial
+    old.document.id == new.document.id && old.layout == new.layout
   }
 
   let document: OpenDocument
@@ -111,10 +111,17 @@ struct NoteScreen: View, @MainActor Equatable {
     .coordinateSpace(name: viewport)
     .modifier(NotePosition(navigation: navigation, line: line))
     .task {
-      guard initial != .offset(0) else { return }
-      await Task.yield()
-      if !Task.isCancelled { navigation.scroll(initial.position) }
+      if initial != .offset(0) {
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+        line.resume(initial)
+        navigation.opened(line)
+        navigation.scroll(initial.position)
+      } else {
+        navigation.opened(line)
+      }
     }
+    .onDisappear { navigation.closed(line) }
     .modifier(scroll(top))
     .overlay(alignment: .top) {
       if finding {
@@ -154,24 +161,29 @@ struct NoteScreen: View, @MainActor Equatable {
   }
 
   private func moved(_ offset: CGFloat) {
-    if offset < -1 && !navigation.position.isPositionedByUser {
+    if offset < -1 && navigation.isRead(on: line) && !navigation.position.isPositionedByUser {
       navigation.scroll(ScrollPosition(edge: .top))
     }
     let offset = max(0, offset)
     if onTop != (offset == 0) { onTop = offset == 0 }
+    guard navigation.isRead(on: line) else { return }
     if offset == 0 || navigation.position.viewID(type: Int.self) == nil { navigation.remember(.offset(offset)) }
   }
 
   private func track(_ row: ReadingLine.Row?) {
-    guard !onTop else { return }
+    guard !onTop, navigation.isRead(on: line) else { return }
     // Lazy stacks estimate earlier rows. Restore the visible paragraph at its own anchor.
-    if let row, row.first { navigation.remember(.paragraph(row.paragraph, anchor: row.travel > 0 ? row.top / row.travel : 0)) }
     if let row { line.moved(row) }
+    if let row, row.first, let visible = line.visible(in: row.paragraph) {
+      navigation.remember(.paragraph(row.paragraph, anchor: row.travel > 0 ? row.top / row.travel : 0, line: visible))
+    }
     keepLine()
   }
 
   private func keepLine() {
-    if !onTop, let place = line.correction() { navigation.scroll(place) }
+    guard !onTop, navigation.isRead(on: line), let place = line.correction() else { return }
+    navigation.scroll(place)
+    Task { if navigation.isRead(on: line), let place = line.missed() { navigation.scroll(place) } }
   }
 
   private func scroll(_ top: CGFloat) -> DocumentScroll {
