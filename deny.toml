@@ -20,16 +20,9 @@ unmaintained = "workspace"
 # and a spec test asserts no XML content is advertised (src/server/tests.rs).
 # RUSTSEC-2026-0194/0195 are therefore unreachable.
 # Remove these entries when poem-openapi bumps quick-xml >= 0.41.
-#
-# zbus 5.19.0 is pinned by upstream Linux desktop crates
-# (accesskit_unix, ashpd 0.13, atspi, secret-service / zbus-secret-service-keyring-store)
-# with no patched 5.x release (fix is in zbus >= 6.9.0, which our zbus 6 copy uses).
-# Datalith only connects as a client on the user's private session bus,
-# never as a system D-Bus service. Remove once those crates migrate to zbus 6.
 ignore = [
     { id = "RUSTSEC-2026-0194", reason = "quick-xml quadratic attribute check is unreachable: the Local Server parses no XML" },
     { id = "RUSTSEC-2026-0195", reason = "quick-xml namespace-declaration exhaustion is unreachable: the Local Server parses no XML" },
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0 is pinned by Linux desktop deps (accesskit/ashpd/atspi/keyring) with no 5.x fix, Datalith only uses the private user session bus" },
 ]
 
 [licenses]
