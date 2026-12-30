@@ -83,7 +83,8 @@ private fun receive(context: Context, intent: Intent): SharedContent {
     }
     require(uri.scheme == "content")
     val resolver = context.contentResolver
-    val mime = resolver.getType(uri) ?: intent.type.orEmpty()
+    val type = resolver.getType(uri) ?: intent.type.orEmpty()
+    val mime = if (type == "application/txt" || intent.type == "application/txt") "text/plain" else type
     val display = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0) else null
     }
