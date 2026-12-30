@@ -8,6 +8,17 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 
+/// Whether opening a vault failed because another process holds its database.
+#[must_use]
+pub fn is_database_in_use(error: &anyhow::Error) -> bool {
+    // Turso 0.8 has no dedicated error for its file lock.
+    matches!(
+        error.downcast_ref::<turso::Error>(),
+        Some(turso::Error::Error(message))
+            if message.ends_with("File is locked by another process")
+    )
+}
+
 /// Stack size for threads compiling or executing Turso SQL statements.
 pub const WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
 
@@ -112,7 +123,10 @@ impl LocalDb {
 
         let (mut database, mut connection) = match open_raw(db_path).await {
             Ok(pair) => pair,
-            Err(_) if schema.on_mismatch == SchemaMismatchPolicy::Rebuild => {
+            Err(error)
+                if schema.on_mismatch == SchemaMismatchPolicy::Rebuild
+                    && !is_database_in_use(&error) =>
+            {
                 recreate_raw(db_path).await?
             }
             Err(error) => return Err(error),

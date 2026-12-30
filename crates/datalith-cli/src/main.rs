@@ -75,6 +75,13 @@ fn main() -> ExitCode {
     };
     match dispatch(cli) {
         Ok(code) => code,
+        Err(error) if datalith_vault::is_database_in_use(&error) => {
+            eprintln!(
+                "{}: The vault database is in use. Wait for the other Datalith command to finish, or close the app, then try again.",
+                channel.stem()
+            );
+            ExitCode::from(1)
+        }
         Err(error) => {
             eprintln!("{}: {error:#}", channel.stem());
             ExitCode::from(1)
