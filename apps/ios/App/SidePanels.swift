@@ -22,6 +22,8 @@ struct PanelLayout: Equatable {
   let size: CGSize
   var tablet = false
   var division: CGFloat?
+  /// The buttons of a floating iPad window, before everything else in the bar.
+  var windowButtons: CGFloat = 0
   private(set) var tabRowHeight: CGFloat = 0
 
   var titlesAboveBar: Bool { tablet && split }
@@ -48,12 +50,6 @@ struct PanelLayout: Equatable {
     return independent && panel != nil ? .both : side
   }
 
-  func documentWidth(_ panel: Panel?) -> CGFloat {
-    guard split else { return size.width }
-    return size.width - (panel?.shows(.files) == true ? width(.files) : 0)
-      - (panel?.shows(.outline) == true ? width(.outline) : 0)
-  }
-
   // While the iPad panels move, the note keeps the lines of its narrower end, so that no panel ever
   // covers a line. They wrap once: when a panel starts to open, or once it has closed.
   func steadyPanels(_ visible: Reveal) -> CGFloat {
@@ -70,13 +66,9 @@ struct PanelLayout: Equatable {
 
   private static let inlineTabsWidth: CGFloat = 300 + 280
 
-  func stackedTabs(_ panel: Panel?) -> Bool {
-    tablet && documentWidth(panel) < Self.inlineTabsWidth
-  }
-
   // Like the lines of the note, the tabs take their row once: when a panel starts to open, or once it has closed.
   func stackedTabs(besides panels: CGFloat) -> Bool {
-    split ? tablet && size.width - width * panels < Self.inlineTabsWidth : stackedTabs(nil)
+    tablet && (!split || size.width - width * panels < Self.inlineTabsWidth + windowButtons)
   }
 
   func placingTabs(besides panels: CGFloat) -> PanelLayout {
@@ -88,7 +80,7 @@ struct PanelLayout: Equatable {
   var split: Bool {
     // Between the short sides of a landscape phone and the unfolded Duo.
     let unfolded: CGFloat = 560
-    return tablet ? size.width >= 640 : min(fullWidth, fullHeight) >= unfolded
+    return tablet ? size.width >= 640 + windowButtons : min(fullWidth, fullHeight) >= unfolded
   }
 
   var width: CGFloat {
@@ -124,6 +116,7 @@ extension PanelLayout {
   @MainActor init(proxy: GeometryProxy) {
     self.init(insets: proxy.safeAreaInsets, size: proxy.size)
     tablet = UIDevice.current.userInterfaceIdiom == .pad
+    if tablet { windowButtons = proxy.containerCornerInsets.topLeading.width }
     if #available(iOS 27.1, *), split, !tablet, fullWidth > fullHeight,
       let fold = proxy.reservedRegions(kind: .division).first, fold.frame.height > fold.frame.width
     {
@@ -218,7 +211,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   private func side(_ content: some View, _ side: Panel) -> some View {
     let margins = layout.split ? windowInsets : layout.insets
     return content.safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
-      PanelTitle(side: side, besideToggle: layout.split && side == .files && !layout.column, duo: layout.duoBar)
+      PanelTitle(side: side, besideToggle: layout.split && side == .files && !layout.column, duo: layout.duoBar, inset: layout.windowButtons)
         .foregroundStyle(layout.titlesAboveBar ? Color.clear : Colors.text)
         .accessibilityAddTraits(.isHeader)
         .accessibilityAction(named: "Close Panel") { panel = panel?.removing(side) }
@@ -319,12 +312,13 @@ private struct PanelTitle: View {
   let side: Panel
   let besideToggle: Bool
   var duo = false
+  let inset: CGFloat
 
   var body: some View {
     let inBar = duo && besideToggle
     Text(side == .files ? "Files" : "Outline")
       .textStyle(.noteTitle)
-      .padding(.leading, besideToggle ? (duo ? 82 : 70) : Tokens.marginIos)
+      .padding(.leading, besideToggle ? inset + (duo ? 82 : 70) : Tokens.marginIos)
       .padding(.trailing, Tokens.marginIos)
       .frame(minHeight: inBar ? Tokens.barIos : nil)
       .padding(.top, inBar ? 0 : Tokens.fib13)
@@ -383,7 +377,7 @@ struct PanelTitles: View {
   private func title(_ side: Panel, _ reveal: CGFloat) -> some View {
     let edge: Alignment = side == .files ? .leading : .trailing
     let width = layout.width(side)
-    return PanelTitle(side: side, besideToggle: side == .files)
+    return PanelTitle(side: side, besideToggle: side == .files, inset: layout.windowButtons)
       .frame(width: width, alignment: .leading)
       .mask(alignment: edge) {
         Rectangle().frame(width: width * min(1, max(0, reveal)))

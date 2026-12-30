@@ -62,7 +62,7 @@ struct FolderContents: View {
           .overlay(alignment: .topLeading) {
             if layout.tablet, preview != nil {
               panelMotion.tabletBar(layout, navigation.panel(layout)) { left, _ in
-                closeImage.offset(x: left)
+                closeImage.offset(x: max(left, layout.windowButtons))
               }
             }
           }
@@ -244,7 +244,7 @@ struct FolderContents: View {
               if !layout.tablet { closeImage.padding(.top, layout.insets.top) }
             }
             .accessibilityAction(.escape) { closingImage = true }
-        } else if !layout.split && layout.stackedTabs(navigation.panel(layout)) {
+        } else if layout.tablet && !layout.split {
           TabletTabs(tabs: displayedTabs, actions: actions)
             .padding(.horizontal, Tokens.fib13)
             .padding(.top, layout.insets.top)

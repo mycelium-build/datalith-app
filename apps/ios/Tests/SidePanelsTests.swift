@@ -49,3 +49,13 @@ import Testing
     }
   }
 }
+
+@MainActor @Test func theButtonsOfAFloatingWindowTakeTheirRoomFromTheBar() {
+  func layout(_ width: CGFloat) -> PanelLayout {
+    PanelLayout(insets: EdgeInsets(), size: CGSize(width: width, height: 834), tablet: true, windowButtons: 66)
+  }
+  #expect(!layout(705).split)
+  #expect(layout(706).split)
+  #expect(layout(705).stackedTabs(besides: 0))
+  #expect(!layout(706).stackedTabs(besides: 0))
+}

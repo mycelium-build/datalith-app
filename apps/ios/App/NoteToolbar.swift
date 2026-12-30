@@ -117,18 +117,12 @@ struct NoteToolbar: ToolbarContent {
     if layout.split {
       ToolbarItem(placement: .principal) {
         TabletBar(toolbar: self, tools: controls)
-          .frame(width: layout.size.width - 76, height: Tokens.barIos)
+          .frame(width: layout.size.width - 76 - layout.windowButtons, height: Tokens.barIos)
           .buttonStyle(.plain)
       }.sharedBackgroundVisibility(.hidden)
     } else {
       ToolbarSpacer(.fixed, placement: .topBarLeading)
       if !editing { ToolbarItemGroup(placement: .topBarLeading) { history } }
-      if !layout.stackedTabs(open.value) {
-        ToolbarItem(placement: .topBarLeading) {
-          TabletTabs(tabs: tabs, actions: actions)
-            .frame(width: layout.size.width - 444 - extraToolsWidth)
-        }.sharedBackgroundVisibility(.hidden)
-      }
       if !editing && hasNote {
         ToolbarItem(placement: .topBarTrailing) { pen }
       }
@@ -241,7 +235,7 @@ private struct TabletBar<Tools: View>: View {
     let layout = toolbar.layout
     toolbar.motion.tabletBar(layout, toolbar.open.value) { left, right in
       HStack(spacing: 0) {
-        if !toolbar.editing { GlassIsland { toolbar.history }.offset(x: max(0, left - 52)) }
+        if !toolbar.editing { GlassIsland { toolbar.history }.offset(x: max(0, left - 52 - layout.windowButtons)) }
         Spacer(minLength: 0)
         HStack(spacing: 0) {
           GlassIsland {
@@ -280,8 +274,9 @@ struct MovingTabs: View {
   private func tabs(_ layout: PanelLayout, left: CGFloat, right: CGFloat) -> some View {
     let width = layout.size.width - left - right
     let below = layout.stackedTabs(besides: toolbar.motion.panels(layout, Reveal(left / layout.width, right / layout.width)))
-    let inset = below ? Tokens.fib13 : max(14, 66 - left) + (toolbar.editing ? 0 : 108)
-    let length = below ? width - 2 * Tokens.fib13 : width - 444 + min(60, left) - toolbar.extraToolsWidth
+    let start = 66 + layout.windowButtons
+    let inset = below ? Tokens.fib13 : max(14, start - left) + (toolbar.editing ? 0 : 108)
+    let length = below ? width - 2 * Tokens.fib13 : width - 378 - start + min(start - 6, left) - toolbar.extraToolsWidth
     return TabletTabs(tabs: toolbar.tabs, actions: toolbar.actions)
       .frame(width: max(0, length))
       .offset(x: left + inset, y: layout.insets.top + (below ? 54 : 0))
