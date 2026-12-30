@@ -68,10 +68,13 @@ impl TodoTxtState {
         }
         let value = self.new_task_input.read(cx).value();
         if !value.trim().is_empty() {
-            self.workspace.add_task(&value);
+            let added = self.workspace.add_task(&value);
             self.clear_row_inputs();
             self.refresh_item_sizes();
             cx.notify();
+            if !added {
+                return;
+            }
         }
         self.new_task_input
             .update(cx, |state, cx| state.set_value("", window, cx));
