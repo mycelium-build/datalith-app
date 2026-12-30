@@ -103,23 +103,20 @@ import Testing
   try manager.createDirectory(at: root, withIntermediateDirectories: false)
   defer { try? manager.removeItem(at: root) }
   for name in ["First.md", "Second.md"] { try Data([1]).write(to: root.appending(path: name)) }
-  // Both are unavailable at listing. One finishes on each of the next two checks.
-  let checks = Mutex<[String: Int]>([:])
+  let missing = Mutex(Set(["First.md", "Second.md"]))
   let provider = try FolderProvider(root: root) { file, _ in
-    let name = file.lastPathComponent
-    return checks.withLock { counts in
-      counts[name, default: 0] += 1
-      return counts[name, default: 0] <= (name == "First.md" ? 1 : 2)
-    }
+    missing.withLock { $0.contains(file.lastPathComponent) }
   }
   let total = try provider.list().count
   let queue = CloudDownloads(paths: provider.unavailableFiles, total: total, batch: provider.downloads)
   var updates = [(queue.done, queue.total)]
+  missing.withLock { _ = $0.remove("First.md") }
   queue.start()
   defer { queue.cancel() }
   for _ in 0..<100 where queue.running {
     try await Task.sleep(for: .milliseconds(20))
     updates.append((queue.done, queue.total))
+    if queue.done == 1 && queue.total == 2 { missing.withLock { _ = $0.remove("Second.md") } }
   }
   #expect(updates.first?.0 == 0)
   #expect(updates.contains { $0 == (1, 2) })
