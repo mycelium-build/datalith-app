@@ -10,6 +10,7 @@ struct ReadProbe {
     weak: bool,
     dates: bool,
     paths: std::sync::Mutex<Vec<String>>,
+    list_hold: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
     hold: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
     active: std::sync::atomic::AtomicUsize,
     peak: std::sync::atomic::AtomicUsize,
@@ -45,6 +46,14 @@ fn unavailable(_: std::io::Error) -> VaultError {
 impl DocumentProvider for Directory {
     fn list(&self) -> Result<Vec<DocumentInfo>, VaultError> {
         self.pause();
+        if let Some(barrier) = self
+            .probe
+            .as_ref()
+            .and_then(|p| p.list_hold.lock().unwrap().take())
+        {
+            barrier.wait();
+            barrier.wait();
+        }
         let mut pending = vec![self.root.clone()];
         let mut items = Vec::new();
         while let Some(dir) = pending.pop() {
@@ -3236,6 +3245,7 @@ fn check_saved_during_another_scan(data: &Path) {
 fn check_concurrent_reopen(data: &Path) {
     check_reuse_when_opening();
     check_progressive_scan();
+    check_links_while_loading();
     check_interrupted_batch(data);
     check_saved_during_another_scan(data);
     let dir = scratch("concurrent-reopen");
@@ -3907,6 +3917,58 @@ fn shared_attachment_survives_note_failure_without_duplicates_on_retry() {
             .contains("Photo 12-30 1.jpg")
     );
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_links_while_loading() {
+    use datalith_mobile::{BlockContent, Destination};
+    let root = scratch("live-links");
+    fs::write(root.join("Home.md"), "[[Garden]]").unwrap();
+    fs::write(root.join("Old.md"), "leaves").unwrap();
+    let probe = Arc::new(ReadProbe::default());
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    *probe.hold.lock().unwrap() = Some(barrier.clone());
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: root.clone(),
+            probe: Some(probe.clone()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog("live-links").unwrap();
+    let resolve = |target: &str| {
+        let model = catalog.reader("Home.md", &format!("[[{target}]]"));
+        match &model.blocks.first().unwrap().content {
+            BlockContent::Paragraph { spans } => spans.first().and_then(|span| span.link.clone()),
+            _ => None,
+        }
+    };
+    barrier.wait();
+    let created = vault.create_item("", TextKey::NewNote, "Garden").unwrap();
+    let during_read = resolve("Garden");
+    barrier.wait();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let renamed = catalog.rename_item("Old.md", "Forest").unwrap();
+    *probe.list_hold.lock().unwrap() = Some(barrier.clone());
+    let other = catalog.clone();
+    let refresh = std::thread::spawn(move || other.refresh());
+    barrier.wait();
+    let during_list = (resolve("Forest"), resolve("Old"));
+    barrier.wait();
+    refresh.join().unwrap().unwrap();
+    assert_eq!(
+        (during_read, during_list),
+        (
+            Some(Destination::Local { path: created }),
+            (
+                Some(Destination::Local { path: renamed.path }),
+                Some(Destination::Missing {
+                    target: "Old".into()
+                })
+            )
+        )
+    );
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn check_progressive_scan() {
