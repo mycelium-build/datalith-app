@@ -41,12 +41,15 @@ const fixtures = [
     ["table", paragraph + "<table><tr><th>Season</th><th>Plant</th></tr><tr><td>May</td><td>Pea</td></tr></table>", "|"],
     ["code", paragraph + '<pre><code class="language-js">let seeds = 4;</code></pre>', "let seeds = 4;"],
     ["selection", paragraph, "Selected words", "Selected words"],
+    ["cover", paragraph, "![[https://example.org/cover.jpg]]"],
+    ["empty properties", paragraph + "<p>Highlights:</p><hr><p>From the article.</p>", "Highlights:"],
     ["no article", "", ""],
     ["long article", paragraph.repeat(3000) + "<p>End of the garden.</p>", "End of the garden."],
 ]
 for (const [name, body, marker, selection = ""] of fixtures) {
     const { window, document } = parseHTML(`<html><head><title>Seeds</title>
-        <meta name="author" content="Camille"><meta name="description" content="From seed to plant">
+        ${name === "empty properties" ? "" : '<meta name="author" content="Camille"><meta name="description" content="From seed to plant">'}
+        ${name === "cover" ? '<meta property="og:image" content="https://example.org/cover.jpg">' : ""}
         </head><body>${body ? "<article>" + body + "</article>" : ""}</body></html>`)
     document.URL = "https://example.org/garden/seeds"
     window.getSelection = () => selection
@@ -66,7 +69,12 @@ for (const [name, body, marker, selection = ""] of fixtures) {
     } else {
         assert.equal(result.title, expected.name)
         assert.deepEqual({ ...result.properties }, { ...expected.properties })
-        assert.equal(result.content, expected.content)
+        const cover = expected.properties.image ? `![[${expected.properties.image}]]` : ""
+        assert.equal(result.content, [cover, selection, expected.raw].filter(Boolean).join("\n\n"))
+        assert.ok(expected.content.endsWith(expected.raw))
+        if (name === "empty properties") {
+            for (const key of ["author", "description", "image"]) assert.equal(result.properties[key], "")
+        }
         assert.ok(result.content.includes(marker), name)
         if (name === "links and images") assert.ok(result.content.includes("https://example.org/bed.png"))
     }

@@ -13,9 +13,16 @@ npm ci --ignore-scripts --no-audit --no-fund
 cat > mobile.ts <<'TS'
 import { captureContext } from "./src/lib/extract"
 import { DEFAULT_SETTINGS } from "./src/lib/settings-schema"
-import { DEFAULT_TEMPLATE as template } from "./src/lib/templates"
+import { DEFAULT_TEMPLATE } from "./src/lib/templates"
 import { renderTemplate } from "./src/lib/template"
 import { ClipRenderer } from "./src/content/panel/clip-renderer"
+
+// Mobile has neither an interpreter nor a highlighter. Keep optional spacing inside each block.
+const template = {
+    ...DEFAULT_TEMPLATE,
+    content: "{% if image %}![[{{image}}]]\n\n{% endif %}" +
+        "{% if selection %}{{selection}}\n\n{% endif %}{{content}}",
+}
 
 export async function capture() {
     const url = document.URL
