@@ -89,8 +89,12 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
             .strip_prefix(old_path)
             .unwrap_or_else(|_| Path::new(""));
         let renamed_target = new_path.join(suffix);
-        let replacement =
-            links::replacement_target(&backlink.authored_target, &renamed_target, &root);
+        let replacement = links::replacement_target(
+            &backlink.authored_target,
+            &backlink.target_path,
+            &renamed_target,
+            &root,
+        );
         by_source
             .entry(backlink.source)
             .or_default()

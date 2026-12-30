@@ -121,15 +121,18 @@ fn push_occurrence(
     }
 }
 
-/// The authored link text that points at `path` after a rename.
+/// The authored link text that points at `new` after `old` is renamed.
 ///
 /// Keeps the shape the author used:
 /// a bare name stays a bare name, a qualified target stays qualified, and an explicit extension is preserved.
 #[must_use]
-pub fn replacement_target(authored: &str, path: &Path, root: &Path) -> String {
+pub fn replacement_target(authored: &str, old: &Path, new: &Path, root: &Path) -> String {
     let qualified = authored.contains(['/', '\\']);
-    let include_extension = Path::new(authored).extension().is_some();
-    let relative = path.strip_prefix(root).unwrap_or(path);
+    let include_extension = Path::new(authored)
+        .extension()
+        .zip(old.extension())
+        .is_some_and(|(authored, old)| authored.eq_ignore_ascii_case(old));
+    let relative = new.strip_prefix(root).unwrap_or(new);
     let selected = if qualified {
         relative.to_path_buf()
     } else {
@@ -183,16 +186,21 @@ mod tests {
     #[test]
     fn rename_replacements_keep_the_authored_shape() {
         let root = Path::new("/vault");
+        let old = Path::new("/vault/Old/v1.2 notes.md");
         let renamed = Path::new("/vault/New/Note.md");
-        assert_eq!(replacement_target("Note", renamed, root), "Note");
-        assert_eq!(replacement_target("Note.md", renamed, root), "Note.md");
-        assert_eq!(replacement_target("Old/Note", renamed, root), "New/Note");
+        assert_eq!(replacement_target("v1.2 notes", old, renamed, root), "Note");
+        assert_eq!(replacement_target("Note", old, renamed, root), "Note");
+        assert_eq!(replacement_target("Note.md", old, renamed, root), "Note.md");
         assert_eq!(
-            replacement_target("Old/Note.md", renamed, root),
+            replacement_target("Old/Note", old, renamed, root),
+            "New/Note"
+        );
+        assert_eq!(
+            replacement_target("Old/Note.md", old, renamed, root),
             "New/Note.md"
         );
         assert_eq!(
-            replacement_target("Old\\Note.md", renamed, root),
+            replacement_target("Old\\Note.md", old, renamed, root),
             "New/Note.md"
         );
     }
