@@ -53,7 +53,9 @@ struct FolderScreen: View {
         }, forget: forget, notice: feedback)
       }
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-        if case .success(let url) = result { open(url, replacing: lost) }
+        guard case .success(let url) = result else { return }
+        if SavedFolder.isTrashed(url) { failure = SavedFolder.restoreMessage }
+        else { open(url, replacing: lost) }
       }
       .overlay(alignment: .bottom) {
         if !switching && (folder != nil || lost != nil) { feedback?.padding(.bottom, Tokens.fib13) }
@@ -160,9 +162,7 @@ struct FolderScreen: View {
         return
       }
       if let item = recent.first(where: { $0.id == session.folder }) {
-        guard let url = try? item.resolve() else { lost = item; return }
-        resume = session
-        open(url, replacing: item)
+        resolve(item, session: session)
         return
       }
     }
@@ -170,7 +170,7 @@ struct FolderScreen: View {
     if start.folder.isEmpty { openDocumentationVault(start.path); return }
     do {
       open(try SavedFolder.resolve(start.folder), path: start.path)
-    } catch { failure = "Folder not found." }
+    } catch { failure = SavedFolder.recovery(for: error) ?? "Folder not found." }
   }
 
   private func receive(_ url: URL, external: Bool) {
@@ -198,9 +198,15 @@ struct FolderScreen: View {
     } else { openDocumentationVault(destination.path) }
   }
 
-  private func resolve(_ item: SavedFolder, path: String? = nil) {
-    do { open(try item.resolve(), replacing: item, path: path) }
-    catch { lost = item }
+  private func resolve(_ item: SavedFolder, path: String? = nil, session: NoteTabs.Session? = nil) {
+    do {
+      let url = try item.resolve()
+      resume = session
+      open(url, replacing: item, path: path)
+    } catch {
+      if let message = SavedFolder.recovery(for: error) { failure = message }
+      else { lost = item }
+    }
   }
 
   private func openDocumentationVault(_ path: String? = "Welcome.md") {
