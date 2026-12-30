@@ -74,20 +74,14 @@ struct PanelLayout: Equatable {
     tablet && documentWidth(panel) < Self.inlineTabsWidth
   }
 
-  func tabRowProgress(documentWidth: CGFloat) -> (drop: CGFloat, expand: CGFloat) {
-    let wide = size.width - (independent ? width : 0)
-    guard wide - width < Self.inlineTabsWidth else { return (0, 0) }
-    let travel: CGFloat = 80
-    let start = min(wide, Self.inlineTabsWidth + travel)
-    let progress = min(1, max(0, (start - documentWidth) / travel))
-    return (min(1, progress * 2), max(0, progress * 2 - 1))
+  // Like the lines of the note, the tabs take their row once: when a panel starts to open, or once it has closed.
+  func stackedTabs(besides panels: CGFloat) -> Bool {
+    split ? tablet && size.width - width * panels < Self.inlineTabsWidth : stackedTabs(nil)
   }
 
-  func placingTabs(documentWidth: CGFloat) -> PanelLayout {
-    guard tablet else { return self }
+  func placingTabs(besides panels: CGFloat) -> PanelLayout {
     var reader = self
-    let drop = split ? tabRowProgress(documentWidth: documentWidth).drop : (stackedTabs(nil) ? 1.0 : 0)
-    reader.tabRowHeight = Tokens.rowIos * drop
+    reader.tabRowHeight = stackedTabs(besides: panels) ? Tokens.rowIos : 0
     return reader
   }
 
@@ -167,16 +161,17 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       let occupied = layout.split ? left * layout.width(.files) + right * layout.width(.outline) : 0
       let offset = left * layout.travel(.files) - (layout.split ? 0 : right * layout.travel(.outline))
       let modal = !layout.split && panel != nil
+      let panels = motion.panels(layout, Reveal(left, right))
       ZStack(alignment: .leading) {
         slide(filesSide, .files, left)
         if hasOutline {
           slide(outlineSide, .outline, right)
             .frame(width: layout.fullWidth, alignment: .trailing)
         }
-        PanelReader(layout: layout.placingTabs(documentWidth: layout.size.width - occupied), content: reader)
+        PanelReader(layout: layout.placingTabs(besides: panels), content: reader)
           .environment(\.panelReveal, layout.duoBar ? Reveal(left, right) : .zero)
           .modifier(SteadyColumn(layout: layout, visible: layout.size.width - occupied,
-            panels: column && layout.tablet && layout.split ? max(motion.swipe?.panels ?? 0, layout.steadyPanels(Reveal(left, right))) : nil))
+            panels: column && layout.tablet && layout.split ? panels : nil))
           .frame(maxHeight: .infinity)
           .padding(.leading, layout.insets.leading * (layout.split ? 1 - left : 1))
           .padding(.trailing, layout.insets.trailing * (layout.split ? 1 - right : 1))
@@ -340,6 +335,10 @@ private struct PanelTitle: View {
 @Observable
 final class PanelMotion {
   fileprivate var swipe: Swipe?
+
+  func panels(_ layout: PanelLayout, _ visible: Reveal) -> CGFloat {
+    max(swipe?.panels ?? 0, layout.steadyPanels(visible))
+  }
 
   @MainActor func tabletBar<Content: View>(_ layout: PanelLayout, _ panel: Panel?,
     @ViewBuilder content: @escaping (CGFloat, CGFloat) -> Content

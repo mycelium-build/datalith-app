@@ -43,6 +43,7 @@ import Testing
       let column = layout.column(besides: panels, visible: visible)
       // CGFloat on both sides: #expect finds a CGFloat and a Double different even when they are equal.
       #expect(panels == CGFloat(step == 0 ? resting : resting + 1))
+      #expect(layout.stackedTabs(besides: panels) == (window.0 < window.1 && step > 0))
       let text = min(column.width, Tokens.measure + 2 * Tokens.marginIos)
       #expect(column.shift + (column.width + text) / 2 <= visible + 0.01)
     }

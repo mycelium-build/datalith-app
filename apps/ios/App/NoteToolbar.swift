@@ -271,21 +271,20 @@ struct MovingTabs: View {
   var body: some View {
     let layout = toolbar.layout
     toolbar.motion.tabletBar(layout, toolbar.open.value) { left, right in
-      tabs(layout, width: layout.size.width - left - right, left: left)
+      tabs(layout, left: left, right: right)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .ignoresSafeArea(.container)
   }
 
-  private func tabs(_ layout: PanelLayout, width: CGFloat, left: CGFloat) -> some View {
-    // Drop below the glass before expanding to fill the second row.
-    let (drop, expand) = layout.tabRowProgress(documentWidth: width)
-    let inset = max(14, 66 - left) + (toolbar.editing ? 0 : 108)
-    let inline = width - 444 + min(60, left) - toolbar.extraToolsWidth
-    let length = inline + (width - 2 * Tokens.fib13 - inline) * expand
+  private func tabs(_ layout: PanelLayout, left: CGFloat, right: CGFloat) -> some View {
+    let width = layout.size.width - left - right
+    let below = layout.stackedTabs(besides: toolbar.motion.panels(layout, Reveal(left / layout.width, right / layout.width)))
+    let inset = below ? Tokens.fib13 : max(14, 66 - left) + (toolbar.editing ? 0 : 108)
+    let length = below ? width - 2 * Tokens.fib13 : width - 444 + min(60, left) - toolbar.extraToolsWidth
     return TabletTabs(tabs: toolbar.tabs, actions: toolbar.actions)
       .frame(width: max(0, length))
-      .offset(x: left + inset + (Tokens.fib13 - inset) * expand, y: layout.insets.top + 54 * drop)
+      .offset(x: left + inset, y: layout.insets.top + (below ? 54 : 0))
   }
 }
 
