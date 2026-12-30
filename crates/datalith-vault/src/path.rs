@@ -7,6 +7,12 @@ use crate::source;
 
 const UNKNOWN_NAME: &str = "Unknown";
 
+/// A slash-separated path with no empty, hidden or traversal components.
+#[must_use]
+pub fn is_visible_relative_path(path: &str) -> bool {
+    !(path.contains(['\\', '\0']) || path.split('/').any(|p| p.is_empty() || p.starts_with('.')))
+}
+
 #[must_use]
 pub fn display_name(path: &Path) -> &str {
     path.file_name()
