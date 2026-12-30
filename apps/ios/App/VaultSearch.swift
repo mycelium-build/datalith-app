@@ -124,6 +124,7 @@ struct VaultSearch: View {
   @State private var prepared: UUID?
   @State private var failure: String?
   private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var currentRows: [SearchRow] { displayedTerm == term ? rows : [] }
 
   // A second iPad window can change the palette while these results stay on screen.
   private struct Request: Equatable {
@@ -178,7 +179,7 @@ struct VaultSearch: View {
           Text("Recents").textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
           ForEach(recents, id: \.path) { entry in row(SearchRow(entry: entry)) }
         } else {
-          ForEach(rows) { item in row(item) }
+          ForEach(currentRows) { item in row(item) }
           searchStatus
         }
       }
@@ -201,7 +202,7 @@ struct VaultSearch: View {
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
           .submitLabel(.search)
-          .onSubmit { if !term.isEmpty, let first = rows.first { open(first) } }
+          .onSubmit { if !term.isEmpty, let first = currentRows.first { open(first) } }
         if !query.isEmpty {
           Button { query = ""; focused = true } label: {
             PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
@@ -232,7 +233,7 @@ struct VaultSearch: View {
       searchNames(entries: Array(folder.files.values), query: text)
     }.value
     guard !Task.isCancelled else { return }
-    if rows.isEmpty {
+    if displayedTerm != text || rows.isEmpty {
       displayedTerm = text
       rows = names.map { SearchRow(entry: $0) }
     }
@@ -247,6 +248,7 @@ struct VaultSearch: View {
       }
     } catch {
       guard !Task.isCancelled else { return }
+      rows = names.map { SearchRow(entry: $0) }
       failure = (error as? VaultError)?.message ?? error.localizedDescription
       loading = false
     }
