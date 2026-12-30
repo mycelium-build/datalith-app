@@ -97,14 +97,15 @@ struct NoteScreen: View, @MainActor Equatable {
         FileTitle(entry: document.entry)
           .environment(\.readingMarks, matches.marks(ReadingMatches.title))
           .passageHighlight(highlighted == ReadingMatches.title)
+          .padding(.horizontal, Tokens.marginIos)
         LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
-          blocks(top: margin)
+          // The page aligns with its paragraphs: a margin outside them would be scrolled away.
+          blocks(top: margin).padding(.horizontal, Tokens.marginIos)
         }
         .scrollTargetLayout()
       }
       .foregroundStyle(Colors.text)
-      .frame(maxWidth: Tokens.measure, alignment: .leading)
-      .padding(.horizontal, Tokens.marginIos)
+      .frame(maxWidth: Tokens.measure + 2 * Tokens.marginIos, alignment: .leading)
       .padding(.bottom, Tokens.fib13 + bottom)
     }
     .coordinateSpace(name: viewport)
@@ -237,6 +238,7 @@ struct NoteScreen: View, @MainActor Equatable {
         })
           .environment(\.readingMarks, matches.marks(index))
           .passageHighlight(highlighted == index)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .id(index)
           .modifier(LineTracking(line: line, paragraph: reading.paragraphs[index], index: index, viewport: viewport, top: top,
             height: layout.fullHeight - top) { row in track(row) })
