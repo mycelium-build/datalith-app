@@ -13,6 +13,7 @@ struct TaskScreen: View {
   @Environment(\.passage) private var passage
   @State private var lit: UInt64?
   @State private var scroll = TaskScroll()
+  @Namespace private var viewport
   let filters: TaskFilters
   let setFilters: (TaskFilters) -> Void
   @State private var filtering = false
@@ -47,6 +48,7 @@ struct TaskScreen: View {
     ScrollView {
       rows(list)
     }
+    .coordinateSpace(name: viewport)
     .onAppear {
       if !folder.readOnly { draft = storedDraft.read() }
     }
@@ -56,6 +58,7 @@ struct TaskScreen: View {
     .onChange(of: source) { old, new in writes.refresh(from: old, to: new) }
     .onChange(of: draft?.target?.line) { _, _ in revealEditor() }
     .modifier(TaskPosition(scroll: scroll))
+    .onChange(of: filters) { scroll.didFilter(list.rows, writes: writes) }
     .task(id: inserted) { await showNewTask() }
     .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { _, _ in
       revealEditor()
@@ -69,7 +72,7 @@ struct TaskScreen: View {
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars) { finding = true })
     .safeAreaBar(edge: .bottom, spacing: 0) { bottom }
-    .documentTools(layout, tabletToolbar) { tools }
+    .documentTools(layout, tabletToolbar) { tools(list) }
     .preference(key: FileEditorBusy.self, value: filtering || writes.pending != nil)
     .preference(key: TaskComposerPresented.self, value: draft != nil)
     .onChange(of: failure) { if failure != nil { Feedback.reject() } }
@@ -98,6 +101,7 @@ struct TaskScreen: View {
             fold: { if !collapsed.insert(row.line).inserted { collapsed.remove(row.line) } })
             .disabled(folder.readOnly || draft != nil)
             .background {
+              if filtering { scroll.track(task.id, in: viewport, top: top) }
               if target == row.line {
                 Colors.selection.overlay(alignment: .leading) { Colors.accent.frame(width: Tokens.fib3) }
               } else if glowing && inserted == task.id {
@@ -160,14 +164,18 @@ struct TaskScreen: View {
     Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
   }
 
-  @ViewBuilder private var tools: some View {
-    Button { filtering = true } label: {
+  @ViewBuilder private func tools(_ list: TaskList) -> some View {
+    Button { scroll.beginFiltering(); filtering = true } label: {
       FilterLabel(title: "Filter Tasks", active: filters != TaskFilters())
     }
     .popover(isPresented: $filtering) {
       let popover = layout.tablet || layout.split
       let height: CGFloat = 420
-      FilterTasks(filters: Binding(get: { filters }, set: setFilters), tags: tags)
+      FilterTasks(filters: Binding(get: { filters }, set: { next in
+        guard next != filters else { return }
+        scroll.willFilter(list.rows, writes: writes, reset: next == TaskFilters())
+        setFilters(next)
+      }), tags: tags)
         .frame(idealHeight: height, maxHeight: popover ? height : nil)
         .presentationCompactAdaptation(popover ? .popover : .sheet)
         .presentationDetents([.height(height)])
@@ -358,27 +366,6 @@ struct TaskScreen: View {
         failure = ((error as? VaultError)?.message ?? error.localizedDescription) + " Your changes are still in this list."
       }
     }
-  }
-}
-
-@MainActor @Observable
-private final class TaskScroll {
-  private var position = ScrollPosition(idType: UInt64.self)
-
-  var binding: Binding<ScrollPosition> { Bindable(self).position }
-
-  func reveal(_ id: UInt64?, anchor: UnitPoint = .center) {
-    if let id { position.scrollTo(id: id, anchor: anchor) }
-    else { position.scrollTo(edge: .top) }
-  }
-}
-
-// Keep changes to the first visible row local to the scroll view.
-private struct TaskPosition: ViewModifier {
-  let scroll: TaskScroll
-
-  func body(content: Content) -> some View {
-    content.scrollPosition(scroll.binding)
   }
 }
 

@@ -3,6 +3,14 @@ import Testing
 
 @testable import DatalithDuo
 
+@Test func filteringTasksKeepsTheNextRowInDisplayOrder() {
+  let order: [UInt64] = [9, 3, 5, 1, 8, 6]
+  #expect(taskAfterFiltering(5, order: order, remaining: [3, 8, 6]) == 8)
+  #expect(taskAfterFiltering(5, order: order, remaining: [9, 3]) == 3)
+  #expect(taskAfterFiltering(5, order: order, remaining: []) == nil)
+  #expect(taskAfterFiltering(5, order: order, remaining: [5, 1]) == 5)
+}
+
 @Test func changingTaskDeadlineKeepsOtherDatesAndLines() throws {
   let first = "(B) 2026-03-12 Sow basil +garden due:2026-05-01 rec:1y"
   let next = "\r\n  2026-03-12 Find seeds\r\n"
