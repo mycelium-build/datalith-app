@@ -18674,8 +18674,8 @@ Used by:
 - `fdeflate` 0.3.7 — `MIT OR Apache-2.0` — <https://github.com/image-rs/fdeflate>
 - `genawaiter-macro` 0.99.1 — `MIT OR Apache-2.0` — <https://github.com/whatisaphone/genawaiter>
 - `gl_generator` 0.14.0 — `Apache-2.0` — <https://github.com/brendanzab/gl-rs/>
-- `gpui-kit-assets` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
-- `gpui-kit` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-kit-assets` 1.1.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-kit` 1.1.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
 - `granit-parser` 1.3.0 — `MIT OR Apache-2.0` — <https://github.com/bourumir-wyngs/granit-parser>
 - `half` 2.7.1 — `MIT OR Apache-2.0` — <https://github.com/VoidStarKat/half-rs>
 - `htmlescape` 0.3.1 — `Apache-2.0  OR  MIT  OR  MPL-2.0` — <https://github.com/veddan/rust-htmlescape>
@@ -19144,9 +19144,9 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `gpui-base` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
-- `gpui-component-macros` 1.0.0 — `Apache-2.0`
-- `gpui-component` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-base` 1.1.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-component-macros` 1.1.0 — `Apache-2.0`
+- `gpui-component` 1.1.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
 ```
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 
