@@ -173,7 +173,12 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
         Canvas(Modifier.fillMaxSize().pointerInput(scene, scale, edge) {
             awaitEachGesture {
                 val down = awaitFirstDown(false)
-                gesture(scene, down, scale, down.position.x < edge, scope, open) {
+                val fromEdge = down.position.x < edge
+                if (scene.picture == null) {
+                    if (!fromEdge) consumeRelease()
+                    return@awaitEachGesture
+                }
+                gesture(scene, down, scale, fromEdge, scope, open) {
                     feedback.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             }

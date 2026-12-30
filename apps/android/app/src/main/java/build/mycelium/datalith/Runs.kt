@@ -102,7 +102,7 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
     }
 }
 
-private suspend fun AwaitPointerEventScope.consumeRelease() {
+internal suspend fun AwaitPointerEventScope.consumeRelease() {
     do {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         event.changes.forEach { it.consume() }
