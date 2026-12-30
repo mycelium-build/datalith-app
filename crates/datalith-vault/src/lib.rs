@@ -28,6 +28,7 @@ pub mod file_ops;
 pub mod graph;
 pub mod incoming;
 pub mod path;
+pub mod purposes;
 pub mod search;
 pub mod source;
 #[cfg(any(test, feature = "test-support"))]

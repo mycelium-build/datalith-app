@@ -2125,10 +2125,12 @@ dependencies = [
  "pollster 1.0.3",
  "rand 0.10.5",
  "rayon",
+ "serde",
  "serde_json",
  "tantivy",
  "tantivy-fst",
  "time",
+ "toml 1.2.3+spec-1.1.0",
  "turso",
  "yaml_serde",
 ]

@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 datalith-core.workspace = true
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 tantivy.workspace = true
 icu_normalizer.workspace = true
 levenshtein_automata.workspace = true

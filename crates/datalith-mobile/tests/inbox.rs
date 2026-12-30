@@ -1,0 +1,93 @@
+#![allow(clippy::tests_outside_test_module, clippy::unwrap_used)]
+
+use datalith_mobile::{InboxError, InboxSource, inbox_folders};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+struct Grant(PathBuf);
+
+impl InboxSource for Grant {
+    fn read_folders_toml(&self, path: String) -> Result<Option<Vec<u8>>, InboxError> {
+        let file = self.0.join(path);
+        if file != datalith_vault::purposes::file(&self.0) {
+            return Err(InboxError::Unavailable);
+        }
+        match fs::read(file) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(InboxError::Unavailable),
+        }
+    }
+
+    fn is_folder(&self, path: String) -> Result<bool, InboxError> {
+        if !datalith_vault::incoming::safe_relative(&path) {
+            return Err(InboxError::Unavailable);
+        }
+        Ok(self.0.join(path).is_dir())
+    }
+}
+
+fn destinations(root: &Path) -> Result<Vec<String>, InboxError> {
+    inbox_folders(Box::new(Grant(root.to_owned())))
+}
+
+#[test]
+fn inbox_destinations_follow_the_current_channel_and_existing_folders() {
+    let root = std::env::temp_dir().join(format!("mobile-inbox-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let rules = datalith_vault::purposes::file(&root);
+    assert_eq!(destinations(&root).unwrap(), Vec::<String>::new());
+    assert!(!rules.exists());
+    fs::create_dir_all(rules.parent().unwrap()).unwrap();
+    fs::create_dir_all(root.join("Notes/À trier")).unwrap();
+    fs::create_dir(root.join("Archive")).unwrap();
+    fs::write(root.join("File.md"), "note").unwrap();
+    let content = r#"
+        [[purpose]]
+        path = "."
+        inbox = true
+        [[purpose]]
+        path = "Notes/À trier"
+        inbox = true
+        [[purpose]]
+        path = 'Notes\À trier'
+        inbox = true
+        [[purpose]]
+        path = "Archive"
+        inbox = true
+        [[purpose]]
+        path = "Archive"
+        text = "Previous years"
+        [[purpose]]
+        path = ".datalith"
+        inbox = true
+        [[purpose]]
+        path = "File.md"
+        inbox = true
+    "#;
+    fs::write(&rules, content).unwrap();
+    assert_eq!(destinations(&root).unwrap(), ["", "Notes/À trier"]);
+    fs::remove_dir(root.join("Notes/À trier")).unwrap();
+    assert_eq!(destinations(&root).unwrap(), [""]);
+    assert_eq!(fs::read_to_string(&rules).unwrap(), content);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn inbox_errors_distinguish_bad_rules_from_unavailable_storage() {
+    let root = std::env::temp_dir().join(format!("mobile-bad-inbox-{}", std::process::id()));
+    let rules = datalith_vault::purposes::file(&root);
+    fs::create_dir_all(&rules).unwrap();
+    assert_eq!(destinations(&root), Err(InboxError::Unavailable));
+    fs::remove_dir(&rules).unwrap();
+    for invalid in [
+        &[0xff][..],
+        b"[[purpose]",
+        b"[[purpose]]\npath='.'\ninbox=true\n[[purpose]]\npath='../outside'",
+        b"[[purpose]]\npath='/outside'\ninbox=true",
+    ] {
+        fs::write(&rules, invalid).unwrap();
+        assert_eq!(destinations(&root), Err(InboxError::Invalid));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
