@@ -2063,6 +2063,7 @@ dependencies = [
  "conv",
  "criterion",
  "datalith-core",
+ "icu_normalizer",
  "levenshtein_automata",
  "notify",
  "pollster 1.0.3",
