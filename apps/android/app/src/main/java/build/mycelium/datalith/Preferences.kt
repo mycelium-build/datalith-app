@@ -14,6 +14,9 @@ enum class FontRole(val title: String, val choices: List<String>) {
     Serif("Serif font", FontCatalog.serifs),
 }
 
+internal fun SearchLimits.selection(saved: String?) =
+    saved?.toIntOrNull()?.takeIf { it in choices } ?: defaultLimit
+
 class Preferences {
     private var values by mutableStateOf(runCatching { readSettings() }.getOrDefault(emptyMap()))
     var error by mutableStateOf<String?>(null)
@@ -21,6 +24,8 @@ class Preferences {
     var appearance by mutableStateOf(runCatching { appearancePreference() }.getOrDefault(AppearancePreference(ThemePreference.SYSTEM, null)))
     var light by mutableStateOf(loadTheme(false))
     var dark by mutableStateOf(loadTheme(true))
+    val limits = searchLimits()
+    val searchLimit get() = limits.selection(values["searchLimit"])
     val doneLast get() = values["doneLast"].toBoolean()
     val serifTitle get() = values["serifTitle"].toBoolean()
     val serifHeadings get() = values["serifHeadings"].toBoolean()

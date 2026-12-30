@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SearchTest {
+    @Test fun onlyLimitsOfferedByTheCatalogOverrideItsDefault() {
+        val limits = SearchLimits(listOf(10, 25, 50, 100), 25)
+        assertEquals(100, limits.selection("100"))
+        assertEquals(25, limits.selection(null))
+        assertEquals(25, limits.selection("75"))
+    }
+
     @Test fun provisionalNamesGiveWayToCatalogOrderAndExcerpts() {
         val name = Entry("Coast.md", "", "Coast", "note", false, true)
         val text = Entry("Map.md", "", "Map", "note", false, true)
@@ -16,6 +23,8 @@ class SearchTest {
         )
         val partial = searchResults(files, hits, listOf(SearchRow(name), SearchRow(other)))
         assertEquals(listOf(name, other, text), partial.map { it.entry })
+        val refreshed = searchResults(files, hits.take(1), partial)
+        assertEquals(listOf(other, text), refreshed.map { it.entry })
         val final = searchResults(files, hits)
         assertEquals(hits, final.map { it.hit })
         assertEquals(Passage(text.path, "coa", "the coast", "coast"), final.first().passage("coa"))

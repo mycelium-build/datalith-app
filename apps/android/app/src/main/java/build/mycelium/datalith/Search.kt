@@ -45,10 +45,12 @@ internal fun searchResults(
     val ranked = hits.mapNotNull { hit -> files[hit.item.path]?.let { SearchRow(it, hit) } }
     if (partial == null) return ranked
     val remaining = ranked.associateBy { it.entry.path }.toMutableMap()
-    return partial.filter { it.entry.path in files }.map { remaining.remove(it.entry.path) ?: it } + remaining.values
+    return partial.mapNotNull { row ->
+        remaining.remove(row.entry.path) ?: row.takeIf { it.hit == null && it.entry.path in files }
+    } + remaining.values
 }
 
-private suspend fun Folder.searchRows(term: String, previous: List<SearchRow>, publish: suspend (List<SearchRow>) -> Unit) {
+private suspend fun Folder.searchRows(term: String, limit: Int, previous: List<SearchRow>, publish: suspend (List<SearchRow>) -> Unit) {
     val index = files
     var rows = previous
     if (catalog.state() == IndexState.LOADING) {
@@ -62,13 +64,13 @@ private suspend fun Folder.searchRows(term: String, previous: List<SearchRow>, p
     while (catalog.state() == IndexState.LOADING) {
         val revision = catalog.searchRevision()
         if (revision != seen) {
-            rows = withContext(Dispatchers.IO) { searchResults(index, catalog.searchAvailable(term), rows) }
+            rows = withContext(Dispatchers.IO) { searchResults(index, catalog.searchAvailable(term, limit), rows) }
             if (catalog.state() == IndexState.LOADING) publish(rows)
             seen = revision
         }
         delay(120)
     }
-    publish(withContext(Dispatchers.IO) { searchResults(index, catalog.search(term)) })
+    publish(withContext(Dispatchers.IO) { searchResults(index, catalog.search(term, limit)) })
 }
 
 internal fun compactSearch(available: Dp, keyboardVisible: Boolean) =
@@ -100,6 +102,7 @@ private fun SearchContent(
     val height by animateFloatAsState(if (raised || shortWindow) 1f else .5f, tween(300))
     val focus = remember { FocusRequester() }
     val term = query.text.trim()
+    val limit = LocalPreferences.current.searchLimit
     val state = remember(folder, term) { LazyListState() }
     var rows by remember(folder, term) { mutableStateOf(emptyList<SearchRow>()) }
     var submitted by remember(term) { mutableStateOf(false) }
@@ -128,12 +131,12 @@ private fun SearchContent(
         val first = rows.firstOrNull()
         if (first != null) open(first) else submitted = loading
     }
-    LaunchedEffect(term, folder.entries, folder.catalogRevision) {
+    LaunchedEffect(term, limit, folder.entries, folder.catalogRevision) {
         if (term.isEmpty()) return@LaunchedEffect
         try {
             error = null
             loading = true
-            folder.searchRows(term, rows) { next ->
+            folder.searchRows(term, limit, rows) { next ->
                 snapshotFlow { state.isScrollInProgress }.first { !it }
                 rows = next
                 if (submitted && next.isNotEmpty()) {

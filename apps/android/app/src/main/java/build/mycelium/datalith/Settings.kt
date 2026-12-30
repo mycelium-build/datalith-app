@@ -82,6 +82,11 @@ private fun MainSettings(prefs: Preferences, go: (SettingsPage) -> Unit) {
             Text("Done tasks at the bottom", Modifier.weight(1f))
             Switch(prefs.doneLast, { prefs.set("doneLast", it.toString()) })
         }
+        Text("Search results", style = styles.uiStrong)
+        val limits = prefs.limits.choices
+        Segments(limits.map { it.toString() }, limits.indexOf(prefs.searchLimit)) {
+            prefs.set("searchLimit", limits[it].toString())
+        }
         SectionTitle("Appearance")
         Segments(listOf("System", "Light", "Dark"), prefs.appearance.mode.ordinal) {
             prefs.appearance(ThemePreference.entries[it])
