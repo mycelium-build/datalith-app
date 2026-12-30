@@ -172,12 +172,15 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     val titleIssue = invalidNameText(title)
     val previous = remember { recent.lastShare }
     var tree by rememberSaveable { mutableStateOf(previous?.first ?: recent.last ?: recent.all.firstOrNull()?.uri) }
-    var parent by rememberSaveable { mutableStateOf(previous?.second.orEmpty()) }
-    var children by remember(tree) { mutableStateOf(emptyList<String>()) }
+    var choice by rememberSaveable(tree) { mutableStateOf<String?>(null) }
+    var folders by remember(tree) { mutableStateOf(emptyList<String>()) }
+    var inbox by remember(tree) { mutableStateOf(emptyList<String>()) }
+    val destinations = remember(folders, inbox) { ShareFolders(folders, inbox) }
+    val parent = destinations.selected(choice, previous?.takeIf { it.first == tree }?.second)
     var problem by remember { mutableStateOf<String?>(null) }
     val choose = rememberLauncherForActivityResult(OpenDocumentTree()) { result ->
         if (result != null) {
-            runCatching { recent.grant(result); tree = result; parent = "" }
+            runCatching { recent.grant(result); tree = result }
                 .onFailure { problem = "This folder is unavailable." }
         }
     }
@@ -185,14 +188,23 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         problem = null
         val selected = tree ?: return@LaunchedEffect
         try {
-            val (name, folders) = withContext(Dispatchers.IO) {
-                val provider = SafProvider(context, selected)
-                check(provider.writable)
-                provider.name to MobileVault(provider, true).use { it.entries().filter(Entry::folder).map(Entry::path) }
+            val provider = withContext(Dispatchers.IO) { SafProvider(context, selected) }
+            check(provider.writable)
+            launch {
+                inbox = withContext(Dispatchers.IO) {
+                    try {
+                        provider.shareInboxes()
+                    } catch (_: InboxException) {
+                        emptyList()
+                    }
+                }
             }
-            recent.remember(selected, name)
-            if (parent !in folders) parent = ""
-            children = listOf("") + folders
+            folders = withContext(Dispatchers.IO) {
+                MobileVault(provider, true).use { listOf("") + it.entries().filter(Entry::folder).map(Entry::path) }
+            }
+            recent.remember(selected, provider.name)
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (_: Exception) {
             problem = "Choose a writable folder."
         }
@@ -205,9 +217,11 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         if (titleIssue != null) Text(titleIssue, color = colors.danger.readableOn(colors.surface), style = styles.caption)
         SharedPreview(item)
         HorizontalDivider()
-        ShareDestination(recent.all, tree, { tree = it; parent = "" }, { choose.launch(null) })
+        ShareDestination(recent.all, tree, { tree = it }, { choose.launch(null) })
         HorizontalDivider()
-        if (children.isNotEmpty()) FolderChoice(children, parent) { parent = it }
+        if (folders.isNotEmpty()) key(tree) {
+            FolderChoice(destinations.choices, parent) { choice = it }
+        }
         HorizontalDivider()
         RejectFeedback(problem)
         problem?.let { Text(it, color = colors.danger.readableOn(colors.surface)) }
@@ -233,7 +247,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
             }
         }
     }, Modifier.fillMaxWidth().padding(bottom = Tokens.marginAndroid).heightIn(min = Tokens.barAndroid),
-        enabled = !saving && children.isNotEmpty() && titleIssue == null) {
+        enabled = !saving && folders.isNotEmpty() && titleIssue == null) {
         PixelIcon("check")
         Spacer(Modifier.width(Tokens.fib8))
         Text(when {
@@ -289,7 +303,7 @@ private fun ShareDestination(all: List<Recent>, tree: Uri?, select: (Uri) -> Uni
 
 @Composable
 private fun FolderChoice(children: List<String>, parent: String, choose: (String) -> Unit) {
-    var picking by remember(children) { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(picking) { picking = false }
     if (!picking) OptionRow("Folder", parent.ifEmpty { "Root" }, inset = false) { picking = true }
     else {

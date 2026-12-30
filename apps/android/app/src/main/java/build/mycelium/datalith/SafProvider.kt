@@ -215,6 +215,8 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
     private fun digest(uri: Uri) = resolver.openInputStream(uri)?.use { digest(it) }
         ?: throw VaultException.Unavailable()
 
+    internal fun shareInboxes() = inboxFolders(SafInbox(rootId, { children(it, "") }, { bytes(document(it)) }))
+
     fun hasChildren(path: String) = synchronized(lock) { siblings(uri(path)).isNotEmpty() }
 
     internal fun listed(path: String) = synchronized(lock) { path in children }
