@@ -1,0 +1,23 @@
+package build.mycelium.datalith
+
+import build.mycelium.datalith.core.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class SearchTest {
+    @Test fun provisionalNamesGiveWayToCatalogOrderAndExcerpts() {
+        val name = Entry("Coast.md", "", "Coast", "note", false, true)
+        val text = Entry("Map.md", "", "Map", "note", false, true)
+        val other = Entry("Coaster.md", "", "Coaster", "note", false, true)
+        val files = listOf(name, text, other).associateBy { it.path }
+        val hits = listOf(
+            RankedHit(text, 3.2f, "the coast", listOf(MatchRange(4u, 9u)), 100u),
+            RankedHit(name, 1.8f, "shore", emptyList(), 56u),
+        )
+        val partial = searchResults(files, hits, listOf(SearchRow(name), SearchRow(other)))
+        assertEquals(listOf(name, other, text), partial.map { it.entry })
+        val final = searchResults(files, hits)
+        assertEquals(hits, final.map { it.hit })
+        assertEquals(Passage(text.path, "coa", "the coast", "coast"), final.first().passage("coa"))
+    }
+}

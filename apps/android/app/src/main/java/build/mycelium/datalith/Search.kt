@@ -19,10 +19,11 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.animation.core.*
 import java.text.Normalizer
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 data class Passage(val path: String, val query: String, val snippet: String, val excerpt: String)
 
-private class SearchRow(val entry: Entry, val hit: RankedHit? = null) {
+internal class SearchRow(val entry: Entry, val hit: RankedHit? = null) {
     fun passage(query: String): Passage {
         val snippet = hit?.snippet.orEmpty()
         val match = hit?.highlights?.firstOrNull()
@@ -31,25 +32,38 @@ private class SearchRow(val entry: Entry, val hit: RankedHit? = null) {
     }
 }
 
-private suspend fun Folder.searchRows(term: String, publish: (List<SearchRow>) -> Unit) {
+internal fun searchResults(
+    files: Map<String, Entry>,
+    hits: List<RankedHit>,
+    partial: List<SearchRow>? = null,
+): List<SearchRow> {
+    val ranked = hits.mapNotNull { hit -> files[hit.item.path]?.let { SearchRow(it, hit) } }
+    if (partial == null) return ranked
+    val remaining = ranked.associateBy { it.entry.path }.toMutableMap()
+    return partial.filter { it.entry.path in files }.map { remaining.remove(it.entry.path) ?: it } + remaining.values
+}
+
+private suspend fun Folder.searchRows(term: String, previous: List<SearchRow>, publish: suspend (List<SearchRow>) -> Unit) {
     val index = files
-    val names = withContext(Dispatchers.Default) { searchNames(index.values.toList(), term) }
-    var seen: ULong? = null
-    while (true) {
-        val scanning = catalog.state() == IndexState.LOADING
+    var rows = previous
+    if (catalog.state() == IndexState.LOADING) {
+        rows = withContext(Dispatchers.Default) {
+            val names = searchNames(index.values.toList(), term).map { SearchRow(it) }
+            (previous.filter { it.entry.path in index } + names).distinctBy { it.entry.path }
+        }
+        if (catalog.state() == IndexState.LOADING && rows.isNotEmpty()) publish(rows)
+    }
+    var seen = 0uL
+    while (catalog.state() == IndexState.LOADING) {
         val revision = catalog.searchRevision()
-        if (!scanning || revision != seen) {
-            val rows = withContext(Dispatchers.IO) {
-                val ranked = catalog.searchAvailable(term).associateBy { it.item.path }.toMutableMap()
-                names.map { SearchRow(it, ranked.remove(it.path)) } +
-                    ranked.values.mapNotNull { hit -> index[hit.item.path]?.let { SearchRow(it, hit) } }
-            }
-            if (!scanning || rows.isNotEmpty() || revision > 0uL) publish(rows)
-            if (!scanning) return
+        if (revision != seen) {
+            rows = withContext(Dispatchers.IO) { searchResults(index, catalog.searchAvailable(term), rows) }
+            if (catalog.state() == IndexState.LOADING) publish(rows)
             seen = revision
         }
         delay(120)
     }
+    publish(withContext(Dispatchers.IO) { searchResults(index, catalog.search(term)) })
 }
 
 @Composable
@@ -63,32 +77,41 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
     val height by animateFloatAsState(if (raised || shortWindow) 1f else .5f, tween(300))
     val focus = remember { FocusRequester() }
     val term = query.text.trim()
-    var results by remember(folder) { mutableStateOf("" to emptyList<SearchRow>()) }
-    val (displayed, rows) = results
+    val state = remember(folder, term) { LazyListState() }
+    var rows by remember(folder, term) { mutableStateOf(emptyList<SearchRow>()) }
+    var submitted by remember(term) { mutableStateOf(false) }
     var error by remember(term) { mutableStateOf<String?>(null) }
     var loading by remember(term) { mutableStateOf(term.isNotEmpty()) }
-    fun open(row: SearchRow) = show(row.entry, row.passage(displayed))
+    fun open(row: SearchRow) = show(row.entry, row.passage(term))
+    fun submit() {
+        val first = rows.firstOrNull()
+        if (first != null) open(first) else submitted = loading
+    }
     LaunchedEffect(term, folder.entries, folder.catalogRevision) {
-        if (term.isEmpty()) {
-            results = "" to emptyList()
-            return@LaunchedEffect
-        }
+        if (term.isEmpty()) return@LaunchedEffect
         try {
             error = null
             loading = true
-            folder.searchRows(term) { results = term to it }
+            folder.searchRows(term, rows) { next ->
+                snapshotFlow { state.isScrollInProgress }.first { !it }
+                rows = next
+                if (submitted && next.isNotEmpty()) {
+                    submitted = false
+                    open(next.first())
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            results = term to emptyList()
+            rows = emptyList()
             error = e.vaultMessage()
         }
+        submitted = false
         loading = false
     }
     ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar,
         dragHandle = { if (!shortWindow || !WindowInsets.isImeVisible) BottomSheetDefaults.DragHandle() }) {
         Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height)) {
-            val state = remember(displayed) { LazyListState() }
             ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
                 TextField(query, {
                     query = it
@@ -97,7 +120,7 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                 }, Modifier.background(colors.surfaceBar).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
                     .centeredWidth().focusRequester(focus),
                     keyboardOptions = searchKeyboard,
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
                     singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
                     shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
                     trailingIcon = {
@@ -119,8 +142,8 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                         }
                     } else {
                         items(rows, key = { it.entry.path }) { row ->
-                            if (row.hit != null) SearchResult(row.hit, displayed) { open(row) }
-                            else NameResult(row.entry, displayed) { open(row) }
+                            if (row.hit != null) SearchResult(row.hit, term) { open(row) }
+                            else NameResult(row.entry, term) { open(row) }
                         }
                         if (rows.isEmpty()) item {
                             Box(Modifier.padding(horizontal = Tokens.marginAndroid)) {
