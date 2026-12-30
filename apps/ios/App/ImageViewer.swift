@@ -2,10 +2,10 @@ import SwiftUI
 
 /// Only the dimensions live as long as the folder. The bitmaps are released with their rows.
 final class ImageSizes {
-  @MainActor private var sizes: [String: CGSize] = [:]
-  @MainActor subscript(_ path: String) -> CGSize? {
-    get { sizes[path] }
-    set { sizes[path] = newValue }
+  @MainActor private var sizes: [Destination: CGSize] = [:]
+  @MainActor subscript(_ source: Destination) -> CGSize? {
+    get { sizes[source] }
+    set { sizes[source] = newValue }
   }
 }
 
@@ -17,37 +17,28 @@ extension EnvironmentValues {
 
 struct NoteImage: View {
   let target: String
-  let path: String?
+  let source: Destination
   let alt: String
-  @Environment(\.noteProvider) private var provider
   @Environment(\.imageSizes) private var imageSizes
-  @State private var bitmap: UIImage?
-  @State private var failed = false
+
   var body: some View {
-    if let bitmap {
-      ZoomableImage(bitmap: bitmap, label: alt.isEmpty ? target : alt)
-    } else if failed {
-      MissingImage(target: target)
-    } else {
-      placeholder.task(id: path) {
-        let data = await Task.detached { [provider, path] in
-          guard let path else { return Data() }
-          return (try? provider?.read(path: path)) ?? Data()
-        }.value
-        guard !Task.isCancelled else { return }
-        bitmap = UIImage(data: data)
-        if let path, let bitmap { imageSizes?[path] = bitmap.size }
-        failed = bitmap == nil
+    LoadedImage(source: source) { bitmap, failed in
+      if let bitmap {
+        ZoomableImage(bitmap: bitmap, label: alt.isEmpty ? target : alt)
+      } else if let size = imageSizes?[source] {
+        Color.clear.aspectRatio(size, contentMode: .fit).frame(maxWidth: size.width)
+          .overlay { status(failed) }
+      } else if case .external = source, !failed {
+        Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { ProgressView() }
+      } else {
+        status(failed)
       }
     }
   }
 
-  @ViewBuilder private var placeholder: some View {
-    if let path, let size = imageSizes?[path] {
-      Color.clear.aspectRatio(size, contentMode: .fit).frame(maxWidth: size.width)
-    } else {
-      ProgressView()
-    }
+  @ViewBuilder private func status(_ failed: Bool) -> some View {
+    if failed { MissingImage(target: target) }
+    else { ProgressView() }
   }
 }
 

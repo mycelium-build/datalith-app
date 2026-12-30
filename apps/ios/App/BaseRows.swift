@@ -184,7 +184,8 @@ struct BaseRows: View {
   private func cardBody(_ row: BaseRecord) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if data.cards?.imageProperty != nil {
-        CardCover(path: row.image?.path, contain: data.cards?.contain == true, canPreview: data.view.kind == .cards)
+        CardCover(source: row.image, contain: data.cards?.contain == true, canPreview: data.view.kind == .cards)
+          .id(row.image)
           .aspectRatio(CGFloat(max(0.25, data.cards?.aspectRatio ?? 1.5)), contentMode: .fit)
       }
       VStack(alignment: .leading, spacing: Tokens.fib5) {
@@ -201,36 +202,30 @@ struct BaseRows: View {
 }
 
 private struct CardCover: View {
-  let path: String?
+  let source: Destination?
   let contain: Bool
   let canPreview: Bool
   @Environment(\.imagePreview) private var preview
-  @Environment(\.noteProvider) private var provider
-  @State private var bitmap: UIImage?
 
   var body: some View {
-    Colors.hairline.overlay {
-      if let bitmap { Image(uiImage: bitmap).resizable().aspectRatio(contentMode: contain ? .fit : .fill) }
-    }.clipped()
-    .overlay {
-      if canPreview, let bitmap, let path {
-        GeometryReader { proxy in
-          let show = {
-            Feedback.lift()
-            preview.wrappedValue = ImagePreview(bitmap: bitmap, filename: (path as NSString).lastPathComponent,
-              source: proxy.frame(in: .global))
+    LoadedImage(source: source) { bitmap, _ in
+      Colors.hairline.overlay {
+        if let bitmap { Image(uiImage: bitmap).resizable().aspectRatio(contentMode: contain ? .fit : .fill) }
+      }.clipped()
+      .overlay {
+        if canPreview, let bitmap, let path = source?.url(target: nil)?.lastPathComponent {
+          GeometryReader { proxy in
+            let show = {
+              Feedback.lift()
+              preview.wrappedValue = ImagePreview(bitmap: bitmap, filename: path,
+                source: proxy.frame(in: .global))
+            }
+            Color.clear.contentShape(Rectangle())
+              .onLongPressGesture(perform: show)
+              .accessibilityAction(named: "View Cover", show)
           }
-          Color.clear.contentShape(Rectangle())
-            .onLongPressGesture(perform: show)
-            .accessibilityAction(named: "View Cover", show)
         }
       }
-    }
-    .task(id: path) {
-      bitmap = nil
-      guard let path else { return }
-      let data = await Task.detached { [provider] in try? provider?.read(path: path) }.value
-      if let data, !Task.isCancelled { bitmap = UIImage(data: data) }
     }
   }
 }

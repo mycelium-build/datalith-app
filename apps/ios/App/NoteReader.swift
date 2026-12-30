@@ -97,8 +97,8 @@ struct NoteText: View {
             if case .loading = media {
               ProgressView()
             } else {
-              NoteImage(target: run.target ?? run.value, path: media.path, alt: run.value)
-                .id(media.path)
+              NoteImage(target: run.target ?? run.value, source: media, alt: run.value)
+                .id(media)
             }
           } else {
             text(part)
