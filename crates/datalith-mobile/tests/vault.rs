@@ -3234,6 +3234,7 @@ fn check_saved_during_another_scan(data: &Path) {
 }
 
 fn check_concurrent_reopen(data: &Path) {
+    check_reuse_when_opening();
     check_progressive_scan();
     check_interrupted_batch(data);
     check_saved_during_another_scan(data);
@@ -4060,5 +4061,78 @@ fn check_interrupted_batch(data: &Path) {
         assert_eq!(c.search("forest").unwrap().len(), 1);
         assert!(c.search("old").unwrap().is_empty());
     }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_reuse_when_opening() {
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let dir = scratch("metadata-reuse");
+    let path = dir.join("Trees.md");
+    let set = |word, ns| {
+        fs::write(&path, word).unwrap();
+        fs::File::open(&path)
+            .unwrap()
+            .set_modified(
+                UNIX_EPOCH
+                    .checked_add(Duration::new(1_704_067_200, ns))
+                    .unwrap(),
+            )
+            .unwrap();
+    };
+    let reads = Arc::default();
+    let open = |weak, strong| {
+        let v = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                probe: Some(Arc::new(ReadProbe {
+                    weak,
+                    ..ReadProbe::default()
+                })),
+                revisions: strong,
+                reads: Arc::clone(&reads),
+                ..Directory::default()
+            }),
+            false,
+        ));
+        let c = v.clone().open_catalog("metadata-reuse").unwrap();
+        assert_eq!(wait(&c), IndexState::Ready);
+        (v, c)
+    };
+    set("pear", 100);
+    drop(open(true, false));
+    reads.store(0, Relaxed);
+    set("plum", 100);
+    let (vault, catalog) = open(true, false);
+    assert_eq!(reads.load(Relaxed), 0);
+    assert_eq!(catalog.verification_remaining().remaining, 0);
+    assert_eq!(catalog.search("pear").unwrap().len(), 1);
+    assert_eq!(vault.read_text("Trees.md".into()).unwrap(), "plum");
+    assert_eq!(catalog.search("plum").unwrap().len(), 1);
+    assert!(catalog.search("pear").unwrap().is_empty());
+    assert!(matches!(
+        vault.save("Trees.md".into(), "pear".into(), "lost"),
+        Err(VaultError::Conflict)
+    ));
+    drop(catalog);
+    set("kiwi", 200);
+    reads.store(0, Relaxed);
+    let (_, catalog) = open(true, false);
+    assert_eq!(reads.load(Relaxed), 1);
+    assert_eq!(catalog.search("kiwi").unwrap().len(), 1);
+    drop(catalog);
+    drop(open(true, true));
+    reads.store(0, Relaxed);
+    drop(open(true, true));
+    assert_eq!(reads.load(Relaxed), 0);
+    set("lime", 200);
+    let (_, catalog) = open(true, true);
+    assert_eq!(reads.swap(0, Relaxed), 1);
+    assert_eq!(catalog.search("lime").unwrap().len(), 1);
+    drop(catalog);
+    drop(open(false, false));
+    drop(open(false, false));
+    assert_eq!(reads.load(Relaxed), 2);
     fs::remove_dir_all(dir).unwrap();
 }

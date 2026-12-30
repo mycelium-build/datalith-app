@@ -1,7 +1,7 @@
 //! Low-priority verification after a fast provider refresh.
 use super::{
-    BTreeSet, Duration, MobileCatalog, MobileVault, Ordering, PathBuf, Sha256, Snapshot,
-    VaultError, Weak,
+    BTreeSet, Duration, MobileCatalog, MobileVault, Ordering, PathBuf, Revision, Sha256, Snapshot,
+    VaultError, Weak, racy,
 };
 use sha2::Digest;
 use std::time::Instant;
@@ -95,15 +95,82 @@ impl MobileCatalog {
             .lock()
             .map_err(|_| VaultError::Unavailable)?;
         state.started = false;
-        state.pending = std::mem::take(
+        let opened = std::mem::take(
             &mut self
-                .inventory
+                .priority
                 .lock()
                 .map_err(|_| VaultError::Unavailable)?
-                .verify,
+                .opened,
         );
+        let mut inventory = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
+        state.pending = std::mem::take(&mut inventory.verify);
+        for (path, hash) in opened {
+            if let Some(Some(Revision(_, _, None, Some(old), _))) = inventory.tracked.get(&path)
+                && hash != *old
+            {
+                state.pending.insert(path);
+            }
+        }
+        drop(inventory);
         state.schedule(&self.owner);
         drop(state);
+        Ok(())
+    }
+
+    pub(crate) fn opened_text(&self, path: &std::path::Path, body: &str) {
+        let hash: [u8; 32] = Sha256::digest(body).into();
+        if self.pending.lock().is_ok_and(|pending| {
+            if pending.is_some()
+                && let Ok(mut priority) = self.priority.lock()
+            {
+                priority.opened.insert(path.to_owned(), hash);
+                return true;
+            }
+            false
+        }) {
+            return;
+        }
+        if let Err(error) = self.compare_body(path, Some(hash), Some(body.to_owned())) {
+            self.update_failed(&error);
+        }
+    }
+
+    fn compare_body(
+        &self,
+        path: &std::path::Path,
+        hash: Option<[u8; 32]>,
+        body: Option<String>,
+    ) -> Result<(), VaultError> {
+        // Every foreground write invalidates the hint before releasing mutation.
+        // Never publish a stale read over a save or a newer refresh.
+        let hint = self
+            .inventory
+            .lock()
+            .map_err(|_| VaultError::Unavailable)?
+            .tracked
+            .get(path)
+            .cloned()
+            .flatten();
+        if let Some(Revision(size, time, None, Some(old), _)) = hint
+            && hash != Some(old)
+        {
+            let verified = body
+                .as_ref()
+                .filter(|s| usize::try_from(size).ok() == Some(s.len()))
+                .map(|_| (path, Revision(size, time, None, hash, racy(time))));
+            self.apply(
+                Vec::new(),
+                Snapshot::from([(
+                    path.to_owned(),
+                    super::ProviderFile {
+                        body,
+                        size_bytes: Some(size),
+                        modified_ns: Some(time),
+                    },
+                )]),
+                verified,
+            )?;
+        }
         Ok(())
     }
 
@@ -133,37 +200,15 @@ impl MobileCatalog {
                 return Ok(false);
             }
         }
-        // Every foreground write invalidates the hint before releasing mutation.
-        // Never publish a stale read over a save or a newer refresh.
-        let hint = self
-            .inventory
-            .lock()
-            .map_err(|_| VaultError::Unavailable)?
-            .tracked
-            .get(path)
-            .cloned()
-            .flatten();
-        if let Some((size, time, None, Some(old))) = hint
-            && hash != Some(old)
+        self.compare_body(path, hash, body)?;
+        if let Ok(mut inventory) = self.inventory.lock()
+            && let Some(Some(Revision(_, time, None, Some(old), recent))) =
+                inventory.tracked.get_mut(path)
+            && hash == Some(*old)
+            && !racy(*time)
         {
-            let verified = body
-                .as_ref()
-                .filter(|s| usize::try_from(size).ok() == Some(s.len()))
-                .map(|_| (path, (size, time, None, hash)));
-            self.apply(
-                Vec::new(),
-                Snapshot::from([(
-                    path.to_owned(),
-                    super::ProviderFile {
-                        body,
-                        size_bytes: Some(size),
-                        modified_ns: Some(time),
-                    },
-                )]),
-                verified,
-            )?;
+            *recent = false;
         }
-        drop(guard);
         let mut state = self
             .verification
             .lock()
@@ -175,10 +220,13 @@ impl MobileCatalog {
             let cursor = self.index.root().join("verification.cursor");
             if state.pending.is_empty() {
                 let _ = std::fs::remove_file(cursor);
+                drop(state);
+                self.finish_verification();
             } else {
                 let _ = std::fs::write(cursor, path.as_os_str().as_encoded_bytes());
             }
         }
+        drop(guard);
         Ok(true)
     }
 }

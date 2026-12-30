@@ -61,8 +61,9 @@ pub struct DocumentInfo {
     /// Opt in only when both exclusive sibling moves preserve exact spelling.
     #[uniffi(default = false)]
     pub can_rename_case: bool,
-    /// Size and modification time are hints only. With no trusted revision,
-    /// unchanged hints defer the byte check until after Ready.
+    /// Opt in to reuse by size and exact modification time when there is no
+    /// revision. Recent timestamps require a byte check. An older replacement
+    /// preserving both fields is discovered when opened. False forces a read.
     #[uniffi(default = false)]
     pub weak_metadata: bool,
 }
@@ -203,7 +204,15 @@ impl MobileVault {
     pub fn read_text(&self, path: String) -> Result<String, VaultError> {
         validate(&path)?;
         self.user_activity();
-        String::from_utf8(self.provider.read(path)?).map_err(|_| VaultError::Unavailable)
+        let text = String::from_utf8(self.provider.read(path.clone())?)
+            .map_err(|_| VaultError::Unavailable)?;
+        if let Ok(_guard) = self.mutation.try_lock() {
+            let path = std::path::PathBuf::from(path);
+            for catalog in self.catalogs() {
+                catalog.opened_text(&path, &text);
+            }
+        }
+        Ok(text)
     }
 
     /// # Errors

@@ -36,9 +36,24 @@ pub enum IndexState {
 
 // Older inventories can match rows that never received the provider timestamps.
 const CACHE_VERSION: u8 = 4;
-// Only a provider token can authorize reuse without a byte check. When
-// absent, keep a digest alongside the size and date for deferred comparison.
-type Revision = (u64, i64, Option<String>, Option<[u8; 32]>);
+// Retain the risk of a same-tick edit across interruptions, even if a later
+// batch commits well after this file was read. Older caches lack the last flag.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Revision(
+    u64,
+    i64,
+    Option<String>,
+    Option<[u8; 32]>,
+    #[serde(default)] bool,
+);
+
+fn racy(time: i64) -> bool {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .is_none_or(|now| now.saturating_sub(time) <= 2_000_000_000)
+}
 type Versions = HashMap<PathBuf, Option<Revision>>;
 
 #[derive(Default)]
@@ -54,6 +69,7 @@ struct Inventory {
 struct Priority {
     paths: Vec<PathBuf>,
     interaction: Option<Instant>,
+    opened: HashMap<PathBuf, [u8; 32]>,
 }
 
 impl Priority {
@@ -210,11 +226,15 @@ impl MobileVault {
             }
             if FileKind::for_path(Path::new(&path)).is_some() {
                 let revision = match (entry.size_bytes, entry.modified_ns, entry.revision) {
-                    (Some(size), Some(time), Some(id)) if time > 0 && !id.is_empty() => {
-                        Some((size, time, Some(id), None))
-                    }
+                    (size, time, Some(id)) if !id.is_empty() => Some(Revision(
+                        size.unwrap_or(u64::MAX),
+                        time.unwrap_or_default(),
+                        Some(id),
+                        None,
+                        false,
+                    )),
                     (Some(size), Some(time), None) if time > 0 && entry.weak_metadata => {
-                        Some((size, time, None, None))
+                        Some(Revision(size, time, None, None, racy(time)))
                     }
                     _ => None,
                 };
@@ -251,27 +271,7 @@ impl MobileVault {
         let inventory = &catalog.inventory;
         let (mut seen, mut listed) = self.scan_listing(inventory)?;
         catalog.check_active()?;
-        let mut waiting = BTreeSet::new();
-        for (path, revision) in &mut seen.tracked {
-            let name = path.to_string_lossy();
-            if seen.skipped.contains(name.as_ref()) {
-                files.insert(path.clone(), listed.remove(path).unwrap_or_default());
-                *revision = None;
-            } else if let Some((size, time, None, digest)) = revision
-                && let Some(Some((old_size, old_time, None, Some(hash)))) = previous.get(path)
-                && size == old_size
-                && time == old_time
-            {
-                *digest = Some(*hash);
-                seen.verify.insert(path.clone());
-            } else if revision.is_none() || previous.get(path) != Some(revision) {
-                if FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search) {
-                    waiting.insert(path.clone());
-                } else {
-                    files.insert(path.clone(), listed.remove(path).unwrap_or_default());
-                }
-            }
-        }
+        let mut waiting = seen.reads_for(previous, &mut listed, &mut files);
         let cancelled = catalog.cancelled.clone();
         let receiver = self.read_batch(
             &waiting,
@@ -309,8 +309,8 @@ impl MobileVault {
             }
             if let Some(revision) = seen.tracked.get_mut(&path) {
                 match (revision.as_mut(), &body) {
-                    (Some((size, _, token, digest)), Some(text))
-                        if usize::try_from(*size).ok() == Some(text.len()) =>
+                    (Some(Revision(size, _, token, digest, _)), Some(text))
+                        if token.is_some() || usize::try_from(*size).ok() == Some(text.len()) =>
                     {
                         if token.is_none() {
                             *digest = Some(Sha256::digest(text).into());
@@ -385,6 +385,45 @@ impl MobileVault {
 }
 
 impl Inventory {
+    fn reads_for(
+        &mut self,
+        previous: &Versions,
+        listed: &mut Snapshot,
+        files: &mut Snapshot,
+    ) -> BTreeSet<PathBuf> {
+        let mut waiting = BTreeSet::new();
+        for (path, revision) in &mut self.tracked {
+            let name = path.to_string_lossy();
+            if self.skipped.contains(name.as_ref()) {
+                files.insert(path.clone(), listed.remove(path).unwrap_or_default());
+                *revision = None;
+            } else if let Some(Revision(_, _, Some(id), _, _)) = revision
+                && let Some(Some(Revision(_, _, Some(old), _, _))) = previous.get(path)
+                && id == old
+            {
+                *revision = previous.get(path).cloned().flatten();
+            } else if let Some(Revision(size, time, None, digest, recent)) = revision
+                && let Some(Some(Revision(old_size, old_time, None, Some(hash), risky))) =
+                    previous.get(path)
+                && size == old_size
+                && time == old_time
+            {
+                *recent |= *risky;
+                *digest = Some(*hash);
+                if *recent {
+                    self.verify.insert(path.clone());
+                }
+            } else if revision.is_none() || previous.get(path) != Some(revision) {
+                if FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search) {
+                    waiting.insert(path.clone());
+                } else {
+                    files.insert(path.clone(), listed.remove(path).unwrap_or_default());
+                }
+            }
+        }
+        waiting
+    }
+
     fn record(&mut self, removed: &[PathBuf], files: &Snapshot) {
         for path in removed {
             self.tracked.remove(path);
@@ -454,7 +493,7 @@ impl MobileVault {
             pending: Mutex::new(Some(Snapshot::new())),
             priority: Arc::new(Mutex::new(Priority {
                 paths: paths.into_iter().rev().map(PathBuf::from).collect(),
-                interaction: None,
+                ..Priority::default()
             })),
             cancelled: Arc::default(),
             revision: AtomicU64::default(),

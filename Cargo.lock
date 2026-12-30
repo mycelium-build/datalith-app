@@ -2065,6 +2065,7 @@ dependencies = [
  "datalith-vault",
  "icu_normalizer",
  "percent-encoding",
+ "serde",
  "serde_json",
  "sha2",
  "txtodo",
