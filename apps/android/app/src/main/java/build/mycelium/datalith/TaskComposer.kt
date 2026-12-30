@@ -235,7 +235,12 @@ private fun TaskChips(
             val labels = Option.entries.map { it.label(fields) }
             val total = labels.sumOf { measurer.measure(it, style).size.width }
             val space = with(LocalDensity.current) { (maxWidth - total.toDp() - 18.dp) / 8 }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val paired = largeInterfaceText
+            FlowRow(
+                if (paired) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+                maxItemsInEachRow = if (paired) 2 else Int.MAX_VALUE,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Option.entries.forEachIndexed { index, option ->
                     var rect by remember { mutableStateOf(0f to 0) }
                     val selected = option.value(fields).isNotEmpty()
@@ -243,9 +248,9 @@ private fun TaskChips(
                     FilterChip(selected = selected, onClick = { last = option; origin = rect; open(option) },
                         label = { Text(labels[index], Modifier.clearAndSetSemantics {}, style = style, maxLines = 1) },
                         shape = RoundedCornerShape(if (selected) 12.dp else 22.dp), border = null,
-                        contentPadding = PaddingValues(horizontal = (space - 8.dp).coerceAtLeast(0.dp)),
+                        contentPadding = PaddingValues(horizontal = if (paired) 0.dp else (space - 8.dp).coerceAtLeast(0.dp)),
                         colors = taskChipColors(priority).copy(containerColor = fill),
-                        modifier = Modifier.heightIn(min = 44.dp).onGloballyPositioned {
+                        modifier = (if (paired) Modifier.weight(1f) else Modifier).heightIn(min = 44.dp).onGloballyPositioned {
                             rect = it.positionInRoot().x to it.size.width
                         }.semantics { contentDescription = if (selected) option.label + " " + labels[index] else option.label }
                             .reveal(index, 300, 70, 30))
