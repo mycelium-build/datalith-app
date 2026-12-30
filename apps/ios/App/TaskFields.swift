@@ -30,13 +30,7 @@ struct TaskFields {
   }
 
   func line(in source: String) -> UInt64? {
-    if original.utf8.elementsEqual(source.utf8) { return row.line }
-    let before = original.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-    let target = before[Int(row.line)]
-    guard before.count(where: { $0.utf8.elementsEqual(target.utf8) }) == 1 else { return nil }
-    let after = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-    let matches = after.indices.filter { after[$0].utf8.elementsEqual(target.utf8) }
-    return matches.count == 1 ? UInt64(matches[0]) : nil
+    unchangedTaskLine(original: original, line: row.line, source: source)
   }
 
   func deletion(in source: String) -> TaskDeletion? {
