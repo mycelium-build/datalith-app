@@ -548,9 +548,18 @@ impl MobileCatalog {
     pub(crate) fn link_paths(&self) -> crate::files::LinkPaths {
         use crate::files::LinkPaths;
         if self.session.is_some() {
+            let loading = self.state() == IndexState::Loading;
             return self.inventory.lock().map_or_else(
                 |_| LinkPaths::default(),
                 |inventory| {
+                    if loading && let Some(entries) = &inventory.tree {
+                        return LinkPaths::new(
+                            entries
+                                .iter()
+                                .filter(|e| !e.folder)
+                                .map(|e| e.path.as_str()),
+                        );
+                    }
                     LinkPaths::new(inventory.tracked.keys().filter_map(|path| path.to_str()))
                 },
             );
@@ -805,6 +814,12 @@ impl MobileCatalog {
     pub fn cancel_scan(&self) {
         self.cancelled.store(true, Ordering::Release);
         let _ = self.cancel_verification();
+    }
+
+    /// Link resolution needs the complete list of names, not the text index.
+    #[must_use]
+    pub fn awaiting_listing(&self) -> bool {
+        self.state() == IndexState::Loading && self.inventory.lock().is_ok_and(|i| i.tree.is_none())
     }
 
     #[must_use]

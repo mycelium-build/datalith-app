@@ -261,7 +261,10 @@ impl MobileCatalog {
                 PropertyValue::Scalar(FrontmatterValue::Link { target, .. }) => Some(target),
                 _ => None,
             });
-        let state = self.state();
+        let state = match self.state() {
+            IndexState::Loading if !self.awaiting_listing() => IndexState::Ready,
+            state => state,
+        };
         let paths = std::cell::OnceCell::new();
         properties
             .chain(doc.positions.targets.iter().map(|(s, _)| s))
