@@ -160,6 +160,7 @@ final class GraphSurface: UIView {
   private func updateCamera(_ step: GraphStep, first: Bool) {
     var area = bounds.inset(by: safeAreaInsets)
     if input?.finding == true { area.size.height = max(1, area.height - 116) }
+    motion.resize(from: lastArea, to: area)
     names.area = area
     defer { lastArea = area }
     if let input, fitID != input.fit {
@@ -213,7 +214,7 @@ final class GraphSurface: UIView {
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-    if !positions.isEmpty { motion.stop() }
+    if !positions.isEmpty { motion.stop(keepFraming: true) }
     super.touchesBegan(touches, with: event)
   }
 

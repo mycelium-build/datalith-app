@@ -41,11 +41,19 @@ struct GraphMotion {
   private(set) var includeAll = false
   var moving: Bool { target != nil || velocity != .zero }
 
-  mutating func stop() {
+  mutating func resize(from old: CGRect, to new: CGRect) {
+    guard !old.isEmpty, old != new else { return }
+    let delta = GraphPoint(Float(new.midX - old.midX), Float(new.midY - old.midY))
+    camera.center += delta
+    target?.center += delta
+    flight?.from.center += delta
+  }
+
+  mutating func stop(keepFraming: Bool = false) {
     target = nil
     flight = nil
     velocity = .zero
-    fitting = false
+    if !keepFraming { fitting = false }
   }
 
   mutating func frame(_ view: GraphViewpoint, immediate: Bool) {

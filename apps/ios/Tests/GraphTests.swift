@@ -46,3 +46,21 @@ import Testing
   fade.set(true, at: 1, reduced: true)
   #expect(fade.value(at: 1) == 1)
 }
+
+@Test func graphResizePreservesTheCurrentAndDestinationWorldPoints() {
+  let small = CGRect(x: 0, y: 0, width: 402, height: 330)
+  let large = CGRect(x: 0, y: 0, width: 874, height: 690)
+  var motion = GraphMotion()
+  motion.camera = GraphViewpoint(zoom: 2, center: GraphPoint(201, 165), origin: GraphPoint(12, 16))
+  let target = GraphViewpoint(zoom: 3, center: GraphPoint(201, 165), origin: GraphPoint(23, 42))
+  motion.fly(to: target, reduced: false)
+  motion.resize(from: small, to: large)
+  let center = GraphPoint(437, 345)
+  #expect(motion.camera.world(center) == GraphPoint(12, 16))
+  motion.advance(0, reduced: false)
+  #expect(motion.camera.world(center) == GraphPoint(12, 16))
+  motion.advance(.infinity, reduced: false)
+  #expect(motion.camera.world(center) == GraphPoint(23, 42))
+  motion.resize(from: large, to: small)
+  #expect(motion.camera == target)
+}
