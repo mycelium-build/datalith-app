@@ -200,10 +200,7 @@ impl MobileVault {
         Ok(receiver)
     }
 
-    fn scan_listing(
-        &self,
-        inventory: &Mutex<Inventory>,
-    ) -> Result<(Inventory, Snapshot), VaultError> {
+    fn scan_listing(&self, catalog: &MobileCatalog) -> Result<(Inventory, Snapshot), VaultError> {
         let mut listed = Snapshot::new();
         let mut seen = Inventory::default();
         let mut names = Vec::new();
@@ -256,8 +253,17 @@ impl MobileVault {
             }
             names.push(path);
         }
-        inventory.lock().map_err(|_| VaultError::Unavailable)?.tree =
-            Some(file_tree(names, folders));
+        let tree = file_tree(names, folders);
+        catalog.publish_inventory(Inventory {
+            tracked: seen
+                .tracked
+                .keys()
+                .cloned()
+                .map(|path| (path, None))
+                .collect(),
+            tree: Some(tree),
+            ..Inventory::default()
+        })?;
         Ok((seen, listed))
     }
 
@@ -268,8 +274,7 @@ impl MobileVault {
         mut commit: impl FnMut(Snapshot, &Versions) -> Result<(), VaultError>,
     ) -> Result<(), VaultError> {
         let mut files = Snapshot::new();
-        let inventory = &catalog.inventory;
-        let (mut seen, mut listed) = self.scan_listing(inventory)?;
+        let (mut seen, mut listed) = self.scan_listing(catalog)?;
         catalog.check_active()?;
         let mut waiting = seen.reads_for(previous, &mut listed, &mut files);
         let cancelled = catalog.cancelled.clone();
@@ -336,11 +341,7 @@ impl MobileVault {
             }
         }
         commit(files, &seen.tracked)?;
-        let mut current = inventory.lock().map_err(|_| VaultError::Unavailable)?;
-        seen.tree = current.tree.take();
-        *current = seen;
-        drop(current);
-        Ok(())
+        catalog.publish_inventory(seen)
     }
 
     pub(crate) fn catalogs(&self) -> Vec<Arc<MobileCatalog>> {
@@ -545,21 +546,29 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
     })
 }
 impl MobileCatalog {
+    // A provider listing can predate an app write. Publish names and later revisions
+    // under the same lock order as update, keeping those newer paths visible throughout.
+    fn publish_inventory(&self, mut seen: Inventory) -> Result<(), VaultError> {
+        let pending = self.pending.lock().map_err(|_| VaultError::Unavailable)?;
+        let mut current = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
+        if let Some(changes) = pending.as_ref() {
+            seen.record(&[], changes);
+        }
+        drop(pending);
+        if seen.tree.is_none() {
+            seen.tree = current.tree.take();
+        }
+        *current = seen;
+        drop(current);
+        Ok(())
+    }
+
     pub(crate) fn link_paths(&self) -> crate::files::LinkPaths {
         use crate::files::LinkPaths;
         if self.session.is_some() {
-            let loading = self.state() == IndexState::Loading;
             return self.inventory.lock().map_or_else(
                 |_| LinkPaths::default(),
                 |inventory| {
-                    if loading && let Some(entries) = &inventory.tree {
-                        return LinkPaths::new(
-                            entries
-                                .iter()
-                                .filter(|e| !e.folder)
-                                .map(|e| e.path.as_str()),
-                        );
-                    }
                     LinkPaths::new(inventory.tracked.keys().filter_map(|path| path.to_str()))
                 },
             );
@@ -631,6 +640,9 @@ impl MobileCatalog {
         if let Ok(mut pending) = self.pending.lock()
             && let Some(queue) = pending.as_mut()
         {
+            if let Ok(mut inventory) = self.inventory.lock() {
+                inventory.record(&removed, &changes);
+            }
             queue.extend(changes);
             return;
         }
