@@ -74,3 +74,19 @@ import UIKit
   #expect(visible.count < 60)
   #expect(visible.allSatisfy { $0.indexPath.section == 1 || $0.indexPath.section == 3 })
 }
+
+@MainActor @Test func openingViewOptionsBuildsOneDeferredListPerColumnAndNoFilterValues() async throws {
+  let catalog = try documentationCatalog()
+  let source = "views:\n  - type: table\n    name: Notes\n    order: [file.name, file.folder]\n"
+  let request = catalog.baseView(source: source, selectedName: nil)
+  while request.state() == .loading { try await Task.sleep(for: .milliseconds(5)) }
+  let data = try #require(BaseSnapshot(request))
+  #expect(!data.rows.isEmpty)
+  let menu = BaseMenu(data: data, options: .constant(BaseOptions()), find: {}, yaml: {}, writable: false).menu
+  let filter = try #require(menu.children.first as? UIMenu)
+  let columns = filter.children.compactMap { $0 as? UIMenu }
+  #expect(columns.map(\.title) == data.info.columns.map(\.label))
+  let entries = columns.flatMap(\.children)
+  #expect(entries.count == 2)
+  #expect(entries.allSatisfy { $0 is UIDeferredMenuElement })
+}
