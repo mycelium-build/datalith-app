@@ -7,9 +7,6 @@ final class CloudDownloads {
   private let paths: [String]
   private let batch: DownloadBatch
   private let catalog: MobileCatalog?
-  private let listing: FolderProvider?
-  private var transfer: CloudDownloads?
-  private var listed = false
   @ObservationIgnored private var pending: Set<String>
   @ObservationIgnored private var background: Task<Void, Never>?
   @ObservationIgnored private var foreground: Task<Void, Error>?
@@ -23,9 +20,7 @@ final class CloudDownloads {
   var busy: Bool { running || indexing }
   var needsIndex: Bool { incomplete || indexing }
 
-  nonisolated init(paths: [String], total: Int, batch: DownloadBatch, catalog: MobileCatalog? = nil,
-    listing: FolderProvider? = nil) {
-    self.listing = listing
+  nonisolated init(paths: [String], total: Int, batch: DownloadBatch, catalog: MobileCatalog? = nil) {
     self.paths = paths
     self.total = total
     self.batch = batch
@@ -73,23 +68,8 @@ final class CloudDownloads {
     update()
   }
 
-  func handOff(to queue: CloudDownloads?) {
-    transfer = queue
-    listed = true
-  }
-
   func prioritize(_ path: String) async throws {
     try Task.checkCancellation()
-    if let listing {
-      if await listing.available(path) { return }
-      // A cached name can be tapped before the provider has identified its placeholders.
-      while !listed {
-        if paused || catalog?.state() == .error { throw VaultError.Unavailable }
-        try await Task.sleep(for: .milliseconds(50))
-      }
-      try await transfer?.prioritize(path)
-      return
-    }
     guard pending.contains(path) else { return }
     foreground?.cancel()
     failed.remove(path)

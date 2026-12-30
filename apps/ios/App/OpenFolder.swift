@@ -6,6 +6,8 @@ private final class FolderListing: Sendable {
   private struct State {
     var rows: [Entry] = []
     var cancelled = false
+    var finished = false
+    var downloads: CloudDownloads?
   }
   private let state = Mutex(State())
 
@@ -22,6 +24,25 @@ private final class FolderListing: Sendable {
 
   func drain() -> [Entry] {
     state.withLock { value in defer { value.rows = [] }; return value.rows }
+  }
+
+  func finish(_ queue: () -> CloudDownloads?) -> CloudDownloads? {
+    state.withLock {
+      if !$0.finished {
+        $0.rows = []
+        $0.downloads = queue()
+        $0.finished = true
+      }
+      return $0.downloads
+    }
+  }
+
+  func waitForDownloads(_ catalog: MobileCatalog) async throws -> CloudDownloads? {
+    while !state.withLock({ $0.finished }) {
+      if state.withLock({ $0.cancelled }) || catalog.state() == .error { throw VaultError.Unavailable }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    return state.withLock { $0.downloads }
   }
 
   func cancel() { state.withLock { $0.cancelled = true } }
@@ -62,8 +83,15 @@ struct OpenFolder: Sendable {
     catalog = try vault.openPrioritized(identity: root.standardizedFileURL.path, paths: priority ?? [])
     if priority == nil {
       while !listingFinished { try await nextListing() }
-    } else if streamDownloads {
-      downloads = CloudDownloads(paths: [], total: 0, batch: provider.downloads, catalog: catalog, listing: provider)
+    }
+  }
+
+  func prioritize(_ path: String) async throws {
+    if let listing, streamDownloads {
+      if await provider.available(path) { return }
+      try await listing.waitForDownloads(catalog)?.prioritize(path)
+    } else {
+      try await downloads?.prioritize(path)
     }
   }
 
@@ -85,9 +113,6 @@ struct OpenFolder: Sendable {
   @concurrent mutating func nextListing() async throws {
     guard let listing else { return }
     if let tree = catalog.scanTree() {
-      let queue = streamDownloads ? Self.queue(tree, provider, catalog) : nil
-      await downloads?.handOff(to: queue)
-      downloads = queue
       try refresh(tree)
       return
     }
@@ -118,7 +143,9 @@ struct OpenFolder: Sendable {
 
   mutating func refresh(_ tree: [Entry]? = nil) throws {
     let entries = try (tree ?? vault.entries()).filter { $0.folder || $0.readable || $0.icon == "image" }
-    _ = listing?.drain()
+    if let listing, streamDownloads {
+      downloads = listing.finish { Self.queue(entries, provider, catalog) }
+    }
     listing = nil
     revision = UUID()
     children = Dictionary(grouping: entries, by: \.parent)
@@ -143,6 +170,11 @@ final class FolderIndex {
 
   func replace(_ folder: OpenFolder) {
     refreshing?.cancel()
+    install(folder)
+  }
+
+  private func install(_ folder: OpenFolder) {
+    if !current.listingFinished && folder.listingFinished { folder.downloads?.start() }
     current = folder
   }
 
@@ -199,11 +231,8 @@ final class FolderIndex {
     while !Task.isCancelled, !current.listingFinished {
       do {
         if next.revision != current.revision {
-          current = next
-          if next.listingFinished {
-            next.downloads?.start()
-            return
-          }
+          install(next)
+          if next.listingFinished { return }
           try await Task.sleep(for: .milliseconds(100))
         }
         try await next.nextListing()
@@ -244,17 +273,17 @@ final class FolderIndex {
     // The iCloud file presenter checks for conflicts before updating the selected document.
     if watching, current.provider.inICloud, let entry = navigation.document?.entry { opened.remove(entry.path) }
     refreshing = Task { [current, opened] in
+      while current.catalog.state() == .loading {
+        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+      }
       let result = await Task.detached {
         var next = FileChange.Result(folder: current)
-        while current.catalog.state() == .loading {
-          try? await Task.sleep(for: .milliseconds(100))
-        }
         guard let tree = try? current.catalog.refreshTree() else { return next }
         try? next.reload(opened, tree: tree)
         return next
       }.value
       guard !Task.isCancelled else { return }
-      self.current = result.folder
+      install(result.folder)
       current.downloads?.indexed()
       for document in result.documents.values { navigation.update(document) }
       draft?.checkForChanges()

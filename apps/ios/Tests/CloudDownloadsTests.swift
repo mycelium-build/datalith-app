@@ -155,3 +155,55 @@ import Testing
   queue.indexed()
   #expect(!queue.busy)
 }
+
+@MainActor @Test(arguments: [true, false])
+func externalChangesSurviveAnActionDuringListing(create: Bool) async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  let sub = root.appending(path: "Later")
+  try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data("first".utf8).write(to: root.appending(path: "First.md"))
+  try Data("last".utf8).write(to: sub.appending(path: "Last.md"))
+  let gate = DispatchSemaphore(value: 0)
+  let blocked = Mutex(true)
+  let provider = try FolderProvider(root: root) { file, _ in
+    if file.lastPathComponent == "Last.md", blocked.withLock({ $0 }) {
+      _ = gate.wait(timeout: .now() + 5)
+    }
+    return false
+  }
+  defer { gate.signal() }
+  var opening = try await OpenFolder(root: root, provider: provider, streamDownloads: true, priority: [])
+  for _ in 0..<40 where opening.files["First.md"] == nil { try await opening.nextListing() }
+  try #require(!opening.listingFinished && opening.files["First.md"] != nil)
+  let index = FolderIndex(opening)
+  let navigation = ReaderNavigation()
+  let folder = opening
+  let change = Task.detached { try create ? FileChange.create("", .newNote, "Garden").execute(in: folder, opened: []) : nil }
+  blocked.withLock { $0 = false }
+  gate.signal()
+  if let result = try await change.value {
+    index.replace(result.folder)
+    #expect(index.current.files["Garden.md"] != nil)
+  } else {
+    try await folder.prepareSearch()
+    index.refresh(navigation, excluding: nil)
+  }
+  for _ in 0..<100 where !index.current.listingFinished || folder.catalog.state() == .loading {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  try #require(index.current.listingFinished)
+  #expect(index.current.downloads == nil)
+  let observer = Task { await index.observe(navigation) { nil } }
+  defer { observer.cancel() }
+  try await Task.sleep(for: .milliseconds(100))
+  let outside = try FolderProvider(root: root)
+  try await Task.detached {
+    try outside.create(path: "Outside.md", folder: false, data: Data("orchardmarker".utf8))
+  }.value
+  for _ in 0..<150 where index.current.files["Outside.md"] == nil {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  #expect(index.current.files["Outside.md"] != nil)
+  #expect(try folder.catalog.search(query: "orchardmarker").count == 1)
+}

@@ -158,7 +158,7 @@ final class ReaderNavigation {
   }
 
   private func read(_ entry: Entry, in folder: OpenFolder) async throws -> OpenDocument {
-    try await folder.downloads?.prioritize(entry.path)
+    try await folder.prioritize(entry.path)
     try Task.checkCancellation()
     return try await Task.detached { try OpenDocument(entry: entry, folder: folder) }.value
   }
