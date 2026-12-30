@@ -77,6 +77,7 @@ struct NoteScreen: View {
   @State private var query = ""
   @State private var matches = ReadingMatches()
   @State private var highlighted: Int?
+  @State private var line = ReadingLine()
 
   var body: some View {
     let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + layout.tabRowHeight
@@ -134,13 +135,11 @@ struct NoteScreen: View {
     } action: { _, offset in
       moved(offset)
     }
-    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in
-      if position.isPositionedByUser, let id = position.viewID(type: Int.self) {
-        var anchored = position
-        anchored.scrollTo(id: id, anchor: .top)
-        onScroll(anchored)
-      }
+    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, width in
+      line.resized(width)
+      keepLine()
     }
+    .onChange(of: position) { _, next in line.placed(next) }
     .contentMargins(.top, margin, for: .scrollContent)
     .contentMargins(.top, layout.insets.top, for: .scrollIndicators)
     .contentMargins(.bottom, layout.insets.bottom, for: .scrollIndicators)
@@ -155,9 +154,21 @@ struct NoteScreen: View {
     if offset == 0 || position.viewID(type: Int.self) == nil { onPlace(.offset(offset)) }
   }
 
+  private func track(_ row: ReadingLine.Row?) {
+    guard !onTop else { return }
+    // Lazy stacks estimate earlier rows. Restore the visible paragraph at its own anchor.
+    if let row, row.first { onPlace(.paragraph(row.paragraph, anchor: row.travel > 0 ? row.top / row.travel : 0)) }
+    if let row { line.moved(row) }
+    keepLine()
+  }
+
+  private func keepLine() {
+    if !onTop, let place = line.correction() { onScroll(place) }
+  }
+
   private func scroll(_ top: CGFloat) -> DocumentScroll {
     let canFind = !finding && document.headings != nil
-    return DocumentScroll(phone: layout.phone, searchTop: canFind ? top : nil, hideBars: hideBars) {
+    return DocumentScroll(phone: layout.phone, searchTop: canFind ? top : nil, hideBars: hideBars, onDrag: line.release) {
       finding = true
     }
   }
@@ -220,15 +231,8 @@ struct NoteScreen: View {
           .environment(\.readingMarks, matches.marks(index))
           .passageHighlight(highlighted == index)
           .id(index)
-          .onGeometryChange(for: CGFloat?.self) { proxy in
-            let frame = proxy.frame(in: .named(viewport))
-            guard frame.minY <= top, frame.maxY + Tokens.fib13 > top else { return nil }
-            // Lazy stacks estimate earlier rows. Restore the visible paragraph at its own anchor.
-            let travel = layout.fullHeight - top - frame.height
-            return travel > 0 ? (frame.minY - top) / travel : 0
-          } action: { anchor in
-            if !onTop, let anchor { onPlace(.paragraph(index, anchor: anchor)) }
-          }
+          .modifier(LineTracking(line: line, paragraph: reading.paragraphs[index], index: index, viewport: viewport, top: top,
+            height: layout.fullHeight - top) { row in track(row) })
       }
     case .text(let source):
       Text(source).textStyle(.body)
