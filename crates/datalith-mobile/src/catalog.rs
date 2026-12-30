@@ -286,6 +286,7 @@ impl MobileVault {
             move || !cancelled.load(Ordering::Acquire),
         )?;
         let mut threshold = 32;
+        let mut interval = Duration::from_secs(1);
         let mut text_count = 0usize;
         let mut started = Instant::now();
         let mut bytes = 0usize;
@@ -331,10 +332,11 @@ impl MobileVault {
             if !waiting.is_empty()
                 && (bytes >= BATCH_BYTES
                     || text_count >= threshold
-                    || started.elapsed() >= Duration::from_secs(1))
+                    || started.elapsed() >= interval)
             {
                 commit(std::mem::take(&mut files), &seen.tracked)?;
                 threshold = 2048;
+                interval = interval.saturating_mul(2).min(Duration::from_secs(8));
                 text_count = 0;
                 bytes = 0;
                 started = Instant::now();
