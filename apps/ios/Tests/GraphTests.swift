@@ -64,3 +64,22 @@ import Testing
   motion.resize(from: large, to: small)
   #expect(motion.camera == target)
 }
+
+@Test func graphRefreshPreservesOnlyAnIdenticalView() async throws {
+  let catalog = try documentationCatalog()
+  func load(_ name: String, previous: BaseSnapshot? = nil, filter: String = "") async throws -> BaseSnapshot {
+    let source = filter + "views:\n  - type: graph\n    name: \(name)\n"
+    let request = catalog.graphView(source: source, selectedName: name)
+    while request.state() == .loading { try await Task.sleep(for: .milliseconds(5)) }
+    return try #require(BaseSnapshot(request, previous: previous))
+  }
+  let first = try await load("Notes")
+  let graph = try #require(first.graph)
+  #expect(!graph.model.nodes.isEmpty)
+  let refreshed = try await load("Notes", previous: first)
+  #expect(refreshed.graph === graph)
+  let other = try await load("Links", previous: first)
+  #expect(other.graph !== graph)
+  let filtered = try await load("Notes", previous: first, filter: "filters: 'file.name == \"missing\"'\n")
+  #expect(filtered.graph !== graph)
+}

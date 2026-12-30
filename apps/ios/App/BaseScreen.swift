@@ -221,7 +221,7 @@ struct BaseScreen: View {
       try? await Task.sleep(for: .milliseconds(35))
     }
     if Task.isCancelled { request.cancel(); return }
-    let result = await Task.detached { BaseSnapshot(request) }.value
+    let result = await Task.detached { [data] in BaseSnapshot(request, previous: data) }.value
     if Task.isCancelled { request.cancel(); return }
     moving = false
     if let result { place.load(columns: result.info.columns.map(\.source)) }
