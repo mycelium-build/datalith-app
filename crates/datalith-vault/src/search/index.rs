@@ -41,6 +41,34 @@ fn writer(index: &Index) -> tantivy::Result<IndexWriter<TantivyDocument>> {
     }
 }
 
+fn is_delete_bitmap(path: &Path) -> bool {
+    let Some((segment, stamp)) = path
+        .to_str()
+        .and_then(|name| name.strip_suffix(".del")?.split_once('.'))
+    else {
+        return false;
+    };
+    tantivy::index::SegmentId::from_uuid_string(segment).is_ok() && stamp.parse::<u64>().is_ok()
+}
+
+fn write_index(
+    index: &Index,
+    mut update: impl FnMut(&mut IndexWriter<TantivyDocument>) -> tantivy::Result<()>,
+) -> tantivy::Result<()> {
+    use tantivy::{TantivyError, directory::error::OpenWriteError};
+
+    match update(&mut writer(index)?) {
+        Err(TantivyError::OpenWriteError(OpenWriteError::FileAlreadyExists(path)))
+            if is_delete_bitmap(&path) => {}
+        result => return result,
+    }
+    // A commit interrupted before meta.json was published can leave a bitmap
+    // at the next opstamp. Collect only unreferenced files under the writer lock.
+    let mut fresh = writer(index)?;
+    fresh.garbage_collect_files().wait()?;
+    update(&mut fresh)
+}
+
 impl Indexer {
     pub(crate) fn apply(&self, removed: &[PathBuf], changed: &[PathBuf]) -> tantivy::Result<()> {
         self.apply_snapshot(removed, changed, None)
@@ -52,29 +80,29 @@ impl Indexer {
         changed: &[PathBuf],
         snapshot: Option<&source::Snapshot>,
     ) -> tantivy::Result<()> {
-        let mut writer = writer(&self.index)?;
-        for path in removed.iter().chain(changed) {
-            writer.delete_term(Term::from_field_text(
+        write_index(&self.index, |writer| {
+            for path in removed.iter().chain(changed) {
+                writer.delete_term(Term::from_field_text(
+                    self.path_field,
+                    &path.to_string_lossy(),
+                ));
+            }
+            let files = changed
+                .iter()
+                .filter(|path| is_indexable(path, &self.file_types))
+                .filter_map(|path| fingerprint(path, snapshot).map(|fp| (path.clone(), fp)))
+                .collect();
+            add_files(
+                writer,
+                &files,
+                snapshot,
                 self.path_field,
-                &path.to_string_lossy(),
-            ));
-        }
-        let files = changed
-            .iter()
-            .filter(|path| is_indexable(path, &self.file_types))
-            .filter_map(|path| fingerprint(path, snapshot).map(|fp| (path.clone(), fp)))
-            .collect();
-        add_files(
-            &writer,
-            &files,
-            snapshot,
-            self.path_field,
-            self.name_field,
-            self.content_field,
-            self.fingerprint_field,
-        )?;
-        writer.commit()?;
-        Ok(())
+                self.name_field,
+                self.content_field,
+                self.fingerprint_field,
+            )?;
+            writer.commit().map(|_| ())
+        })
     }
 
     pub(crate) fn open_existing(root: &Path, file_types: RegisteredFileTypes) -> Result<Self> {
@@ -111,28 +139,29 @@ impl Indexer {
         snapshot: Option<&source::Snapshot>,
     ) -> Result<()> {
         // Decide what to add only after any previous window has committed its index.
-        let mut writer = writer(&self.index)?;
-        let reader = self.index.reader()?;
-        let num_docs = reader.searcher().num_docs();
+        write_index(&self.index, |writer| {
+            let reader = self.index.reader()?;
+            let num_docs = reader.searcher().num_docs();
 
-        if snapshot.is_none() && num_docs == 0 && !catalogued_paths.is_empty() {
-            let files = catalogued_paths
-                .iter()
-                .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
-                .cloned()
-                .collect::<Vec<_>>();
-            index_files(
-                &writer,
-                &files,
-                self.path_field,
-                self.name_field,
-                self.content_field,
-                self.fingerprint_field,
-            )?;
-            writer.commit()?;
-        } else {
-            incremental_update(self, &mut writer, catalogued_paths, snapshot)?;
-        }
+            if snapshot.is_none() && num_docs == 0 && !catalogued_paths.is_empty() {
+                let files = catalogued_paths
+                    .iter()
+                    .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                index_files(
+                    writer,
+                    &files,
+                    self.path_field,
+                    self.name_field,
+                    self.content_field,
+                    self.fingerprint_field,
+                )?;
+                writer.commit().map(|_| ())
+            } else {
+                incremental_update(self, writer, catalogued_paths, snapshot)
+            }
+        })?;
         Ok(())
     }
 }
@@ -300,4 +329,106 @@ fn incremental_update(
 
     writer.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tantivy::{collector::Count, query::TermQuery, schema::IndexRecordOption};
+
+    fn replay_interrupted_commit(managed: bool) -> Result<()> {
+        let root =
+            std::env::temp_dir().join(format!("index-replay-{:032x}", rand::random::<u128>()));
+        fs::create_dir(&root)?;
+        let paths = [root.join("first.md"), root.join("second.md")];
+        fs::write(&paths[0], "plum")?;
+        fs::write(&paths[1], "pear")?;
+        let open =
+            || Indexer::open_existing(&root, datalith_core::file_types::registered_file_types());
+        let index = open()?;
+        // Keep both notes in one segment so updating one requires a delete bitmap.
+        let mut writer = index
+            .index
+            .writer_with_num_threads(1, INDEX_WRITER_BUDGET)?;
+        index_files(
+            &writer,
+            &paths,
+            index.path_field,
+            index.name_field,
+            index.content_field,
+            index.fingerprint_field,
+        )?;
+        writer.commit()?;
+        drop(writer);
+        let dir = crate::environment::vault_dir(&root)?.join("search_index");
+        let meta = dir.join("meta.json");
+        let manifest = dir.join(".managed.json");
+        let previous = fs::read(&meta)?;
+        let files = fs::read(&manifest)?;
+        fs::write(&paths[0], "fresh kiwi")?;
+        index.apply(&[], &paths[..1])?;
+        drop(index);
+
+        // Tantivy registers the bitmap before opening it, then publishes metadata last.
+        anyhow::ensure!(fs::read_to_string(&manifest)?.contains(".del"));
+        fs::write(meta, previous)?;
+        if !managed {
+            fs::write(manifest, files)?;
+        }
+        let index = open()?;
+        let reader = index.index.reader()?;
+        let old = reader.searcher();
+        if managed {
+            index.synchronize(&paths, None)?;
+        } else {
+            index.apply(&[], &paths[..1])?;
+        }
+        let count = |searcher: &tantivy::Searcher, word| {
+            let term = Term::from_field_text(index.content_field, word);
+            searcher.search(&TermQuery::new(term, IndexRecordOption::Basic), &Count)
+        };
+        anyhow::ensure!(count(&old, "plum")? == 1);
+        reader.reload()?;
+        let current = reader.searcher();
+        anyhow::ensure!(count(&current, "plum")? == 0);
+        anyhow::ensure!(count(&current, "kiwi")? == 1);
+        anyhow::ensure!(count(&current, "pear")? == 1);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn full_disk_does_not_retry_a_bitmap_write() {
+        use tantivy::{TantivyError, directory::error::OpenWriteError};
+
+        let index = Index::create_in_ram(Schema::builder().build());
+        let mut attempts = 0;
+        let result = write_index(&index, |_| {
+            attempts += 1;
+            Err(OpenWriteError::wrap_io_error(
+                std::io::ErrorKind::StorageFull.into(),
+                format!(
+                    "{}.6.del",
+                    tantivy::index::SegmentId::generate_random().uuid_string()
+                )
+                .into(),
+            )
+            .into())
+        });
+        assert!(
+            matches!(result, Err(TantivyError::OpenWriteError(OpenWriteError::IoError { io_error, .. }))
+            if io_error.kind() == std::io::ErrorKind::StorageFull)
+        );
+        assert_eq!(attempts, 1);
+    }
+
+    #[test]
+    fn interrupted_commit_with_managed_bitmap() -> Result<()> {
+        replay_interrupted_commit(true)
+    }
+
+    #[test]
+    fn interrupted_commit_with_unmanaged_bitmap() -> Result<()> {
+        replay_interrupted_commit(false)
+    }
 }
