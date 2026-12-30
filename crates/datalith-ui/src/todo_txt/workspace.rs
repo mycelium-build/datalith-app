@@ -11,7 +11,7 @@ use crate::handler::ReloadOutcome;
 pub struct TodoTxtWorkspace {
     todo: TodoTxt,
     source: String,
-    lines: Vec<usize>,
+    task_lines: Vec<usize>,
     path: PathBuf,
     search_query: String,
     filter: FilterKind,
@@ -27,17 +27,17 @@ pub struct TodoTxtWorkspace {
 impl TodoTxtWorkspace {
     #[must_use]
     pub fn open(path: &Path) -> Self {
-        let mut read_only = datalith_vault::source::is_read_only(path);
-        let mut parse_errors = Vec::new();
-        let source = datalith_vault::source::read_to_string(path).unwrap_or_else(|error| {
-            read_only = true;
-            parse_errors.push(error.to_string());
-            String::new()
-        });
-        // The default options have no extensions to initialize. Only the workspace writes.
+        let (source, read_error) = match datalith_vault::source::read_to_string(path) {
+            Ok(source) => (source, None),
+            Err(error) => (String::new(), Some(error.to_string())),
+        };
+        let read_only = read_error.is_some() || datalith_vault::source::is_read_only(path);
+        // `TodoTxt::new` only fails when a configured extension fails to initialize; the default options register no extensions.
+        // They set no `file_path` either: `write_change` saves the edits.
         #[allow(clippy::expect_used)]
         let mut todo = TodoTxt::new(TodoOptions::default()).expect("Failed to create TodoTxt");
-        let (tasks, lines) = parse_rows(&source, &mut parse_errors);
+        let (tasks, task_lines, mut parse_errors) = parse_rows(&source, &[]);
+        parse_errors.extend(read_error);
         todo.tasks = tasks;
         let expanded = todo
             .list()
@@ -49,7 +49,7 @@ impl TodoTxtWorkspace {
             todo,
             path: path.to_owned(),
             source,
-            lines,
+            task_lines,
             search_query: String::new(),
             filter: FilterKind::All,
             sort: Some(SortKind::DateCreated),
@@ -69,8 +69,8 @@ impl TodoTxtWorkspace {
         Ok(Self {
             todo,
             path: PathBuf::new(),
-            source: content.to_owned(),
-            lines: Vec::new(),
+            source: String::new(),
+            task_lines: Vec::new(),
             search_query: String::new(),
             filter: FilterKind::All,
             sort: Some(SortKind::DateCreated),
@@ -159,8 +159,7 @@ impl TodoTxtWorkspace {
             return Ok(ReloadOutcome::Unchanged);
         }
         self.source = disk_content;
-        self.parse_errors.clear();
-        (self.todo.tasks, self.lines) = parse_rows(&self.source, &mut self.parse_errors);
+        (self.todo.tasks, self.task_lines, self.parse_errors) = parse_rows(&self.source, &[]);
         self.expanded = self
             .todo
             .list()
@@ -184,44 +183,54 @@ impl TodoTxtWorkspace {
         index: usize,
         edit: impl FnOnce(&mut TodoTxt) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        let before = self.task_count();
         edit(&mut self.todo)?;
-        let result = self.write_change(index, before);
+        let result = self.write_change(index, None);
         if result.is_err() {
-            self.parse_errors.clear();
-            (self.todo.tasks, self.lines) = parse_rows(&self.source, &mut self.parse_errors);
+            (self.todo.tasks, self.task_lines, self.parse_errors) =
+                parse_rows(&self.source, &self.task_lines);
         }
         result
     }
 
-    fn write_change(&mut self, index: usize, before: usize) -> anyhow::Result<()> {
+    fn insert_task(&mut self, index: usize, line: &str) -> anyhow::Result<()> {
+        let task = TodoTxtParser::new().parse_line(line)?;
+        self.write_change(index, Some(&task))
+    }
+
+    fn write_change(&mut self, index: usize, insert: Option<&Task>) -> anyhow::Result<()> {
         let mut raw = self
             .source
             .split_inclusive('\n')
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        let count = self.task_count();
-        if count < before {
-            let removed = before.saturating_sub(count);
-            for row in self.lines.iter().skip(index).take(removed).rev() {
-                raw.remove(*row);
+        let mut editing = self.task_lines.clone();
+        let removed = editing.len().saturating_sub(self.task_count());
+        if removed > 0 {
+            for row in editing.drain(index..index.saturating_add(removed)).rev() {
+                raw.remove(row);
+            }
+            for row in editing.iter_mut().skip(index) {
+                *row = row.saturating_sub(removed);
             }
         } else {
-            let task = self
-                .task(index)
+            let task = insert
+                .or_else(|| self.task(index))
                 .ok_or_else(|| anyhow::anyhow!("Missing task"))?;
             let mut line = TodoTxtSerializer::new()
                 .serialize_task(task)?
                 .into_iter()
                 .next()
                 .ok_or_else(|| anyhow::anyhow!("Missing task text"))?;
-            if count == before {
+            if insert.is_none() {
                 let previous = self
-                    .lines
+                    .task_lines
                     .get(index)
                     .and_then(|i| raw.get_mut(*i))
                     .ok_or_else(|| anyhow::anyhow!("Missing task line"))?;
-                if previous.ends_with('\n') {
+                if line.is_empty() {
+                    line = " ".repeat(task.indent_level);
+                }
+                if previous.ends_with('\n') || line.is_empty() {
                     line.push('\n');
                 }
                 *previous = line;
@@ -231,7 +240,7 @@ impl TodoTxtWorkspace {
                 } else {
                     index
                         .checked_sub(1)
-                        .and_then(|i| self.lines.get(i))
+                        .and_then(|i| self.task_lines.get(i))
                         .map_or(raw.len(), |i| i.saturating_add(1))
                 };
                 if at == raw.len()
@@ -242,12 +251,18 @@ impl TodoTxtWorkspace {
                 }
                 line.push('\n');
                 raw.insert(at, line);
+                for row in editing.iter_mut().skip(index) {
+                    *row = row.saturating_add(1);
+                }
+                editing.insert(index, at);
             }
         }
         let source = raw.concat();
-        let mut errors = Vec::new();
-        let (tasks, lines) = parse_rows(&source, &mut errors);
-        anyhow::ensure!(lines.len() == count, "The edit changed the number of tasks");
+        let (tasks, task_lines, parse_errors) = parse_rows(&source, &editing);
+        anyhow::ensure!(
+            task_lines == editing,
+            "The edit changed which lines are tasks"
+        );
         anyhow::ensure!(
             datalith_vault::source::read_to_string(&self.path)? == self.source,
             "Task list changed"
@@ -255,8 +270,8 @@ impl TodoTxtWorkspace {
         datalith_vault::file_ops::write_atomic(&self.path, source.as_bytes())?;
         self.source = source;
         self.todo.tasks = tasks;
-        self.lines = lines;
-        self.parse_errors = errors;
+        self.task_lines = task_lines;
+        self.parse_errors = parse_errors;
         Ok(())
     }
 
@@ -268,9 +283,10 @@ impl TodoTxtWorkspace {
         if description.is_empty() {
             return false;
         }
-        if let Err(error) = self.change(self.task_count(), |todo| {
-            Ok(todo.add(format!("{} {description}", today_string()))?)
-        }) {
+        if let Err(error) = self.insert_task(
+            self.task_count(),
+            &format!("{} {description}", today_string()),
+        ) {
             let _ = self.reload_from_disk();
             self.add_error = Some(format!("Task not added: {error}"));
             return false;
@@ -307,9 +323,7 @@ impl TodoTxtWorkspace {
             " ".repeat(parent.indent_level.saturating_add(1)),
             today_string()
         );
-        if let Err(error) = self.change(insert_at, |todo| {
-            Ok(todo.insert(index_as_i64(insert_at), raw)?)
-        }) {
+        if let Err(error) = self.insert_task(insert_at, &raw) {
             self.parse_errors
                 .push(format!("Add subtask failed: {error}"));
             return MutationOutcome::default();
@@ -424,12 +438,14 @@ impl TodoTxtWorkspace {
 
     #[must_use]
     pub fn visible_tasks(&self) -> Vec<(usize, bool)> {
-        let flat = self.todo.list();
+        // An indented task whose parent was rejected is a root in the visible tree.
+        let mut flat = Vec::new();
+        flatten(&self.todo.tasks, 0, &mut flat);
         let query = self.search_query.to_lowercase();
         let filter = self.filter.predicate();
         let mut subtree_match = vec![false; flat.len()];
         for index in (0..flat.len()).rev() {
-            let Some(task) = flat.get(index) else {
+            let Some((task, depth)) = flat.get(index) else {
                 continue;
             };
             let own_match = filter.as_ref().is_none_or(|predicate| predicate(task))
@@ -437,7 +453,7 @@ impl TodoTxtWorkspace {
             let child_match = ((index.saturating_add(1))..flat.len())
                 .take_while(|&child| {
                     flat.get(child)
-                        .is_some_and(|child_task| child_task.indent_level > task.indent_level)
+                        .is_some_and(|(_, child_depth)| child_depth > depth)
                 })
                 .any(|child| subtree_match.get(child).copied().unwrap_or(false));
             if let Some(cell) = subtree_match.get_mut(index) {
@@ -446,9 +462,9 @@ impl TodoTxtWorkspace {
         }
         let mut visible = Vec::new();
         let mut collapsed_depth = None;
-        for (index, task) in flat.iter().enumerate() {
+        for (index, &(task, level)) in flat.iter().enumerate() {
             if let Some(depth) = collapsed_depth {
-                if task.indent_level > depth {
+                if level > depth {
                     continue;
                 }
                 collapsed_depth = None;
@@ -458,27 +474,27 @@ impl TodoTxtWorkspace {
             }
             visible.push(index);
             if !task.subtasks.is_empty() && !self.expanded.contains(&index) {
-                collapsed_depth = Some(task.indent_level);
+                collapsed_depth = Some(level);
             }
         }
         if let Some(sort) = self.sort {
             let sorter = sort.sorter(self.sort_descending);
             let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
             for &index in &visible {
-                let Some(task) = flat.get(index) else {
+                let Some((_, level)) = flat.get(index) else {
                     continue;
                 };
-                if task.indent_level == 0 {
+                if *level == 0 {
                     groups.push((index, vec![index]));
                 } else if let Some((_, group)) = groups.last_mut() {
                     group.push(index);
                 }
             }
             groups.sort_by(|(a, _), (b, _)| {
-                let Some(left) = flat.get(*a) else {
+                let Some((left, _)) = flat.get(*a) else {
                     return Ordering::Equal;
                 };
-                let Some(right) = flat.get(*b) else {
+                let Some((right, _)) = flat.get(*b) else {
                     return Ordering::Equal;
                 };
                 sorter(left, right)
@@ -490,7 +506,7 @@ impl TodoTxtWorkspace {
             .map(|index| {
                 (
                     index,
-                    flat.get(index).is_some_and(|task| {
+                    flat.get(index).is_some_and(|(task, _)| {
                         !task.subtasks.is_empty() && self.expanded.contains(&index)
                     }),
                 )
@@ -512,29 +528,52 @@ impl TodoTxtWorkspace {
     }
 }
 
-fn parse_rows(source: &str, errors: &mut Vec<String>) -> (Vec<Task>, Vec<usize>) {
+fn parse_rows(source: &str, editing: &[usize]) -> (Vec<Task>, Vec<usize>, Vec<String>) {
     let parser = TodoTxtParser::new();
-    let mut lines = Vec::new();
-    let mut valid = String::new();
-    for (index, line) in source
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty())
-    {
-        if let Err(error) = parser.parse_line(line) {
-            errors.push(error.to_string());
+    let mut tasks = Vec::new();
+    let mut parents: Vec<Task> = Vec::new();
+    let mut task_lines = Vec::new();
+    let mut errors = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        // An emptied input still owns its row until the file is reopened.
+        if line.trim().is_empty() && editing.binary_search(&index).is_err() {
             continue;
         }
-        lines.push(index);
-        valid.push_str(line);
-        valid.push('\n');
-    }
-    match parser.parse_file(&valid) {
-        Ok(tasks) => (tasks, lines),
-        Err(error) => {
-            errors.push(error.to_string());
-            (Vec::new(), Vec::new())
+        // Even a rejected line ends the previous sibling's subtree.
+        let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+        while parents
+            .last()
+            .is_some_and(|task| task.indent_level >= indent)
+        {
+            finish_task(&mut parents, &mut tasks);
         }
+        match parser.parse_line_with_parent(line, parents.last()) {
+            Ok(task) => {
+                parents.push(task);
+                task_lines.push(index);
+            }
+            Err(error) => errors.push(error.to_string()),
+        }
+    }
+    while !parents.is_empty() {
+        finish_task(&mut parents, &mut tasks);
+    }
+    (tasks, task_lines, errors)
+}
+
+fn finish_task(parents: &mut Vec<Task>, tasks: &mut Vec<Task>) {
+    if let Some(task) = parents.pop() {
+        match parents.last_mut() {
+            Some(parent) => parent.subtasks.push(task),
+            None => tasks.push(task),
+        }
+    }
+}
+
+fn flatten<'a>(tasks: &'a [Task], depth: usize, rows: &mut Vec<(&'a Task, usize)>) {
+    for task in tasks {
+        rows.push((task, depth));
+        flatten(&task.subtasks, depth.saturating_add(1), rows);
     }
 }
 
@@ -546,6 +585,36 @@ fn index_as_i64(index: usize) -> i64 {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn clearing_a_bare_task_keeps_its_row_for_the_next_keystroke() {
+        let path = std::env::temp_dir().join(format!("{}.todotxt", rand::random::<u64>()));
+        fs::write(&path, "Buy tea\nCall Ana\n").unwrap();
+        let mut list = TodoTxtWorkspace::open(&path);
+        for text in ["Buy te", "Buy t", "Buy ", "Buy", "Bu", "B", ""] {
+            list.update_description(0, text);
+        }
+        assert!(list.warning().is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"\nCall Ana\n");
+        assert_eq!(TodoTxtWorkspace::open(&path).task_count(), 1);
+        list.update_description(0, "Coffee");
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(bytes, b"Coffee\nCall Ana\n");
+    }
+
+    #[test]
+    fn deleting_a_task_keeps_the_children_of_the_next_invalid_line() {
+        let path = std::env::temp_dir().join(format!("{}.todotxt", rand::random::<u64>()));
+        let rest = "2026-02-31 Trip\n  Pack bag\nCall Ana\n";
+        fs::write(&path, format!("Shopping\n{rest}")).unwrap();
+        let mut list = TodoTxtWorkspace::open(&path);
+        list.delete_task(0).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(bytes, rest.as_bytes());
+        assert_eq!(list.visible_tasks().len(), 2);
+    }
 
     #[test]
     fn adding_to_a_list_with_a_bad_date_preserves_the_original_file() {
@@ -621,7 +690,7 @@ mod tests {
         list.delete_task(0).unwrap();
         let bytes = fs::read(&path).unwrap();
         fs::remove_file(path).unwrap();
-        assert_eq!(bytes, format!("{invalid}{tail}").as_bytes());
+        assert_eq!(bytes, rest.as_bytes());
         assert_eq!(list.parse_error_count(), 1);
     }
 
@@ -632,14 +701,14 @@ mod tests {
         let mut list = TodoTxtWorkspace::open(&path);
         let external = "External\n\nCall  Ana\n";
         fs::write(&path, external).unwrap();
-        list.add_task("Milk");
+        assert!(!list.add_task("Milk"));
         assert_eq!(fs::read(&path).unwrap(), external.as_bytes());
         assert_eq!(list.task(0).unwrap().description, "External");
         assert_eq!(list.task_count(), 2);
         assert_eq!(list.parse_error_count(), 0);
         assert_eq!(list.reload_from_disk().unwrap(), ReloadOutcome::Unchanged);
         assert!(list.warning().unwrap().contains("Task not added"));
-        list.add_task("Milk");
+        assert!(list.add_task("Milk"));
         let bytes = fs::read(&path).unwrap();
         fs::remove_file(path).unwrap();
         assert!(bytes.starts_with(external.as_bytes()));
