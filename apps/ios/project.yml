@@ -115,7 +115,10 @@ targets:
   DatalithDuoTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests, ShareExtension/IncomingShare.swift]
+    sources:
+      - path: Tests
+        excludes: [Clipper.mjs]
+      - ShareExtension/IncomingShare.swift
     dependencies:
       - target: DatalithDuo
     settings:

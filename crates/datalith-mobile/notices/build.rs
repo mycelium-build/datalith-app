@@ -33,6 +33,7 @@ pub fn bundle() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rerun-if-changed={}", path.display());
         writeln!(output, "{file}\n\n{}\n", fs::read_to_string(path)?.trim())?;
     }
+    writeln!(output, "{}", include_str!("clipper.txt"))?;
     let packages: BTreeSet<_> = include_str!("rust.txt").lines().collect();
     let mut found = BTreeSet::new();
     let (_, texts) = rust
