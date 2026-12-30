@@ -70,6 +70,46 @@ impl MobileCatalog {
         Ok(Some(stored))
     }
 
+    // Only clear a same-tick risk after the bytes were checked outside the
+    // timestamp window. Losing this optimization just repeats that check.
+    pub(super) fn finish_verification(&self) {
+        let root = self.index.root();
+        let Ok(_lock) = super::cache_lock(&root, super::Duration::ZERO) else {
+            return;
+        };
+        let path = root.join("versions.json");
+        if path.with_extension("pending").exists() {
+            return;
+        }
+        let Some((CACHE_VERSION, stamp, mut stored)) = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<(u8, u64, Versions)>(&b).ok())
+        else {
+            return;
+        };
+        if self.index.provider_stamp().ok() != Some(stamp) {
+            return;
+        }
+        let Ok(inventory) = self.inventory.lock() else {
+            return;
+        };
+        let mut changed = false;
+        for (key, version) in &mut stored {
+            if let Some(super::Revision(size, time, None, Some(hash), true)) = version
+                && let Some(Some(super::Revision(s, t, None, Some(h), false))) =
+                    inventory.tracked.get(key)
+                && (*size, *time, *hash) == (*s, *t, *h)
+            {
+                *version = inventory.tracked.get(key).cloned().flatten();
+                changed = true;
+            }
+        }
+        drop(inventory);
+        if changed {
+            let _ = self.checkpoint(&path, &stored);
+        }
+    }
+
     pub(super) fn checkpoint(&self, path: &Path, versions: &Versions) -> Result<(), VaultError> {
         let stamp = self
             .index

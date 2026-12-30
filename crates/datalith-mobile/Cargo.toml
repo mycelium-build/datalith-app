@@ -20,6 +20,7 @@ txtodo.workspace = true
 icu_normalizer = "2.4"
 percent-encoding.workspace = true
 sha2.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 uniffi.workspace = true
 
