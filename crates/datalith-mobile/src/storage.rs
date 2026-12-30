@@ -96,10 +96,10 @@ pub trait DocumentProvider: Send + Sync {
 }
 
 pub fn validate(path: &str) -> Result<(), VaultError> {
-    if path.contains(['\\', '\0']) || path.split('/').any(|p| p.is_empty() || p.starts_with('.')) {
-        Err(VaultError::Unavailable)
-    } else {
+    if datalith_vault::path::is_visible_relative_path(path) {
         Ok(())
+    } else {
+        Err(VaultError::Unavailable)
     }
 }
 
