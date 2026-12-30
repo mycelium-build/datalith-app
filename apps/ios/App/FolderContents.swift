@@ -174,7 +174,7 @@ struct FolderContents: View {
           if !layout.split { navigation.closeDrawer() }
         }
       } else if let document = navigation.document, let headings = document.headings {
-        NoteOutline(title: document.entry.title, headings: headings, position: navigation.outlinePosition) {
+        ReaderOutline(title: document.entry.title, headings: headings, navigation: navigation) {
           preview = nil
           if !layout.split { navigation.closeDrawer() }
         }

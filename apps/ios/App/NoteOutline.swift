@@ -58,6 +58,19 @@ struct NoteOutline: View {
   }
 }
 
+/// Reads where the page is for the outline alone. A Binding reads its value as soon as it is made, and would
+/// redraw the whole folder each time the page moves.
+struct ReaderOutline: View {
+  let title: String
+  let headings: [Heading]
+  let navigation: ReaderNavigation
+  let pick: () -> Void
+
+  var body: some View {
+    NoteOutline(title: title, headings: headings, position: navigation.outlinePosition, pick: pick)
+  }
+}
+
 struct DraftOutline: View {
   let draft: NoteDraft
   let catalog: MobileCatalog
