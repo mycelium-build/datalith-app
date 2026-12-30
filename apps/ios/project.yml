@@ -42,6 +42,7 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: Datalith Duo
+        CADisableMinimumFrameDurationOnPhone: true
         CFBundleURLTypes:
           - CFBundleURLSchemes: [datalith]
         NSCameraUsageDescription: Take a photo or scan pages to insert in the open note.

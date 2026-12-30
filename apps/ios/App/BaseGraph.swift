@@ -1,26 +1,20 @@
 import SwiftUI
 
 struct BaseGraph: View {
-  let graph: MobileGraph
+  let graph: GraphEngine
   let fit: Int
   @Binding var finding: Bool
   let open: (String) -> Void
-  @State private var model: GraphModel
+  private var model: GraphModel { graph.model }
   @State private var query = ""
   @State private var selection = GraphSelection.all
   @State private var destination: UInt32?
 
-  init(graph: MobileGraph, fit: Int, finding: Binding<Bool>, open: @escaping (String) -> Void) {
-    self.graph = graph
-    self.fit = fit
-    _finding = finding
-    self.open = open
-    _model = State(initialValue: graph.model())
-  }
+  @State private var legend = CGSize.zero
 
   var body: some View {
     let matches = matches()
-    GraphInput(graph: graph, model: model, fit: fit, destination: destination,
+    GraphInput(graph: graph, fit: fit, finding: finding, legend: legend, destination: destination,
       selection: matches.map { .matches(Set($0)) } ?? selection, select: { selection = $0 }, open: open)
       .ignoresSafeArea(.container, edges: .bottom)
       .overlay(alignment: .topLeading) {
@@ -40,6 +34,7 @@ struct BaseGraph: View {
           }
         }
         .padding(.horizontal, Tokens.marginIos)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { legend = $0 }
         .opacity(finding ? 0 : 1)
       }
       .overlay(alignment: .bottom) {

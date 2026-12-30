@@ -1,100 +1,71 @@
 import SwiftUI
-
-private struct GraphLight {
-  private var oldNodes: [CGFloat] = []
-  private var oldEdges: [CGFloat] = []
-  private var nodes: [CGFloat] = []
-  private var edges: [CGFloat] = []
-  private var start: CFTimeInterval = 0
-  private var fraction: CGFloat = 1
-
-  var finished: Bool { fraction == 1 }
-
-  mutating func fade(to visible: Set<UInt32>?, focus: UInt32?, model: GraphModel) {
-    oldNodes = model.nodes.indices.map(node)
-    oldEdges = model.edges.indices.map(edge)
-    func lit(_ i: UInt32) -> Bool { visible?.contains(i) ?? true }
-    nodes = model.nodes.indices.map { lit(UInt32($0)) ? 1 : 0.22 }
-    edges = model.edges.map { edge in
-      let linked = focus == edge.source || focus == edge.target
-      return linked || (focus == nil && lit(edge.source) && lit(edge.target)) ? 1 : 0.25
-    }
-    start = CACurrentMediaTime()
-    fraction = UIAccessibility.isReduceMotionEnabled ? 1 : 0
-  }
-
-  mutating func advance(_ time: CFTimeInterval) {
-    guard !finished else { return }
-    fraction = min(1, (time - start) / 0.22)
-  }
-
-  func node(_ i: Int) -> CGFloat { nodes.isEmpty ? 1 : oldNodes[i] + (nodes[i] - oldNodes[i]) * fraction }
-  func edge(_ i: Int) -> CGFloat { edges.isEmpty ? 1 : oldEdges[i] + (edges[i] - oldEdges[i]) * fraction }
-}
-
-enum GraphSelection: Equatable {
-  case all, node(UInt32), group(UInt32), matches(Set<UInt32>)
-
-  var isGroup: Bool {
-    if case .group = self { return true }
-    return false
-  }
-}
-
-func graphColor(_ rgba: UInt32?, _ fallback: Color) -> UIColor {
-  guard let rgba else { return UIColor(fallback) }
-  let channel = { (shift: UInt32) in CGFloat(rgba >> shift & 0xff) / 255 }
-  return UIColor(red: channel(24), green: channel(16), blue: channel(8), alpha: channel(0))
-}
+import simd
 
 struct GraphInput: UIViewRepresentable {
-  let graph: MobileGraph
-  let model: GraphModel
+  let graph: GraphEngine
   let fit: Int
+  let finding: Bool
+  let legend: CGSize
   let destination: UInt32?
   let selection: GraphSelection
   let select: (GraphSelection) -> Void
   let open: (String) -> Void
 
-  func makeUIView(context: Context) -> GraphSurface { GraphSurface(graph: graph, model: model) }
+  func makeUIView(context: Context) -> GraphSurface { GraphSurface(graph: graph) }
   func updateUIView(_ view: GraphSurface, context: Context) {
-    view.update(fit: fit, destination: destination, selection: selection, select: select, open: open)
+    let dark = context.environment.colorScheme == .dark
+    view.update(self, reduced: context.environment.accessibilityReduceMotion, theme: Preferences.shared.theme(dark))
   }
   static func dismantleUIView(_ view: GraphSurface, coordinator: ()) { view.stop() }
 }
 
 final class GraphSurface: UIView {
-  private let graph: MobileGraph
-  private let model: GraphModel
-  private var positions: [CGPoint] = []
-  private var camera = GraphCamera(zoom: 1, panX: 0, panY: 0)
-  private var fitting = true
+  private let graph: GraphEngine
+  private var metal: GraphMetal?
+  private let names: GraphNames
+  private let all: [Int]
+  private let linked: [Int]
+  private var model: GraphModel { graph.model }
+  private var positions: [GraphPoint] = []
+  private var points: [GraphPoint]
+  private var radii: [Float]
+  private var motion = GraphMotion()
+  private var camera: GraphViewpoint { motion.camera }
+  private var frameAt = 0
+  private var lastArea = CGRect.zero
   private var fitID = 0
   private var destination: UInt32?
-  private var flight: (start: CFTimeInterval, from: GraphCamera, to: GraphCamera)?
-  private var drift = CGPoint.zero
-  private var previousTime = CACurrentMediaTime()
-  private var selection = GraphSelection.all
-  private var select: ((GraphSelection) -> Void)?
-  private var light = GraphLight()
-  private var settled = false
-  private var active: UInt32?
+  private var input: GraphInput?
+  private var light: GraphLight
+  private var style: GraphStyle
+  private var theme: ThemeChoice?
   private var display: CADisplayLink?
-  private var working = false
-  private var labels: Set<UInt32> = []
-  private var displayed: Set<Int> = []
-  private var open: ((String) -> Void)?
   private var held: UInt32?
-  private var dragOffset = CGPoint.zero
-  private var pinchOrigin = CGPoint.zero
-  private var zoom: CGFloat { CGFloat(camera.zoom) }
+  private var pinned = GraphPoint.zero
+  private var offset = GraphPoint.zero
+  private var anchor = GraphPoint.zero
+  private var origin = GraphPoint.zero
+  private var pinchSpeed: (velocity: Float, time: Double) = (0, 0)
+  private var reduced = false
+  private var start: Double?
+  private var opening: Float = 0
+  private var density: Float { style.density(model.edges.count, zoom: camera.zoom) }
 
-  init(graph: MobileGraph, model: GraphModel) {
+  init(graph: GraphEngine) {
     self.graph = graph
-    self.model = model
+    let model = graph.model
+    all = Array(model.nodes.indices)
+    linked = model.nodes.indices.filter { !model.nodes[$0].orphan }
+    light = GraphLight(model)
+    style = GraphStyle(graph, .current)
+    names = GraphNames(graph)
+    points = Array(repeating: .zero, count: model.nodes.count)
+    radii = Array(repeating: 0, count: model.nodes.count)
     super.init(frame: .zero)
     isOpaque = false
     clipsToBounds = true
+    GraphMetal.prepare { [weak self] in self?.installMetal() }
+    addSubview(names.overlay)
     let pan = UIPanGestureRecognizer(target: self, action: #selector(drag))
     pan.maximumNumberOfTouches = 1
     addGestureRecognizer(pan)
@@ -104,170 +75,154 @@ final class GraphSurface: UIView {
     hold.minimumPressDuration = 0.42
     addGestureRecognizer(hold)
     registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
-      (view: GraphSurface, _: UITraitCollection) in view.setNeedsDisplay()
+      (view: GraphSurface, _: UITraitCollection) in view.refreshStyle()
     }
-    let link = CADisplayLink(target: self, selector: #selector(tick))
-    link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-    link.add(to: .main, forMode: .common)
-    display = link
   }
 
   required init?(coder: NSCoder) { nil }
 
-  func stop() { display?.invalidate(); display = nil }
+  private func installMetal() {
+    guard let surface = GraphMetal(model) else { return }
+    metal = surface
+    layer.insertSublayer(surface.layer, at: 0)
+    surface.style(style)
+    surface.light(light)
+    setNeedsDisplay()
+    setNeedsLayout()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard let window else { stop(); return }
+    graph.show(reduced: reduced)
+    if display == nil {
+      let link = CADisplayLink(target: self, selector: #selector(tick))
+      let rate = Float(window.windowScene?.screen.maximumFramesPerSecond ?? 60)
+      link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+      link.add(to: .main, forMode: .common)
+      display = link
+    }
+    refreshStyle()
+  }
+
+  func stop() {
+    graph.hide()
+    held = nil
+    display?.invalidate()
+    display = nil
+  }
+
+  private func refreshStyle() {
+    style = GraphStyle(graph, traitCollection)
+    metal?.style(style)
+    names.reset()
+    display?.isPaused = false
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    if fitting && flight == nil { fitAll() }
-    refresh()
+    names.overlay.frame = bounds
+    if let surface = metal?.layer {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      surface.frame = bounds
+      surface.contentsScale = traitCollection.displayScale
+      surface.drawableSize = CGSize(width: bounds.width * surface.contentsScale, height: bounds.height * surface.contentsScale)
+      CATransaction.commit()
+    }
+    display?.isPaused = false
   }
 
-  fileprivate func update(fit: Int, destination: UInt32?, selection: GraphSelection,
-                          select: @escaping (GraphSelection) -> Void, open: @escaping (String) -> Void) {
-    self.open = open
-    self.select = select
-    if self.selection != selection {
-      self.selection = selection
-      updateLight()
+  fileprivate func update(_ input: GraphInput, reduced: Bool, theme: ThemeChoice?) {
+    self.input = input
+    if self.theme != theme { self.theme = theme; refreshStyle() }
+    if self.reduced != reduced {
+      self.reduced = reduced
+      if window != nil { graph.show(reduced: reduced) }
     }
-    if fit != fitID {
-      fitID = fit
-      self.destination = nil
-      fly(to: graph.fit(width: Float(bounds.width), height: Float(bounds.height)), fitting: true)
-    } else if self.destination != destination {
-      self.destination = destination
-      guard let destination, positions.indices.contains(Int(destination)) else { return }
-      let p = positions[Int(destination)]
-      let scale = graph.fit(width: Float(bounds.width), height: Float(bounds.height)).zoom * 2
-      fly(to: GraphCamera(zoom: scale, panX: -Float(p.x) * scale, panY: -Float(p.y) * scale), fitting: false)
-    }
-  }
-
-  private func fly(to camera: GraphCamera, fitting: Bool) {
-    self.fitting = fitting
-    drift = .zero
-    if UIAccessibility.isReduceMotionEnabled {
-      flight = nil
-      self.camera = camera
-      refresh()
-    } else {
-      flight = (CACurrentMediaTime(), self.camera, camera)
-      display?.isPaused = false
-    }
-  }
-
-  private func animate(_ time: CFTimeInterval) {
-    defer { previousTime = time }
-    if let flight {
-      let progress = min(1, max(0, (time - flight.start) / 0.48))
-      let fraction = Float(1 - pow(1 - progress, 3))
-      let to = fitting ? graph.fit(width: Float(bounds.width), height: Float(bounds.height)) : flight.to
-      camera.zoom = flight.from.zoom + (to.zoom - flight.from.zoom) * fraction
-      camera.panX = flight.from.panX + (to.panX - flight.from.panX) * fraction
-      camera.panY = flight.from.panY + (to.panY - flight.from.panY) * fraction
-      if progress == 1 {
-        self.flight = nil
-        if fitting { fitAll() }
-      }
-    } else if drift != .zero {
-      let decay = pow(0.93, min(4, (time - previousTime) * 60))
-      camera.panX += Float(drift.x * (1 - decay) / 0.07)
-      camera.panY += Float(drift.y * (1 - decay) / 0.07)
-      drift = hypot(drift.x, drift.y) * decay < 0.15 ? .zero :
-        CGPoint(x: drift.x * decay, y: drift.y * decay)
-    }
-  }
-
-  private func fitAll() {
-    guard bounds.width > 0 && bounds.height > 0 else { return }
-    camera = graph.fit(width: Float(bounds.width), height: Float(bounds.height))
-  }
-
-  @objc private func tick() {
-    guard window != nil else { return }
-    let time = CACurrentMediaTime()
-    animate(time)
-    light.advance(time)
-    if settled && held == nil {
-      display?.isPaused = flight == nil && drift == .zero && light.finished
-      refresh()
-      return
-    }
-    guard !working else { return }
-    working = true
-    Task {
-      let frame = await Task.detached { [graph, held] in
-        graph.advance(budgetMicros: 1000, pinned: held)
-      }.value
-      working = false
-      let firstFrame = positions.isEmpty
-      positions = frame.positions.withUnsafeBytes { bytes in
-        stride(from: 0, to: bytes.count, by: 8).map { offset in
-          CGPoint(x: CGFloat(bytes.loadUnaligned(fromByteOffset: offset, as: Float.self)),
-            y: CGFloat(bytes.loadUnaligned(fromByteOffset: offset + 4, as: Float.self)))
-        }
-      }
-      if fitting && flight == nil {
-        fitAll()
-        if firstFrame && !positions.isEmpty && !UIAccessibility.isReduceMotionEnabled {
-          let full = camera
-          camera.zoom *= 0.12
-          camera.panX *= 0.12
-          camera.panY *= 0.12
-          fly(to: full, fitting: true)
-        }
-      }
-      settled = frame.settled
-      refresh()
-    }
-  }
-
-  private func refresh() {
-    labels = Set(graph.labels(camera: camera, width: Float(bounds.width), height: Float(bounds.height), focused: active))
-    setNeedsDisplay()
+    names.legend = input.finding ? .zero : CGRect(origin: .zero, size: input.legend)
+    updateLight()
+    display?.isPaused = false
   }
 
   private func updateLight() {
-    let choice = held.map(GraphSelection.node) ?? selection
-    active = nil
-    let visible: Set<UInt32>?
-    switch choice {
-    case .all: visible = nil
-    case .node(let index):
-      active = index
-      visible = Set(graph.neighbours(node: index)).union([index])
-    case .group(let group):
-      visible = Set(model.nodes.indices.filter { model.nodes[$0].classIndex == group }.map(UInt32.init))
-    case .matches(let indices): visible = indices
+    let choice = held.map(GraphSelection.node) ?? input?.selection ?? .all
+    if light.fade(to: choice, model: model) { metal?.light(light) }
+  }
+
+  private func fit(_ includeAll: Bool) -> GraphViewpoint {
+    let full = names.fit(positions, indices: all, style: style)
+    guard !includeAll, !linked.isEmpty, linked.count < all.count else { return full }
+    let connected = names.fit(positions, indices: linked, style: style)
+    return connected.opening(includingAll: full)
+  }
+
+  private func updateCamera(_ step: GraphStep, first: Bool) {
+    var area = bounds.inset(by: safeAreaInsets)
+    if input?.finding == true { area.size.height = max(1, area.height - 116) }
+    names.area = area
+    defer { lastArea = area }
+    if let input, fitID != input.fit {
+      fitID = input.fit
+      destination = nil
+      names.cameraChanged()
+      motion.fly(to: fit(true), fit: true, reduced: reduced)
+    } else if destination != input?.destination {
+      destination = input?.destination
+      guard let destination else { return }
+      let scale = fit(true).zoom * 2
+      let middle = GraphPoint(Float(area.midX), Float(area.midY))
+      let target = GraphViewpoint(zoom: scale, center: middle - positions[Int(destination)] * scale)
+      motion.fly(to: target, reduced: reduced)
+    } else if motion.fitting && (first || area != lastArea || step.number >= frameAt || (step.settled && frameAt != .max)) {
+      motion.frame(fit(motion.includeAll), immediate: reduced || first || area != lastArea)
+      frameAt = step.settled ? .max : step.number + 12
     }
-    light.fade(to: visible, focus: active, model: model)
-    display?.isPaused = false
-    refresh()
+  }
+
+  private var freezeNames: Bool { motion.fitting && opening >= 1 }
+
+  @objc private func tick() {
+    guard !bounds.isEmpty, let step = graph.latest else { return }
+    if reduced && !step.settled && held == nil { return }
+    let time = CACurrentMediaTime()
+    let first = start == nil
+    if first { start = time }
+    opening = reduced ? 1 : min(1, Float((time - (start ?? time) + 1 / 60) / 0.4))
+    step.sample(at: time, into: &positions)
+    if let held { positions[Int(held)] = pinned }
+    updateCamera(step, first: first)
+    motion.advance(time, reduced: reduced)
+    light.advance(time, reduced: reduced)
+    let moving = held != nil || !step.settled || motion.moving || opening < 1 || light.fraction < 1
+    let drawn = drawGraph()
+    let fading = names.update(points, radii, light, at: time, held: held, reduced: reduced,
+      moving: moving, freeze: freezeNames, opening: opening)
+    display?.isPaused = drawn && !moving && !fading
+  }
+
+  private func drawGraph() -> Bool {
+    let scale = sqrt(camera.zoom)
+    let camera = self.camera
+    for i in positions.indices {
+      points[i] = camera.screen(positions[i])
+      radii[i] = style.dots[i].radius(scale, focus: light.value(light.nodes[i]).y)
+    }
+    guard let metal else { setNeedsDisplay(); return true }
+    return metal.draw(positions, camera: camera, style: style, opening: opening, light: light, density: density)
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-    flight = nil
-    drift = .zero
+    if !positions.isEmpty { motion.stop() }
     super.touchesBegan(touches, with: event)
   }
 
-  private func screen(_ point: CGPoint) -> CGPoint {
-    CGPoint(x: bounds.midX + CGFloat(camera.panX) + point.x * zoom,
-      y: bounds.midY + CGFloat(camera.panY) + point.y * zoom)
-  }
-
-  private func world(_ point: CGPoint) -> CGPoint {
-    CGPoint(x: (point.x - bounds.midX - CGFloat(camera.panX)) / zoom,
-      y: (point.y - bounds.midY - CGFloat(camera.panY)) / zoom)
-  }
-
-  private func hit(_ point: CGPoint) -> UInt32? {
+  private func hit(_ point: GraphPoint) -> UInt32? {
     var best: UInt32?
-    var nearest = CGFloat.infinity
-    for (i, p) in positions.enumerated() {
-      let location = screen(p)
-      let distance = hypot(location.x - point.x, location.y - point.y)
-      if distance <= max(Tokens.rowIos / 2, CGFloat(model.nodes[i].radius) * zoom) && distance < nearest {
+    var nearest = Float.infinity
+    for i in positions.indices {
+      let distance = simd_distance(points[i], point)
+      if distance <= max(Float(Tokens.rowIos / 2), radii[i]) && distance < nearest {
         nearest = distance
         best = UInt32(i)
       }
@@ -276,147 +231,103 @@ final class GraphSurface: UIView {
   }
 
   @objc private func tap(_ gesture: UITapGestureRecognizer) {
-    if let index = hit(gesture.location(in: self)) { open?(model.nodes[Int(index)].path) }
-    else { select?(.all) }
+    if let index = hit(gesture.location(in: self).graphPoint) { input?.open(model.nodes[Int(index)].path) }
+    else { input?.select(.all) }
   }
 
   @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
-    let point = gesture.location(in: self)
-    fitting = false
-    drift = .zero
-    flight = nil
-    if gesture.state == .began { pinchOrigin = world(point) }
-    camera.zoom = Float(min(8, max(min(0.02, zoom), zoom * gesture.scale)))
-    gesture.scale = 1
-    camera.panX = Float(point.x - bounds.midX - pinchOrigin.x * zoom)
-    camera.panY = Float(point.y - bounds.midY - pinchOrigin.y * zoom)
-    refresh()
+    guard !positions.isEmpty else { return }
+    names.cameraChanged()
+    switch gesture.state {
+    case .began, .changed:
+      motion.stop()
+      anchor = gesture.location(in: self).graphPoint
+      if gesture.state == .began { origin = camera.world(anchor) }
+      motion.camera = camera.anchored(at: anchor, world: origin, factor: Float(gesture.scale))
+      pinchSpeed = (Float(gesture.velocity), CACurrentMediaTime())
+      gesture.scale = 1
+    case .ended where !reduced && CACurrentMediaTime() - pinchSpeed.time < 0.08:
+      let factor = exp(min(0.18, max(-0.18, pinchSpeed.velocity * 0.05)))
+      motion.fly(to: camera.anchored(at: anchor, world: origin, factor: factor), duration: 0.24, reduced: false)
+    default: break
+    }
+    display?.isPaused = false
   }
 
   @objc private func drag(_ gesture: UIGestureRecognizer) {
-    let point = gesture.location(in: self)
+    let point = gesture.location(in: self).graphPoint
     let pan = gesture as? UIPanGestureRecognizer
     if gesture.state == .began {
-      let delta = pan?.translation(in: self) ?? .zero
-      let start = CGPoint(x: point.x - delta.x, y: point.y - delta.y)
+      motion.stop()
+      let start = point - (pan?.translation(in: self).graphPoint ?? .zero)
       held = hit(start)
       if let held {
         Feedback.lift()
-        let p = screen(positions[Int(held)])
-        dragOffset = CGPoint(x: p.x - start.x, y: p.y - start.y)
-        if pan == nil { select?(.node(held)) }
+        offset = points[Int(held)] - start
+        if pan == nil { input?.select(.node(held)) }
         updateLight()
       }
-      fitting = false
-      drift = .zero
-      flight = nil
     }
     if gesture.state == .ended || gesture.state == .cancelled {
       if held != nil {
         held = nil
+        graph.release()
         updateLight()
-      } else if let pan, gesture.state == .ended, !UIAccessibility.isReduceMotionEnabled {
-        let v = pan.velocity(in: self)
-        drift = CGPoint(x: v.x / 60, y: v.y / 60)
-        previousTime = CACurrentMediaTime()
-        display?.isPaused = false
+      } else if let pan, gesture.state == .ended, !reduced {
+        motion.velocity = pan.velocity(in: self).graphPoint / 60
       }
     } else if let held {
-      let p = world(CGPoint(x: point.x + dragOffset.x, y: point.y + dragOffset.y))
-      settled = false
-      _ = graph.moveNode(node: held, x: Float(p.x), y: Float(p.y))
-      display?.isPaused = false
+      pinned = camera.world(point + offset)
+      graph.move(held, to: pinned)
     } else if let pan {
-      let delta = pan.translation(in: self)
-      camera.panX += Float(delta.x)
-      camera.panY += Float(delta.y)
+      names.cameraChanged()
+      motion.camera.center += pan.translation(in: self).graphPoint
       pan.setTranslation(.zero, in: self)
     }
-    refresh()
+    display?.isPaused = false
   }
 
+  // A device without a Metal pipeline keeps the same camera, labels and gestures.
   override func draw(_ rect: CGRect) {
-    guard let context = UIGraphicsGetCurrentContext(), positions.count == model.nodes.count else { return }
-    let points = positions.map(screen)
-    for (i, edge) in model.edges.enumerated() { drawEdge(edge, points, context, i) }
-    let font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for:
-      UIFont(name: FontFamily.ibmPlexSans.postScriptName(weight: 400), size: 13) ?? .preferredFont(forTextStyle: .caption1))
-    for (i, node) in model.nodes.enumerated() {
-      drawNode(node, index: UInt32(i), at: points[i], context: context)
+    guard metal == nil, !positions.isEmpty, let context = UIGraphicsGetCurrentContext() else { return }
+    for (i, edge) in model.edges.enumerated() {
+      let fade = light.value(light.edges[i])
+      context.setAlpha(CGFloat(opening * fade.x * (density + (1 - density) * fade.y)))
+      let ink = style.highlight(edge, source: light.lastFocus)
+      context.setLineWidth(CGFloat(style.width + (ink.width - style.width) * fade.y))
+      UIColor(graph: style.edge + (ink.color - style.edge) * fade.y).setStroke()
+      let a = Int(edge.source), b = Int(edge.target)
+      context.move(to: CGPoint(points[a]))
+      context.addLine(to: CGPoint(points[b]))
+      if model.arrow {
+        arrow(a, b, context)
+        if edge.reciprocal { arrow(b, a, context) }
+      }
+      context.strokePath()
     }
-    context.setAlpha(1)
-    drawLabels(points, font)
-
-  }
-
-  private func drawEdge(_ edge: GraphEdge, _ points: [CGPoint], _ context: CGContext, _ i: Int) {
-    let linked = active == edge.source || active == edge.target
-    context.setAlpha(light.edge(i))
-    let color = linked ? UIColor(Colors.text) : graphColor(model.stroke.color, Colors.graphEdge)
-    color.setStroke()
-    context.setLineWidth(max(0.75, CGFloat(model.stroke.width)))
-    let a = points[Int(edge.source)], b = points[Int(edge.target)]
-    context.move(to: a)
-    context.addLine(to: b)
-    context.strokePath()
-    if model.arrow {
-      arrow(from: a, to: b, end: edge.target, context)
-      if edge.reciprocal { arrow(from: b, to: a, end: edge.source, context) }
-    }
-  }
-
-  private func arrow(from a: CGPoint, to b: CGPoint, end: UInt32, _ context: CGContext) {
-    let angle = atan2(b.y - a.y, b.x - a.x)
-    let radius = max(4, CGFloat(model.nodes[Int(end)].radius) * zoom)
-    context.saveGState()
-    context.translateBy(x: b.x, y: b.y)
-    context.rotate(by: angle)
-    context.move(to: CGPoint(x: -radius - 6, y: -3))
-    context.addLine(to: CGPoint(x: -radius, y: 0))
-    context.addLine(to: CGPoint(x: -radius - 6, y: 3))
-    context.strokePath()
-    context.restoreGState()
-  }
-
-  private func drawNode(_ node: GraphNode, index: UInt32, at point: CGPoint, context: CGContext) {
-    let focus = active == index
-    context.setAlpha(light.node(Int(index)))
-    let radius = max(4, CGFloat(node.radius) * zoom)
-    let frame = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
-    graphColor(node.color, Colors.graphNode).setFill()
-    context.fillEllipse(in: frame)
-    if focus || node.border.width > 0 {
-      graphColor(focus ? nil : node.border.color, Colors.surface).setStroke()
-      context.setLineWidth(focus ? 2 : CGFloat(node.border.width))
-      context.strokeEllipse(in: frame)
+    for i in points.indices {
+      let fade = light.value(light.nodes[i]), dot = style.dots[i]
+      context.setAlpha(CGFloat(opening * fade.x))
+      UIColor(graph: dot.color + (dot.highlight - dot.color) * fade.y).setFill()
+      let p = CGPoint(points[i]), r = CGFloat(radii[i])
+      let box = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+      context.fillEllipse(in: box)
+      let width = dot.width + (dot.highlightWidth - dot.width) * fade.y
+      if width > 0 {
+        UIColor(graph: dot.border + (dot.highlightBorder - dot.border) * fade.y).setStroke()
+        context.setLineWidth(CGFloat(width))
+        context.strokeEllipse(in: box)
+      }
     }
   }
 
-  private func drawLabels(_ points: [CGPoint], _ font: UIFont) {
-    let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(Colors.text)]
-    var occupied: [CGRect] = []
-    let previous = displayed
-    displayed.removeAll(keepingCapacity: true)
-    let candidates = model.nodes.indices.filter {
-      bounds.contains(points[$0]) && (labels.isEmpty || labels.contains(UInt32($0)) || previous.contains($0))
-    }
-    let priority = { (i: Int) in
-      if self.active == UInt32(i) { return 0 }
-      if previous.contains(i) { return 1 }
-      return self.labels.contains(UInt32(i)) ? 2 : 3
-    }
-    for i in candidates.sorted(by: { priority($0) < priority($1) }) {
-      let node = model.nodes[i]
-      let text = node.label as NSString
-      let size = text.size(withAttributes: attributes)
-      let x = max(0, min(bounds.width - size.width, points[i].x - size.width / 2))
-      let y = points[i].y + max(4, CGFloat(node.radius) * zoom) + 2
-      let box = CGRect(origin: CGPoint(x: x, y: y), size: size)
-      guard box.maxY <= bounds.height, !occupied.contains(where: { $0.intersects(box) }) else { continue }
-      occupied.append(box.insetBy(dx: -4, dy: -2))
-      displayed.insert(i)
-      UIGraphicsGetCurrentContext()?.setAlpha(light.node(i))
-      text.draw(at: box.origin, withAttributes: attributes)
-    }
+  private func arrow(_ a: Int, _ b: Int, _ context: CGContext) {
+    let v = points[b] - points[a]
+    let axis = v / max(simd_length(v), 0.0001)
+    let tip = points[b] - axis * radii[b]
+    let n = GraphPoint(-axis.y, axis.x)
+    context.move(to: CGPoint(tip - 6 * axis + 3 * n))
+    context.addLine(to: CGPoint(tip))
+    context.addLine(to: CGPoint(tip - 6 * axis - 3 * n))
   }
 }
