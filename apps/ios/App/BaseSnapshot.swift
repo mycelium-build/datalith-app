@@ -31,23 +31,10 @@ struct BaseSnapshot {
   var first: Int { info.columns.firstIndex { $0.source == "file.name" } ?? 0 }
 
   func sections(_ options: BaseOptions) -> [BaseSection] {
-    if let key = options.group {
-      let records = options.apply(rows)
-      if key < 0 { return [BaseSection(rows: records)] }
-      let grouped = Dictionary(grouping: records) { $0.cells[key].text }
-      return grouped.keys.sorted().map {
-        BaseSection(name: $0, rows: grouped[$0] ?? [])
-      }
-    }
-    guard !groups.isEmpty else {
-      let records = options.apply(rows)
-      return [BaseSection(rows: records, stats: records.count == rows.count ? info.summaries : [])]
-    }
-    return groups.enumerated().map { index, group in
-      let start = Int(group.offset)
-      let visible = options.apply(Array(rows.dropFirst(start).prefix(Int(group.count))))
-      return BaseSection(name: group.label, rows: visible,
-        stats: visible.count == Int(group.count) ? group.summaries : [], board: UInt32(index))
+    request.sections(options: options.selection).map { section in
+      let summaries = section.group.map { groups[Int($0)].summaries } ?? info.summaries
+      return BaseSection(name: section.label, rows: section.indices.map { rows[Int($0)] },
+        stats: section.summaries ? summaries : [], board: section.group)
     }
   }
 }
@@ -71,13 +58,10 @@ struct BaseOptions: Equatable {
   var collapsed: Set<String> = []
   var active: Bool { !filters.isEmpty || sort != nil || group != nil || !hidden.isEmpty }
 
-  func apply(_ records: [BaseRecord]) -> [BaseRecord] {
-    let filtered = filters.isEmpty ? records : records.filter { row in
-      filters.allSatisfy { column, value in row.cells[column].text == value }
-    }
-    guard !query.isEmpty || sort != nil else { return filtered }
-    return visibleBaseRows(rows: filtered, query: query, filter: nil, value: "",
-      sort: sort.map(UInt32.init), descending: descending)
+  var selection: BaseRowOptions {
+    let grouping: BaseGrouping = group.map { $0 < 0 ? .ungrouped : .column(index: UInt32($0)) } ?? .file
+    return BaseRowOptions(query: query, filters: Dictionary(uniqueKeysWithValues: filters.map { (UInt32($0.key), $0.value) }),
+      sort: sort.map(UInt32.init), descending: descending, group: grouping)
   }
 }
 

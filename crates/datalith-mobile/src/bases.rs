@@ -454,56 +454,45 @@ impl BaseRequest {
     }
 }
 
-/// Keep the request's original row indices when filtering and sorting a section.
+pub use datalith_vault::base::sections::{BaseGrouping, BaseRowOptions, BaseSectionRows};
+
+#[uniffi::remote(Enum)]
+pub enum BaseGrouping {
+    File,
+    Ungrouped,
+    Column { index: u32 },
+}
+
+#[uniffi::remote(Record)]
+pub struct BaseRowOptions {
+    pub query: String,
+    pub filters: std::collections::HashMap<u32, String>,
+    pub sort: Option<u32>,
+    pub descending: bool,
+    pub group: BaseGrouping,
+}
+
+#[uniffi::remote(Record)]
+pub struct BaseSectionRows {
+    pub label: Option<String>,
+    pub indices: Vec<u32>,
+    pub group: Option<u32>,
+    pub summaries: bool,
+}
+
 #[uniffi::export]
-#[must_use]
-pub fn visible_base_rows(
-    mut rows: Vec<BaseRecord>,
-    query: &str,
-    filter: Option<u32>,
-    value: &str,
-    sort: Option<u32>,
-    descending: bool,
-) -> Vec<BaseRecord> {
-    use crate::search::folded;
-    let query = folded(query);
-    let value = folded(value);
-    if let Some(column) = filter
-        .and_then(|i| usize::try_from(i).ok())
-        .filter(|_| !value.is_empty())
-    {
-        rows.retain(|row| {
-            row.cells
-                .get(column)
-                .is_some_and(|cell| folded(&cell.text).contains(&value))
-        });
+impl BaseRequest {
+    #[must_use]
+    pub fn filter_choices(&self, column: u32) -> Vec<String> {
+        self.data()
+            .map_or_else(Vec::new, |data| data.snapshot.filter_choices(column))
     }
-    if !query.is_empty() {
-        rows.retain(|row| {
-            folded(&row.path).contains(&query)
-                || row
-                    .cells
-                    .iter()
-                    .any(|cell| folded(&cell.text).contains(&query))
-        });
+
+    #[must_use]
+    pub fn sections(&self, options: &BaseRowOptions) -> Vec<BaseSectionRows> {
+        self.data()
+            .map_or_else(Vec::new, |data| data.snapshot.sections(options))
     }
-    if let Some(column) = sort.and_then(|i| usize::try_from(i).ok()) {
-        rows.sort_by(|a, b| {
-            let order = match (a.cells.get(column), b.cells.get(column)) {
-                (Some(left), Some(right)) => {
-                    match (left.raw.parse::<f64>(), right.raw.parse::<f64>()) {
-                        (Ok(x), Ok(y)) => x.total_cmp(&y),
-                        (Ok(_), _) => std::cmp::Ordering::Less,
-                        (_, Ok(_)) => std::cmp::Ordering::Greater,
-                        _ => folded(&left.text).cmp(&folded(&right.text)),
-                    }
-                }
-                _ => std::cmp::Ordering::Equal,
-            };
-            if descending { order.reverse() } else { order }
-        });
-    }
-    rows
 }
 
 fn window<T>(items: &[T], offset: u32, count: u32) -> &[T] {
@@ -519,12 +508,7 @@ impl ResultSet {
         self.snapshot.definition.views.get(self.snapshot.view_index)
     }
     fn value<'a>(&'a self, row: &'a BaseRow, p: &DisplayProperty) -> Option<&'a Value> {
-        if let PropertyPath::Note(parts) = &p.path {
-            let properties = self.snapshot.projection_value(row, "file.properties")?;
-            parts.iter().try_fold(properties, |v, key| v.get(key))
-        } else {
-            self.snapshot.projection_value(row, &p.source)
-        }
+        self.snapshot.cell_value(row, p)
     }
     fn cell(&self, row: &BaseRow, p: &DisplayProperty, path: &str) -> BaseCell {
         let value = self.value(row, p).unwrap_or(&Value::Null);
