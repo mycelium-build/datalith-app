@@ -1,6 +1,6 @@
 //! Static styles cross the boundary once. Frames contain only little-endian f32 pairs.
 use super::{BaseSnapshot, base, number};
-use datalith_core::base::GraphColor;
+use datalith_core::base::{GraphColor, GraphConfig};
 use datalith_vault::graph::{
     Point,
     camera::Camera,
@@ -26,6 +26,9 @@ pub struct GraphNode {
     pub hover_size: f32,
     pub hover_color: Option<u32>,
     pub hover_border: GraphStroke,
+    /// Radius at unit zoom. Draw at `max(0.75, display_radius * sqrt(zoom))`.
+    #[uniffi(default = 4.95)]
+    pub display_radius: f32,
 }
 #[derive(uniffi::Record)]
 pub struct GraphEdge {
@@ -54,6 +57,9 @@ pub struct GraphModel {
     pub both: GraphStroke,
     pub legend: Vec<GraphLegend>,
     pub summaries: Vec<String>,
+    /// None selects the platform hairline, including when stroke.width defaults to 1.
+    #[uniffi(default = None)]
+    pub edge_width: Option<f32>,
 }
 
 #[derive(uniffi::Record)]
@@ -77,6 +83,41 @@ struct State {
 pub struct MobileGraph {
     state: Mutex<State>,
     pub(super) empty: bool,
+    radii: Vec<f32>,
+    edge_width: Option<f32>,
+}
+
+fn display_radii(layout: &GraphSnapshot, config: &GraphConfig) -> Vec<f32> {
+    let mut degrees = vec![0.0_f32; layout.nodes.len()];
+    for edge in &layout.edges {
+        for index in [edge.source, edge.target] {
+            if let Some(degree) = degrees.get_mut(index) {
+                *degree += 1.0;
+            }
+        }
+    }
+    layout
+        .nodes
+        .iter()
+        .zip(degrees)
+        .map(|(node, degree)| {
+            let base = &config.display.node;
+            if node.orphan {
+                return 4.95 * config.display.orphan.node.size.unwrap_or(1.0);
+            }
+            let class_size = node
+                .class_index
+                .and_then(|i| config.classes.get(i))
+                .and_then(|class| class.node.size)
+                .unwrap_or(1.0);
+            let weight = if base.proportional {
+                (0.375 * (degree + 1.0).sqrt()).clamp(1.0, 3.75)
+            } else {
+                1.0
+            };
+            4.95 * weight * base.size.unwrap_or(1.0) * class_size
+        })
+        .collect()
 }
 
 impl MobileGraph {
@@ -91,15 +132,15 @@ impl MobileGraph {
             .iter()
             .map(base::summary_entry_text)
             .collect();
-        Some(Arc::new(Self::new(snapshot::build(
+        Some(Arc::new(Self::new(
             config,
-            Path::new(""),
-            rows,
-            summaries,
-        ))))
+            snapshot::build(config, Path::new(""), rows, summaries),
+        )))
     }
-    fn new(layout: GraphSnapshot) -> Self {
+    fn new(config: &GraphConfig, layout: GraphSnapshot) -> Self {
         Self {
+            radii: display_radii(&layout, config),
+            edge_width: config.display.edge.width,
             empty: layout.nodes.is_empty(),
             state: Mutex::new(State {
                 simulation: Simulation::new(&layout),
@@ -142,7 +183,9 @@ impl MobileGraph {
             nodes: g
                 .nodes
                 .iter()
-                .map(|n| GraphNode {
+                .zip(&self.radii)
+                .map(|(n, &display_radius)| GraphNode {
+                    display_radius,
                     path: base::path_text(&n.relative_path),
                     label: n.label.clone(),
                     class_index: n.class_index.map(number),
@@ -187,6 +230,7 @@ impl MobileGraph {
                 })
                 .collect(),
             summaries: g.summaries.clone(),
+            edge_width: self.edge_width,
         }
     }
 
@@ -281,6 +325,52 @@ mod tests {
     use std::time::Instant;
 
     #[test]
+    #[allow(clippy::unwrap_used)]
+    fn graph_display_radius_and_explicit_width() {
+        let definition = datalith_vault::VaultCatalog::parse_base(
+            "views: [{type: graph, name: Graph, classes: [{name: Focus, filters: 'priority == 1', node: {size: 1.5}}]}]",
+        ).unwrap();
+        let mut config = definition
+            .views
+            .first()
+            .unwrap()
+            .as_graph()
+            .unwrap()
+            .clone();
+        let build = |config: &GraphConfig, count: usize| {
+            let rows = (0..=count).map(|i| {
+                let links = if i == 0 { vec![] } else { vec!["0.md".into()] };
+                (format!("{i}.md").into(), links, vec![i == 0])
+            });
+            let layout = snapshot::build(config, Path::new(""), rows, vec![]);
+            let graph = MobileGraph::new(config, layout);
+            let model = graph.model();
+            (
+                model.nodes.first().unwrap().display_radius,
+                model.edge_width,
+            )
+        };
+        for (links, weight) in [
+            (0, 1.0),
+            (7, 1.060_660_1),
+            (16, 1.546_164_6),
+            (64, 3.023_346_7),
+            (150, 3.75),
+        ] {
+            let (radius, width) = build(&config, links);
+            let scale = if links == 0 { 1.0 } else { 1.5 };
+            assert!(f32::mul_add(4.95 * weight, -scale, radius).abs() < 0.0001);
+            assert_eq!(width, None);
+        }
+        config.display.node.proportional = false;
+        config.display.node.size = Some(2.0);
+        config.display.edge.width = Some(1.0);
+        let (radius, width) = build(&config, 64);
+        assert!((radius - 14.85).abs() < 0.0001);
+        assert_eq!(width, Some(1.0));
+    }
+
+    #[test]
     #[allow(clippy::unwrap_used, clippy::print_stderr)]
     fn graph_frame_cost() {
         let definition =
@@ -293,7 +383,8 @@ mod tests {
                 (format!("{i}.md").into(), vec![format!("{j}.md")], vec![])
             });
             let start = Instant::now();
-            let graph = MobileGraph::new(snapshot::build(config, Path::new(""), rows, vec![]));
+            let graph =
+                MobileGraph::new(config, snapshot::build(config, Path::new(""), rows, vec![]));
             let model = graph.model();
             let build = start.elapsed();
             assert_eq!(model.nodes.len(), count);
