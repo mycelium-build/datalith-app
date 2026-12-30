@@ -23,10 +23,10 @@ struct BaseScreen: View {
   @State private var conflict = false
   private var storedDraft: FileDraft<StoredText> { FileDraft(folder, entry) }
   @State private var finding = false
+  @State private var pull: CGFloat = 0
   @State private var saving = false
   @State private var moving = false
   @State private var fit = 0
-  @State private var cellY: CGFloat?
   @State private var findingNode = false
 
   var body: some View {
@@ -83,19 +83,20 @@ struct BaseScreen: View {
   private func rows(_ size: CGSize, underBar: CGFloat) -> some View {
     Group {
       if let data, data.view.kind == .table {
-        // The lazy stack needs the vertical viewport as its nearest scroll view.
-        ScrollView(.horizontal) {
-          verticalRows(size, underBar: underBar)
-        }
-        .modifier(BaseScroll(view: data.view.name, horizontal: true, offset: place.horizontal, remember: place.scrollX))
-        .onScrollPhaseChange { _, phase in
-          if phase == .interacting { finishCell {} }
-        }
+        BaseTable(rows: records(data, width: size.width, underBar: underBar),
+          title: tableTitle(data), finding: finding, phone: layout.phone, hideBars: hideBars,
+          pull: $pull, find: {
+            if pull > 110 { finding = true }
+            pull = 0
+          })
+          .id(data.view.name)
+          .overlay(alignment: .top) { if pull > 0 { FindPreview(pull: pull) } }
+          .padding(.top, top)
+          .overlay { FileTitle(entry: entry, toolbarOnly: true) }
       } else {
         verticalRows(size, underBar: underBar)
       }
     }
-    .onChange(of: cell?.key) { _, value in if value == nil { cellY = nil } }
     .safeAreaBar(edge: .bottom, spacing: 0) {
       if let cell {
         BaseCellActions(edit: cell, cancel: { setCell(nil) }, submit: { finishCell {} })
@@ -105,31 +106,32 @@ struct BaseScreen: View {
     }
   }
 
+  private func records(_ data: BaseSnapshot, width: CGFloat, underBar: CGFloat) -> BaseRows {
+    BaseRows(data: data, place: place, options: place.settings, edit: cell, vault: folder.vault, select: { key in
+      guard key != cell?.key else { return }
+      finishCell { setCell(BaseCellEdit(key, in: data)) }
+    }, endEditing: { finishCell {} }, open: open,
+      create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
+      writable: !folder.readOnly, width: width, bottomInset: bottom + underBar, wide: layout.split, moving: moving)
+  }
+
+  private func tableTitle(_ data: BaseSnapshot?) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.fib13) {
+      if finding {
+        FindInView(query: place.settings.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
+      }
+      header(data)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
   private func verticalRows(_ size: CGSize, underBar: CGFloat) -> some View {
-    let table = data?.view.kind == .table
-    let pinned = table ? top : 0
     let board = data?.view.kind == .kanban
     return ScrollView {
       VStack(alignment: .leading, spacing: Tokens.fib13) {
-        VStack(alignment: .leading, spacing: Tokens.fib13) {
-          if finding {
-            FindInView(query: place.settings.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
-          }
-          header(data)
-        }
-        .frame(width: size.width, alignment: .leading)
-        .visualEffect { view, proxy in
-          view.offset(x: table ? -proxy.frame(in: .scrollView(axis: .horizontal)).minX : 0)
-        }
+        tableTitle(data)
         if let data {
-          BaseRows(data: data, place: place, options: place.settings, edit: cell, vault: folder.vault, select: { key in
-            guard key != cell?.key else { return }
-            let offset = place.vertical
-            finishCell { setCell(BaseCellEdit(key, in: data, scrollOffset: offset)) }
-          }, endEditing: { finishCell {} }, open: open,
-            create: { write(.create(data.request, $0)) }, move: { write(.move(data.request, $0, $1)) },
-            writable: !folder.readOnly, width: size.width, bottomInset: bottom + underBar, wide: layout.split, moving: moving,
-            cellY: { cellY = $0 })
+          records(data, width: size.width, underBar: underBar)
           if data.info.omitted > 0 {
             Text("\(data.info.omitted) rows omitted").textStyle(.caption).padding(.horizontal, Tokens.marginIos)
           }
@@ -138,14 +140,12 @@ struct BaseScreen: View {
           if !folder.readOnly { Button("Edit the YAML File") { yaml = true }.padding(.horizontal, Tokens.marginIos) }
         } else { ProgressView().frame(maxWidth: .infinity) }
       }
-      .coordinateSpace(name: "baseRows")
       .padding(.bottom, board ? 0 : bottom)
       // The board scrolls each column independently, all the way behind the bar.
       .frame(height: board ? max(Tokens.rowIos * 5, size.height + underBar - top) : nil, alignment: .top)
     }
-    .contentMargins(.top, table ? 0 : top, for: .scrollContent)
-    .padding(.top, pinned)
-    .modifier(BaseScroll(view: data?.view.name, horizontal: false, offset: place.vertical, remember: place.scrollY, focus: cellY, editingOffset: cell?.scrollOffset))
+    .contentMargins(.top, top, for: .scrollContent)
+    .modifier(BaseScroll(view: data?.view.name, offset: place.vertical, remember: place.scrollY))
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: { hidden in
       if data != nil { hideBars(hidden) }
     }, onDrag: { finishCell {} }) {

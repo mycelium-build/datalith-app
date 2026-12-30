@@ -18,9 +18,8 @@ struct BaseRows: View {
   let bottomInset: CGFloat
   let wide: Bool
   let moving: Bool
-  let cellY: (CGFloat) -> Void
 
-  private var columns: [Int] {
+  var columns: [Int] {
     let order = data.info.columns.indices
     guard !order.isEmpty else { return [] }
     return [data.first] + order.filter { $0 != data.first && !options.hidden.contains($0) }
@@ -38,9 +37,8 @@ struct BaseRows: View {
   }
 
   @ViewBuilder private func content(_ sections: [BaseSection]) -> some View {
-    let grid = summaryGrid(sections)
+    let grid = summaryGrid(sections, size: textSize)
     switch data.view.kind {
-    case .table: table(sections, grid).clipped()
     case .list, .cards:
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         ForEach(sections) { section in
@@ -52,7 +50,7 @@ struct BaseRows: View {
       KanbanBoard(sections: sections, place: place, request: data.request, width: width, bottomInset: bottomInset, wide: wide,
         destinations: destinations(sections),
         writable: writable, moving: moving, card: cardBody, open: open, create: create, move: move)
-    case .graph: EmptyView()
+    case .graph, .table: EmptyView()
     }
   }
 
@@ -70,92 +68,8 @@ struct BaseRows: View {
     return result
   }
 
-  private func table(_ sections: [BaseSection], _ grid: [GridItem]) -> some View {
-    let visible = columns
-    return VStack(spacing: 0) {
-      line(nil, visible).zIndex(2)
-        .visualEffect { view, proxy in
-          view.offset(y: max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY))
-        }
-      LazyVStack(spacing: 0) {
-        ForEach(sections) { section in
-          group(section, grid).frame(width: width, alignment: .leading)
-            .visualEffect { view, proxy in
-              view.offset(x: -proxy.frame(in: .scrollView(axis: .horizontal)).minX)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            .background(Colors.surfaceControl)
-          if !options.collapsed.contains(section.id) {
-            ForEach(section.rows, id: \.path) { row in line(row, visible) }
-          }
-        }
-      }
-    }
-    .id(visible)
-    .id(data.view.name)
-    .frame(minWidth: width, alignment: .leading)
-  }
-
-  private func line(_ row: BaseRecord?, _ columns: [Int]) -> some View {
-    HStack(spacing: 0) {
-      ForEach(columns, id: \.self) { column in
-        let first = column == data.first
-        Group {
-          if let row {
-            value(row, column)
-          } else {
-            Text(data.info.columns[column].label).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
-          }
-        }
-        .lineLimit(2)
-        .padding(.leading, first ? Tokens.marginIos : Tokens.fib8)
-        .padding(.trailing, Tokens.fib8)
-        .frame(width: first ? 151 : 132, height: row == nil ? 46 : rowHeight, alignment: .leading)
-        .background(Colors.surface)
-        .overlay(alignment: .trailing) { if first { Colors.hairline.frame(width: Tokens.borderWidth) } }
-        .visualEffect { view, proxy in
-          view.offset(x: first ? -proxy.frame(in: .scrollView(axis: .horizontal)).minX : 0)
-        }
-        .zIndex(first ? 1 : 0)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Colors.surface)
-    .overlay(alignment: .bottom) { Colors.hairline.frame(height: Tokens.borderWidth) }
-  }
-
-  private var rowHeight: CGFloat {
-    switch data.info.rowHeight {
-    case "tall": 76
-    case "extra tall": 96
-    case "medium": 56
-    default: Tokens.rowIos
-    }
-  }
-
-  @ViewBuilder private func value(_ row: BaseRecord, _ column: Int) -> some View {
-    let cell = row.cells[column]
-    let key = BaseSelection(row: row, column: column)
-    if let edit, edit.key == key {
-      BaseCellField(edit: edit, vault: vault, submit: endEditing).id(ObjectIdentifier(edit))
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("baseRows")).midY } action: { cellY($0) }
-    } else {
-      Button {
-        if column == data.first { open(row.path) }
-        else if writable && cell.editable { select(key) }
-        else { open(cell.links.first?.destination.path ?? row.path) }
-      } label: {
-        Text(cell.text.isEmpty ? "–" : cell.text)
-          .textStyle(column == data.first ? .ui : .uiSecondary)
-          .foregroundStyle(column == data.first ? Colors.text : Colors.textMuted)
-          .multilineTextAlignment(.leading)
-          .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
-          .contentShape(Rectangle())
-      }.buttonStyle(TouchStyle())
-    }
-  }
-
   // Every section uses the same columns, even when the widest group is collapsed.
-  private func summaryGrid(_ sections: [BaseSection]) -> [GridItem] {
+  func summaryGrid(_ sections: [BaseSection], size textSize: DynamicTypeSize) -> [GridItem] {
     let font = TypeStyle.uiSecondary.uiFont(at: textSize)
     let bold = TypeStyle.uiSecondary.uiFont(at: textSize, bold: true)
     var minimum: CGFloat = 122
@@ -171,7 +85,7 @@ struct BaseRows: View {
     return [GridItem(.adaptive(minimum: max(1, min(minimum, available))), spacing: Tokens.fib13, alignment: .leading)]
   }
 
-  @ViewBuilder private func group(_ section: BaseSection, _ grid: [GridItem]) -> some View {
+  @ViewBuilder func group(_ section: BaseSection, _ grid: [GridItem]) -> some View {
     let collapsed = options.collapsed.contains(section.id)
     if section.name != nil || !section.stats.isEmpty {
       VStack(alignment: .leading, spacing: Tokens.fib5) {

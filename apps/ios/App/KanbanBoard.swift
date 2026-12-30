@@ -91,7 +91,7 @@ struct KanbanBoard<Card: View>: View {
         }
       }
       .animation(reduceMotion ? nil : Feedback.quick, value: targeted)
-      .modifier(BaseScroll(view: section.id, horizontal: false, offset: place.columns[section.id] ?? 0) {
+      .modifier(BaseScroll(view: section.id, offset: place.columns[section.id] ?? 0) {
         place.scroll(section.id, to: $0)
       })
       if writable, let column = section.board, let target = request.boardColumn(column: column) {

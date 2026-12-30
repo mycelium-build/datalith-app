@@ -9,10 +9,7 @@ struct DocumentScroll: ViewModifier {
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var tracking = false
-  @State private var beganAtTop = false
-  @State private var canScroll = false
-  @State private var movement: CGFloat = 0
-  @State private var lastY: CGFloat = 0
+  @State private var drag = DocumentDrag()
   @State private var pull: CGFloat = 0
 
   func body(content: Content) -> some View {
@@ -21,10 +18,8 @@ struct DocumentScroll: ViewModifier {
       .onScrollPhaseChange { _, phase, context in
         let scroll = context.geometry
         if !tracking && (phase == .tracking || phase == .interacting) {
-          beganAtTop = scroll.contentOffset.y + scroll.contentInsets.top <= 1
-          canScroll = scroll.contentSize.height > scroll.containerSize.height
-          movement = 0
-          lastY = 0
+          drag = DocumentDrag(beganAtTop: scroll.contentOffset.y + scroll.contentInsets.top <= 1,
+            canScroll: scroll.contentSize.height > scroll.containerSize.height)
         }
         if phase == .interacting { onDrag?() }
         tracking = phase == .tracking || phase == .interacting
@@ -38,27 +33,15 @@ struct DocumentScroll: ViewModifier {
       })
       .overlay(alignment: .top) {
         if let searchTop, pull > 0 {
-          FindInView(query: .constant(""), preview: true) {}
-            .frame(maxWidth: Tokens.measure)
-            .padding(.horizontal, Tokens.fib13)
-            .frame(height: Tokens.rowIos * (1 - exp(-pull / 90)), alignment: .bottom)
-            .clipped()
+          FindPreview(pull: pull)
             .padding(.top, searchTop)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
       }
   }
 
   private func update(_ y: CGFloat) {
-    if beganAtTop && searchTop != nil { pull = max(0, y) }
-    guard phone, canScroll else { return }
-    // Measure the finger in window coordinates. Moving the bars changes the scroll insets.
-    let delta = lastY - y
-    lastY = y
-    movement = delta * movement < 0 ? delta : movement + delta
-    if movement < -12 { hideBars(false) }
-    if movement > 24 && (!beganAtTop || y < -8) { hideBars(true) }
+    if drag.beganAtTop && searchTop != nil { pull = max(0, y) }
+    if phone { drag.update(y, hideBars: hideBars) }
   }
 
   private func release() {
@@ -67,6 +50,37 @@ struct DocumentScroll: ViewModifier {
       pull = 0
       if open { find() }
     }
+  }
+}
+
+struct DocumentDrag {
+  var beganAtTop = false
+  var canScroll = false
+  var movement: CGFloat = 0
+  var lastY: CGFloat = 0
+
+  mutating func update(_ y: CGFloat, hideBars: (Bool) -> Void) {
+    guard canScroll else { return }
+    // Measure the finger in window coordinates. Moving the bars changes the scroll insets.
+    let delta = lastY - y
+    lastY = y
+    movement = delta * movement < 0 ? delta : movement + delta
+    if movement < -12 { hideBars(false) }
+    if movement > 24 && (!beganAtTop || y < -8) { hideBars(true) }
+  }
+}
+
+struct FindPreview: View {
+  let pull: CGFloat
+
+  var body: some View {
+    FindInView(query: .constant(""), preview: true) {}
+      .frame(maxWidth: Tokens.measure)
+      .padding(.horizontal, Tokens.fib13)
+      .frame(height: Tokens.rowIos * (1 - exp(-pull / 90)), alignment: .bottom)
+      .clipped()
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 }
 

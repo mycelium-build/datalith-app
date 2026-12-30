@@ -61,7 +61,7 @@ struct BaseSection: Identifiable {
   var title: String { guard let name, !name.isEmpty else { return "None" }; return name }
 }
 
-struct BaseOptions {
+struct BaseOptions: Equatable {
   var query = ""
   var filters: [Int: String] = [:]
   var sort: Int?
@@ -142,42 +142,20 @@ extension BaseKind {
 
 struct BaseScroll: ViewModifier {
   let view: String?
-  let horizontal: Bool
   let offset: CGFloat
   let remember: (CGFloat) -> Void
-  var focus: CGFloat?
-  var editingOffset: CGFloat?
   @State private var position = ScrollPosition()
-  @State private var visibleHeight: CGFloat = 0
 
   func body(content: Content) -> some View {
     content
       .scrollPosition($position)
-      .transaction { if focus != nil { $0.scrollContentOffsetAdjustmentBehavior = .disabled } }
-      .onChange(of: focus) { reveal() }
-      // The last rows can only move up once the keyboard has shortened the viewport.
-      .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
-        visibleHeight = height
-        reveal()
-      }
       .onChange(of: view, initial: true) {
-        guard view != nil else { return }
-        if horizontal { position.scrollTo(x: offset) }
-        else { position.scrollTo(y: offset) }
+        if view != nil { position.scrollTo(y: offset) }
       }
       .onScrollGeometryChange(for: CGFloat.self) { scroll in
-        horizontal ? scroll.contentOffset.x : scroll.contentOffset.y + scroll.contentInsets.top
+        scroll.contentOffset.y + scroll.contentInsets.top
       } action: { _, value in
         if view != nil { remember(max(0, value)) }
-        if focus != nil { reveal(current: value) }
       }
-  }
-
-  private func reveal(current: CGFloat? = nil) {
-    guard let focus, visibleHeight > 0 else { return }
-    let top = focus - 2 * Tokens.rowIos
-    let bottom = focus + Tokens.rowIos - visibleHeight
-    let y = min(top, max(editingOffset ?? offset, bottom))
-    if abs(max(0, y) - (current ?? offset)) > 0.5 { position.scrollTo(y: max(0, y)) }
   }
 }

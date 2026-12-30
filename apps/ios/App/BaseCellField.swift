@@ -12,7 +12,6 @@ struct BaseSelection: Equatable {
 @MainActor @Observable
 final class BaseCellEdit {
   let key: BaseSelection
-  let scrollOffset: CGFloat
   let label: String
   private let request: BaseRequest
   private var expected: String?
@@ -27,8 +26,7 @@ final class BaseCellEdit {
     failure ?? request.cellError(row: key.row.index, column: UInt32(key.column), text: text)
   }
 
-  init(_ key: BaseSelection, in data: BaseSnapshot, scrollOffset: CGFloat) {
-    self.scrollOffset = scrollOffset
+  init(_ key: BaseSelection, in data: BaseSnapshot) {
     self.key = key
     request = data.request
     text = key.row.cells[key.column].raw
@@ -84,7 +82,7 @@ struct BaseCellField: View {
       .autocorrectionDisabled().textInputAutocapitalization(.never)
       .submitLabel(.done).onSubmit(submit)
       .padding(.horizontal, Tokens.fib5)
-      .frame(height: Tokens.rowIos)
+      .frame(minHeight: Tokens.rowIos)
       .background(Colors.surfaceControl)
       .overlay { Rectangle().strokeBorder(Colors.accent, lineWidth: Tokens.focusWidth) }
       .task { await edit.load(vault) }

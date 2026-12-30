@@ -53,3 +53,24 @@ import UIKit
   controls.move(.left, edge: .end)
   #expect(editor.selectedRange == NSRange(location: 1, length: 2))
 }
+
+@MainActor @Test func scrollingAGroupedTablePinsBothEdgesWithoutLayingOutTheWholeFile() throws {
+  let layout = BaseTableLayout()
+  layout.columns = 20
+  layout.append(heading: 80)
+  layout.append(heading: 46)
+  layout.append(heading: 50)
+  layout.append(heading: 50, rows: 5_000)
+  let view = UICollectionView(frame: CGRect(x: 0, y: 0, width: 410, height: 300), collectionViewLayout: layout)
+  let origin = CGPoint(x: 3 * layout.otherWidth, y: 226 + 200 * layout.rowHeight)
+  view.bounds.origin = origin
+  let visible = try #require(layout.layoutAttributesForElements(in: view.bounds))
+  let corner = try #require(visible.first { $0.indexPath == IndexPath(item: 0, section: 1) })
+  let name = try #require(visible.first { $0.indexPath == IndexPath(item: 1 + 201 * layout.columns, section: 3) })
+  #expect(corner.frame.origin == origin)
+  #expect(name.frame.minX == origin.x)
+  #expect(name.frame.minY == origin.y + layout.rowHeight)
+  #expect(corner.zIndex > name.zIndex)
+  #expect(visible.count < 60)
+  #expect(visible.allSatisfy { $0.indexPath.section == 1 || $0.indexPath.section == 3 })
+}
