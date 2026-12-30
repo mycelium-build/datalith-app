@@ -79,34 +79,8 @@ pub fn incoming_link(url: &str, known_vaults: &[String]) -> IncomingLink {
 #[uniffi::export]
 #[must_use]
 pub fn shared_note_title(title: &str, content: &str) -> String {
-    let source = [title, content]
-        .into_iter()
-        .map(str::trim)
-        .find(|s| !s.is_empty())
-        .unwrap_or_default();
-    let source = source
-        .strip_prefix("https://")
-        .or_else(|| source.strip_prefix("http://"))
-        .and_then(|url| url.split(['/', '?', '#']).next())
-        .and_then(|authority| authority.rsplit('@').next())
-        .map_or(source, |host| host.strip_prefix("www.").unwrap_or(host));
-    let mut name = String::new();
-    for c in source.lines().next().unwrap_or_default().chars() {
-        if name.len().saturating_add(c.len_utf8()) > 200 {
-            break;
-        }
-        if crate::files::refused_name_character(c) {
-            name.push(' ');
-        } else {
-            name.push(c);
-        }
-    }
-    let cleaned = name.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    if cleaned.is_empty() {
-        crate::text(TextKey::SharedNote)
-    } else {
-        cleaned.to_owned()
-    }
+    datalith_core::file_names::shared_note_title(title, content)
+        .unwrap_or_else(|| crate::text(TextKey::SharedNote))
 }
 
 fn document_path(folder: &str, title: &str, kind: TextKey) -> Result<String, VaultError> {
@@ -132,25 +106,8 @@ pub const fn shared_file_limit_bytes() -> u64 {
 #[uniffi::export]
 #[must_use]
 pub fn safe_shared_filename(filename: &str) -> String {
-    let clean = filename.replace(crate::files::refused_name_character, "-");
-    let name = clean.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    if name.is_empty() {
-        return crate::text(TextKey::SharedNote);
-    }
-    if name.len() <= 240 {
-        return name.to_owned();
-    }
-    let extension = name
-        .rfind('.')
-        .and_then(|i| name.get(i..))
-        .filter(|ext| ext.len() < 236)
-        .unwrap_or_default();
-    let end = name.floor_char_boundary(240_usize.saturating_sub(extension.len()));
-    let stem = name
-        .split_at(end)
-        .0
-        .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-    format!("{stem}{extension}")
+    datalith_core::file_names::safe_shared_filename(filename)
+        .unwrap_or_else(|| crate::text(TextKey::SharedNote))
 }
 
 #[uniffi::export]
