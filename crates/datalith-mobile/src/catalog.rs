@@ -34,8 +34,7 @@ pub enum IndexState {
     Error,
 }
 
-// Older inventories can match rows that never received the provider timestamps.
-const CACHE_VERSION: u8 = 4;
+const CACHE_VERSION: u8 = 5;
 // Retain the risk of a same-tick edit across interruptions, even if a later
 // batch commits well after this file was read. Older caches lack the last flag.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]

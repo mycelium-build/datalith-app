@@ -3246,6 +3246,7 @@ fn check_concurrent_reopen(data: &Path) {
     check_reuse_when_opening();
     check_progressive_scan();
     check_links_while_loading();
+    check_image_names(data);
     check_interrupted_batch(data);
     check_saved_during_another_scan(data);
     let dir = scratch("concurrent-reopen");
@@ -4061,6 +4062,56 @@ fn check_progressive_scan() {
     assert_eq!(next.cached_tree().len(), 259);
     drop(paths);
     drop(next);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_image_names(data: &Path) {
+    let dir = scratch("image-names");
+    let id = "image-names";
+    let probe = Arc::new(ReadProbe::default());
+    let open = || {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                revisions: true,
+                probe: Some(probe.clone()),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog(id)
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    fs::write(dir.join("Marine.md"), "Le corail").unwrap();
+    let mut image = fs::File::create(dir.join("Corail.png")).unwrap();
+    image.write_all(&[0xff]).unwrap();
+    image.set_len(64 * 1024 * 1024).unwrap();
+    drop(image);
+    let catalog = open();
+    let hits = catalog.search("Corail").unwrap();
+    assert_eq!(hits.len(), 2);
+    assert!(
+        hits.iter()
+            .any(|hit| hit.item.path == "Corail.png" && hit.snippet.is_empty())
+    );
+    drop(catalog);
+    let versions = provider_cache(data, id).join("versions.json");
+    let (_, stamp, files): (u8, u64, serde_json::Value) =
+        serde_json::from_slice(&fs::read(&versions).unwrap()).unwrap();
+    fs::write(&versions, serde_json::to_vec(&(4, stamp, files)).unwrap()).unwrap();
+    let catalog = open();
+    assert_eq!(catalog.search("Corail").unwrap().len(), 2);
+    fs::rename(dir.join("Corail.png"), dir.join("Lagune.png")).unwrap();
+    catalog.refresh().unwrap();
+    assert_eq!(catalog.search("Corail").unwrap().len(), 1);
+    assert_eq!(catalog.search("Lagune").unwrap().len(), 1);
+    fs::remove_file(dir.join("Lagune.png")).unwrap();
+    catalog.refresh().unwrap();
+    assert!(catalog.search("Lagune").unwrap().is_empty());
+    assert_eq!(*probe.paths.lock().unwrap(), ["Marine.md"]);
+    drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
 
