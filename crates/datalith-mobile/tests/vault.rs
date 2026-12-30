@@ -3234,6 +3234,8 @@ fn check_saved_during_another_scan(data: &Path) {
 }
 
 fn check_concurrent_reopen(data: &Path) {
+    check_progressive_scan();
+    check_interrupted_batch(data);
     check_saved_during_another_scan(data);
     let dir = scratch("concurrent-reopen");
     let id = "concurrent-reopen";
@@ -3903,5 +3905,160 @@ fn shared_attachment_survives_note_failure_without_duplicates_on_retry() {
             .unwrap()
             .contains("Photo 12-30 1.jpg")
     );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_progressive_scan() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let dir = scratch("progressive");
+    for i in 0..256 {
+        fs::write(dir.join(format!("Note{i:03}.md")), "garden").unwrap();
+    }
+    fs::write(dir.join("Active.md"), "orchardmarker").unwrap();
+    fs::write(dir.join("Recent.md"), "cherrymarker").unwrap();
+    fs::write(dir.join("Cloud.md"), "offline").unwrap();
+    let probe = Arc::new(ReadProbe::default());
+    let reads = Arc::default();
+    let open = || {
+        Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                probe: Some(probe.clone()),
+                revisions: true,
+                reads: Arc::clone(&reads),
+                placeholder: Some("Cloud.md".into()),
+                ..Directory::default()
+            }),
+            false,
+        ))
+    };
+    let vault = open();
+    let catalog = vault
+        .clone()
+        .open_prioritized("progressive", vec!["Active.md".into(), "Recent.md".into()])
+        .unwrap();
+    let start = std::time::Instant::now();
+    while catalog.search_revision() == 0 {
+        assert!(start.elapsed().as_secs() < 5);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(catalog.state(), IndexState::Loading);
+    assert_eq!(
+        catalog
+            .search_available("orchardmarker")
+            .unwrap()
+            .first()
+            .unwrap()
+            .item
+            .path,
+        "Active.md"
+    );
+    assert_eq!(
+        catalog
+            .search_available("cherrymarker")
+            .unwrap()
+            .first()
+            .unwrap()
+            .item
+            .path,
+        "Recent.md"
+    );
+    assert!(catalog.search("orchardmarker").is_err());
+    assert!(matches!(
+        catalog.move_item("Recent.md", ""),
+        Err(VaultError::Indexing)
+    ));
+    let names = datalith_mobile::search_names(&catalog.scan_tree().unwrap(), "cloud");
+    assert_eq!(names.first().unwrap().path, "Cloud.md");
+    vault
+        .save("Active.md".into(), "orchardmarker".into(), "pinemarker")
+        .unwrap();
+    assert!(
+        catalog
+            .search_available("orchardmarker")
+            .unwrap()
+            .is_empty()
+    );
+    catalog.cancel_scan();
+    drop(catalog);
+    let next = open().open_catalog("progressive").unwrap();
+    assert_eq!(wait(&next), IndexState::Ready);
+    assert_eq!(next.search("pinemarker").unwrap().len(), 1);
+    assert!(next.search("orchardmarker").unwrap().is_empty());
+    let paths = probe.paths.lock().unwrap();
+    assert_eq!(paths.iter().filter(|p| *p == "Recent.md").count(), 1);
+    assert!(!paths.iter().any(|p| p == "Cloud.md"));
+    assert!(reads.load(Relaxed) < 300);
+    assert_eq!(next.cached_tree().len(), 259);
+    drop(paths);
+    drop(next);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_interrupted_batch(data: &Path) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let dir = scratch("interrupted-batch");
+    let id = "interrupted-batch";
+    let cache = provider_cache(data, id);
+    let versions = cache.join("versions.json");
+    let marker = cache.join("versions.pending");
+    let search = cache.join(".datalith/search_index");
+    let reads = Arc::default();
+    let open = || {
+        let c = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                revisions: true,
+                reads: Arc::clone(&reads),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog(id)
+        .unwrap();
+        assert_eq!(wait(&c), IndexState::Ready);
+        c
+    };
+    fs::write(dir.join("Stable.md"), "forest").unwrap();
+    fs::write(dir.join("Edit.md"), "old").unwrap();
+    drop(open());
+    for (stage, word) in ["intent", "database", "index", "checkpoint"]
+        .into_iter()
+        .zip(["peach", "lemon", "plum", "grape"])
+    {
+        let old = fs::read(&versions).unwrap();
+        let (_, stamp, _): (u8, u64, serde_json::Value) = serde_json::from_slice(&old).unwrap();
+        // Recreate each durable boundary from real, closed stores.
+        let saved = cache.join("old-index");
+        if stage == "database" {
+            fs::create_dir(&saved).unwrap();
+            for entry in fs::read_dir(&search).unwrap() {
+                let item = entry.unwrap();
+                fs::copy(item.path(), saved.join(item.file_name())).unwrap();
+            }
+        }
+        fs::write(dir.join("Edit.md"), word).unwrap();
+        if stage != "intent" {
+            drop(open());
+        }
+        if stage == "database" {
+            fs::remove_dir_all(&search).unwrap();
+            fs::rename(saved, &search).unwrap();
+        }
+        if stage != "checkpoint" {
+            fs::write(&versions, &old).unwrap();
+        }
+        fs::write(&marker, serde_json::to_vec(&(stamp, ["Edit.md"])).unwrap()).unwrap();
+        reads.store(0, Relaxed);
+        let c = open();
+        assert_eq!(
+            reads.load(Relaxed),
+            usize::from(stage != "checkpoint"),
+            "{stage}"
+        );
+        assert_eq!(c.search(word).unwrap().len(), 1, "{stage}");
+        assert_eq!(c.search("forest").unwrap().len(), 1);
+        assert!(c.search("old").unwrap().is_empty());
+    }
     fs::remove_dir_all(dir).unwrap();
 }
