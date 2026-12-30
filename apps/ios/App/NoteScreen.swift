@@ -252,7 +252,7 @@ struct NoteScreen: View, @MainActor Equatable {
           .padding(.bottom, Tokens.fib8)
       }
       ForEach(reading.paragraphs.indices, id: \.self) { index in
-        ReadingBlock(document: document.id, index: index, paragraph: reading.paragraphs[index], edit: { run, offset in
+        ReadingBlock(document: document.id, index: index, paragraph: reading.paragraphs[index], ruled: index == reading.firstFootnote, edit: { run, offset in
           if reading.editable { edit(reading.position(index, run: run, offset: offset)) }
           else { commands?.perform(.readOnly) }
         }, toggle: { offset in

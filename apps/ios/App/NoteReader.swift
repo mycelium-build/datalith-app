@@ -9,11 +9,23 @@ struct ReadingBlock: View, @MainActor Equatable {
   let document: UUID
   let index: Int
   let paragraph: ReadingRow
+  /// The first footnote has a line above it.
+  var ruled = false
   var edit: ((Int, Int) -> Void)?
   let toggle: (UInt32) -> Void
   let follow: (Footnote) -> Void
 
   var body: some View {
+    if ruled {
+      VStack(alignment: .leading, spacing: Tokens.fib13) { rule; row }
+    } else {
+      row
+    }
+  }
+
+  private var rule: some View { Colors.border.frame(height: Tokens.borderWidth) }
+
+  private var row: some View {
     HStack(alignment: .top, spacing: Tokens.fib8) {
       if let box = paragraph.checkbox {
         Button { toggle(box.offset) } label: {
@@ -43,7 +55,7 @@ struct ReadingBlock: View, @MainActor Equatable {
   @ViewBuilder private var content: some View {
     switch paragraph.block.content {
     case .rule:
-      Colors.border.frame(height: Tokens.borderWidth)
+      rule
     case .code(_, let value):
       codeBlock(value)
     case .table(let headers, let rows):

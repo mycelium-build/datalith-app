@@ -28,6 +28,7 @@ private func offset(_ part: String) -> Int { text.range(of: part)!.lowerBound.ut
   let rows = note.paragraphs.map { $0.spans.visibleText }
   #expect(rows == ["Start¹, then ².", "CellAgain¹", "End.", "1. Written early.", "Second paragraph.", "2. an inline note"])
   #expect(note.footnotes == [1: FootnoteRows(definition: 3, call: 0), 2: FootnoteRows(definition: 5, call: 0)])
+  #expect(note.firstFootnote == 3)
 }
 
 // After an edit, the reader goes back to the paragraph that holds the cursor.

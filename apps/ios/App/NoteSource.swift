@@ -10,6 +10,7 @@ struct NoteSource {
   let paragraphs: [ReadingRow]
   let headings: [Heading]
   let footnotes: [UInt32: FootnoteRows]
+  let firstFootnote: Int?
 
   init(_ text: String, path: String, catalog: MobileCatalog, editable: Bool) {
     self.text = text
@@ -29,6 +30,7 @@ struct NoteSource {
     let paragraphs = ReadingRow.rows(model.blocks)
     self.paragraphs = paragraphs
     footnotes = FootnoteRows.index(paragraphs)
+    firstFootnote = footnotes.values.compactMap(\.definition).min()
     let indices = paragraphs.indices.filter { paragraphs[$0].heading > 0 }
     headings = zip(indices, model.headings).map { Heading(id: $0, level: $1.level, title: $1.text) }
   }
