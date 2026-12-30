@@ -71,7 +71,8 @@ struct BaseTable<Title: View>: UIViewRepresentable {
     func update(_ view: BaseTableView, table next: BaseTable, environment: EnvironmentValues) {
       let style = Appearance(size: environment.dynamicTypeSize, titleWidth: environment.fileTitleWidth)
       let settings = next.rows.place.options
-      let refresh = appearance != style || rows.width != next.rows.width ||
+      let resized = rows.width != next.rows.width
+      let refresh = appearance != style ||
         rows.data.request !== next.rows.data.request || table.finding != next.finding
       let changed = settings != options
       let edited = rows.edit !== next.rows.edit
@@ -112,7 +113,10 @@ struct BaseTable<Title: View>: UIViewRepresentable {
         } else {
           view.reloadData()
         }
-      } else if edited {
+      } else {
+        // The cells don't depend on the width, which changes on every frame while a panel moves.
+        if resized { arrange(style.size) }
+        guard edited else { return }
         editor = editingPath()
         view.editor = editor
         let paths = Set([previous, editor].compactMap { $0 })
@@ -135,6 +139,10 @@ struct BaseTable<Title: View>: UIViewRepresentable {
       groups = rows.data.sections(options)
       if groups.allSatisfy({ $0.rows.isEmpty }) { groups = [] }
       columns = rows.columns
+      arrange(size)
+    }
+
+    private func arrange(_ size: DynamicTypeSize) {
       grid = rows.summaryGrid(groups, size: size)
       layout.reset()
       layout.columns = columns.count
