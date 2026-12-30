@@ -2023,6 +2023,7 @@ dependencies = [
  "percent-encoding",
  "pulldown-cmark",
  "serde",
+ "txtodo",
  "yaml_serde",
 ]
 
@@ -2068,7 +2069,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "txtodo",
  "uniffi",
 ]
 
