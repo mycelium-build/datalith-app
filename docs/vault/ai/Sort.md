@@ -4,7 +4,7 @@ category: guide
 
 **Sort** places notes into your vault's folder tree with a decision model. The model walks one branch point at a time, weighing each folder's purpose, two-level subfolder tree, and existing note titles until it settles, branching and comparing leaves head-to-head when options are close.
 
-With a local provider such as LM Studio, note excerpts stay on `127.0.0.1` and never leave your machine. Cloud providers receive the note excerpt and folder descriptions at their base URL.
+With a local provider such as [LM Studio](https://lmstudio.ai/), note excerpts never leave your machine. Cloud providers receive the note excerpt and folder descriptions.
 
 # Recommended setup
 
@@ -12,7 +12,7 @@ Use [LM Studio](https://lmstudio.ai/) with the recommended GGUF model: `LiquidAI
 
 1. In LM Studio, search for **LiquidAI/D1-2B-GGUF** and download the **Q8_0** quantization.
 2. Then in Library tab, verify the model reports **Decision** (override in **sidebar → info → domain control** if needed) and set **Context length**, **Evaluation batch size**, and **Physical batch size** to at least **16384** in **sidebar → load**.
-3. Open **Settings → AI** in Datalith, add an LM Studio provider (`http://127.0.0.1:1234/v1`, System One), add the model with capability **Decision** and id `d1-2b`, and pick it under **Sorting → Model**.
+3. Open **Settings → AI** in Datalith, add an LM Studio provider (`http://127.0.0.1:1234/v1`, System One), add the model with capability **Decision** and id `d1-2b`, and pick it under **Settings → Sorting → Model**.
 
 # Sorting notes
 
@@ -28,7 +28,7 @@ For terminal usage and automation, see [[cli/Overview]], [[cli/commands/Sort]], 
 
 ## Global settings
 
-Configured in **Settings → AI** and saved to `<app_data>/<channel>/ai.toml`. Provider API keys are stored in the OS keychain.
+Configured in **Settings → Sorting** and saved to `<app_data>/<channel>/ai.toml`.
 
 | Setting | Range / Default | Meaning |
 | --- | --- | --- |
@@ -39,11 +39,11 @@ Configured in **Settings → AI** and saved to `<app_data>/<channel>/ai.toml`. P
 
 ## Vault overrides
 
-`<vault>/.datalith/[<channel>/]sorting.toml` can override `model`, `max_depth`, `branch_depth`, and `branch_margin` for a single vault, and holds vault-only **Extra instructions** (`extra_instructions`, editable in **Settings → AI → Vault Sorting**) appended to the sorting prompt. Providers and models are machine-local and cannot be defined in a vault file.
+`<vault>/.datalith/[<channel>/]sorting.toml` can override `model`, `max_depth`, `branch_depth`, and `branch_margin` for a single vault, and holds vault-only **Extra instructions** (`extra_instructions`, editable in **Settings → Sorting → Vault Sorting**) appended to the sorting prompt. Providers and models are machine-local and cannot be defined in a vault file.
 
 # Folders
 
-Manage folder rules in **Settings → AI → Vault Sorting** or by right-clicking any folder and choosing **Set purpose**. Rules are stored in `<vault>/.datalith/[<channel>/]folders.toml`.
+Manage folder rules in **Settings → Sorting → Vault Sorting** or by right-clicking any folder and choosing **Set purpose**. Rules are stored in `<vault>/.datalith/[<channel>/]folders.toml`.
 
 - **Purpose:** Short description of what belongs in the folder (avoid repeating broad parent topics covered by child folders).
 - **Exclude from AI sorting:** Skips the folder and its subtree as sort destinations. Asset folders (`assets`, `attachments`, `images`, `media`, or non-empty folders with no searchable notes) are skipped automatically unless given an explicit purpose.

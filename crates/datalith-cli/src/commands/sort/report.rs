@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 
 use datalith_ai::{SortCandidate, SortOutcome, SortPlan, Undecided, UndecidedReason};
+use datalith_vault::path::relative_display;
 
 /// Outcome of executing a sort on one note, ready to be printed or serialized.
 #[derive(Debug)]
@@ -162,11 +163,11 @@ impl<W: Write> SortReporter<W> {
                 plan,
                 applied_sources,
             } => {
-                let src = self.relative_display(&plan.note);
+                let src = relative_display(&plan.note, &self.canonical_vault_base);
                 if plan.destination == plan.note {
                     writeln!(self.out, "{src} -> (already in place)")?;
                 } else {
-                    let dest = self.relative_display(&plan.destination);
+                    let dest = relative_display(&plan.destination, &self.canonical_vault_base);
                     match applied_sources {
                         Some(sources) => {
                             writeln!(
@@ -179,7 +180,7 @@ impl<W: Write> SortReporter<W> {
                 }
             }
             NoteResult::Undecided(undecided) => {
-                let src = self.relative_display(&undecided.note);
+                let src = relative_display(&undecided.note, &self.canonical_vault_base);
                 let reason = format_reason(undecided);
                 if undecided.candidates.is_empty() {
                     writeln!(self.out, "{src} -> undecided ({reason})")?;
@@ -192,18 +193,11 @@ impl<W: Write> SortReporter<W> {
                 }
             }
             NoteResult::Error { note, error } => {
-                let src = self.relative_display(note);
+                let src = relative_display(note, &self.canonical_vault_base);
                 writeln!(self.out, "{src} -> error: {error}")?;
             }
         }
         Ok(())
-    }
-
-    fn relative_display(&self, path: &Path) -> String {
-        path.strip_prefix(&self.canonical_vault_base).map_or_else(
-            |_| path.display().to_string(),
-            |rel| rel.display().to_string(),
-        )
     }
 }
 

@@ -22,6 +22,7 @@ const _: Option<&str> = option_env!("DATALITH_VAULT_INPUTS");
 
 pub mod base;
 pub mod catalog;
+pub(crate) mod db;
 pub mod environment;
 pub mod file_ops;
 pub mod graph;
@@ -31,6 +32,7 @@ pub mod search;
 pub mod source;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+pub mod vectors;
 
 /// Name of the folder at the root of a directory vault that holds Datalith's own state.
 pub const DATALITH_DIR_NAME: &str = ".datalith";

@@ -186,9 +186,12 @@ pub fn toggle_search(_: &ToggleSearch, cx: &mut App) {
                 view.dismiss_palette(window, cx);
             } else {
                 view.palette.open_as(PaletteKind::Search);
+                let catalog = view.vault_catalog.clone();
+                view.palette
+                    .refresh_vector_availability(catalog.as_ref(), cx);
                 let query = view.palette.search_query.clone();
                 if !query.trim().is_empty() {
-                    view.palette.search(view.vault_catalog.as_ref(), &query);
+                    view.palette.search(catalog.as_ref(), &query, cx);
                 }
             }
             cx.notify();

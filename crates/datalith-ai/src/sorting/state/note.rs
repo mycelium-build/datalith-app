@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::Result;
 use askama::Template;
 
-use datalith_core::markdown::{FrontmatterValue, extract_frontmatter, parse_frontmatter};
+use datalith_core::markdown::{extract_frontmatter, extract_signal_metadata};
 use datalith_vault::path::file_title;
 
 use crate::common::prompt::NoteView;
@@ -13,11 +13,6 @@ const LINE_CHARS: usize = 128;
 
 /// Well-known attachment/asset folder names skipped unless a purpose is declared.
 const ASSET_FOLDER_NAMES: &[&str] = &["assets", "attachments", "images", "img", "media", "files"];
-
-/// Frontmatter keys that carry topic signal for sorting.
-const SIGNAL_FRONTMATTER_KEYS: &[&str] = &[
-    "tags", "tag", "aliases", "alias", "type", "category", "topic", "topics", "subject", "hub",
-];
 
 /// The state of one branch point: only the note being filed.
 #[derive(Template)]
@@ -76,38 +71,6 @@ pub(super) fn first_meaningful_line(path: &Path, max_chars: usize) -> Option<Str
         .into_iter()
         .next()
         .map(|line| line.chars().take(max_chars).collect())
-}
-
-/// Extract topic-relevant frontmatter properties (tags, aliases, category, hub, etc.).
-fn extract_signal_metadata(frontmatter_content: &str) -> Vec<(String, String)> {
-    let frontmatter = parse_frontmatter(frontmatter_content);
-    let mut out = Vec::new();
-    for property in frontmatter.properties {
-        let key_lower = property.key.to_ascii_lowercase();
-        if !SIGNAL_FRONTMATTER_KEYS.contains(&key_lower.as_str()) {
-            continue;
-        }
-        let values: Vec<String> = property
-            .values
-            .into_iter()
-            .filter_map(|value| match value {
-                FrontmatterValue::Text(text) => {
-                    let trimmed = collapse_whitespace(&text);
-                    (!trimmed.is_empty()).then_some(trimmed)
-                }
-                FrontmatterValue::Link { label, target } => {
-                    let chosen = if label.is_empty() { target } else { label };
-                    let trimmed = collapse_whitespace(&chosen);
-                    (!trimmed.is_empty()).then_some(trimmed)
-                }
-                FrontmatterValue::Boolean(_) => None,
-            })
-            .collect();
-        if !values.is_empty() {
-            out.push((property.key, values.join(", ")));
-        }
-    }
-    out
 }
 
 /// Collapse runs of whitespace and newlines into single spaces.

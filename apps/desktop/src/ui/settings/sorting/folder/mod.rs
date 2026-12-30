@@ -21,10 +21,11 @@ use datalith_ui::modal::Dialog;
 use datalith_vault::source;
 
 use self::suggestions::{FolderSuggestions, folder_input_with_suggestions, subscribe_folder_input};
-use super::dialog::{field, hint};
+use super::SortingSettingsState;
 use crate::ui::DatalithView;
 use crate::ui::notifications;
 use crate::ui::settings::SettingsView;
+use crate::ui::settings::form::{field, hint};
 
 /// Maximum folder nesting collected for folder suggestions.
 const MAX_PICKER_DEPTH: usize = 8;
@@ -32,9 +33,9 @@ const MAX_PICKER_DEPTH: usize = 8;
 /// Dialog width in rems (matches `p_4` horizontal padding so the input is `38rem` wide).
 const DIALOG_WIDTH_REMS: f32 = 40.0;
 
-/// Which folder rule dialog to open in AI settings.
+/// Which folder rule dialog to open in Sorting settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::ui::settings) enum FolderTarget {
+pub(super) enum FolderTarget {
     /// Pick a vault folder to mark as an inbox.
     AddInbox,
     /// Pick a vault folder to exclude from sort destinations.
@@ -45,8 +46,8 @@ pub(in crate::ui::settings) enum FolderTarget {
     EditPurpose(String),
 }
 
-/// The open vault-folder edit dialog inside AI settings.
-pub(in crate::ui::settings) struct FolderEdit {
+/// The open vault-folder edit dialog inside Sorting settings.
+pub(super) struct FolderEdit {
     target: FolderTarget,
     vault_root: PathBuf,
     folder: Entity<InputState>,
@@ -58,9 +59,9 @@ pub(in crate::ui::settings) struct FolderEdit {
     _folder_subscription: Subscription,
 }
 
-impl SettingsView {
-    /// Build the pending folder-rule dialog when triggered from AI settings.
-    pub(crate) fn ensure_folder_edit(
+impl SortingSettingsState {
+    /// Build the pending folder-rule dialog when triggered from Sorting settings.
+    pub(super) fn ensure_folder_edit(
         &mut self,
         vault_root: Option<&Path>,
         window: &mut Window,
@@ -191,7 +192,7 @@ impl SettingsView {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
-        Self::invalidate_purposes_cache();
+        SettingsView::invalidate_purposes_cache();
         self.folder_edit = None;
         self.folder_edit_target = None;
         cx.notify();
@@ -219,7 +220,7 @@ impl SettingsView {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
-        Self::invalidate_purposes_cache();
+        SettingsView::invalidate_purposes_cache();
         cx.notify();
     }
 
@@ -234,7 +235,7 @@ impl SettingsView {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
-        Self::invalidate_purposes_cache();
+        SettingsView::invalidate_purposes_cache();
         cx.notify();
     }
 
@@ -249,7 +250,7 @@ impl SettingsView {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
-        Self::invalidate_purposes_cache();
+        SettingsView::invalidate_purposes_cache();
         cx.notify();
     }
 }
@@ -269,7 +270,7 @@ pub(super) fn render_folder_edit(edit: &FolderEdit, cx: &Context<DatalithView>) 
     let mut dialog = Dialog::new(
         "ai-folder-rule",
         &edit.focus_handle,
-        |view: &mut DatalithView, window, cx| view.settings.close_folder_edit(window, cx),
+        |view: &mut DatalithView, window, cx| view.settings.sorting.close_folder_edit(window, cx),
     )
     .title(title)
     .w(rems(DIALOG_WIDTH_REMS))
@@ -306,7 +307,7 @@ pub(super) fn render_folder_edit(edit: &FolderEdit, cx: &Context<DatalithView>) 
                             .checked(exclude)
                             .label("Exclude from AI sorting")
                             .on_click(cx.listener(|view, checked: &bool, _, cx| {
-                                if let Some(edit) = view.settings.folder_edit.as_mut() {
+                                if let Some(edit) = view.settings.sorting.folder_edit.as_mut() {
                                     edit.exclude = *checked;
                                 }
                                 cx.notify();
@@ -318,7 +319,7 @@ pub(super) fn render_folder_edit(edit: &FolderEdit, cx: &Context<DatalithView>) 
                             .checked(inbox)
                             .label("Treat as inbox folder")
                             .on_click(cx.listener(|view, checked: &bool, _, cx| {
-                                if let Some(edit) = view.settings.folder_edit.as_mut() {
+                                if let Some(edit) = view.settings.sorting.folder_edit.as_mut() {
                                     edit.inbox = *checked;
                                 }
                                 cx.notify();
@@ -329,7 +330,7 @@ pub(super) fn render_folder_edit(edit: &FolderEdit, cx: &Context<DatalithView>) 
 
     dialog
         .save(|view: &mut DatalithView, window, cx| {
-            view.settings.save_folder_edit(window, cx);
+            view.settings.sorting.save_folder_edit(window, cx);
         })
         .render(cx)
 }

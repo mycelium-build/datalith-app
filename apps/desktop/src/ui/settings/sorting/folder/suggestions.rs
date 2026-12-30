@@ -111,7 +111,7 @@ pub(super) fn subscribe_folder_input(
          window: &mut Window,
          cx: &mut Context<DatalithView>| match event {
             InputEvent::Change => {
-                let Some(edit) = view.settings.folder_edit.as_mut() else {
+                let Some(edit) = view.settings.sorting.folder_edit.as_mut() else {
                     return;
                 };
                 if edit.suggestions.suppress_next_change {
@@ -126,7 +126,7 @@ pub(super) fn subscribe_folder_input(
                 cx.notify();
             }
             InputEvent::PressEnter { .. } => {
-                let accepted = view.settings.folder_edit.as_mut().and_then(|edit| {
+                let accepted = view.settings.sorting.folder_edit.as_mut().and_then(|edit| {
                     if !edit.suggestions.open {
                         return None;
                     }
@@ -140,7 +140,7 @@ pub(super) fn subscribe_folder_input(
                 }
             }
             InputEvent::Blur => {
-                if let Some(edit) = view.settings.folder_edit.as_mut()
+                if let Some(edit) = view.settings.sorting.folder_edit.as_mut()
                     && edit.suggestions.open
                 {
                     edit.suggestions.close();
@@ -163,7 +163,7 @@ pub(super) fn folder_input_with_suggestions(
     v_flex()
         .w_full()
         .capture_action(cx.listener(|view, _: &Cancel, _, cx| {
-            if let Some(edit) = view.settings.folder_edit.as_mut()
+            if let Some(edit) = view.settings.sorting.folder_edit.as_mut()
                 && edit.suggestions.open
             {
                 edit.suggestions.close();
@@ -172,7 +172,7 @@ pub(super) fn folder_input_with_suggestions(
             }
         }))
         .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
-            let Some(edit) = view.settings.folder_edit.as_mut() else {
+            let Some(edit) = view.settings.sorting.folder_edit.as_mut() else {
                 return;
             };
             let moved = match event.keystroke.key.as_str() {
@@ -250,7 +250,7 @@ fn render_suggest_popup(
                     cx.listener(move |view, _, window, cx| {
                         window.prevent_default();
                         cx.stop_propagation();
-                        let picked = view.settings.folder_edit.as_mut().and_then(|edit| {
+                        let picked = view.settings.sorting.folder_edit.as_mut().and_then(|edit| {
                             let chosen = edit.suggestions.accept(index)?;
                             Some((edit.folder.clone(), chosen))
                         });
@@ -289,7 +289,7 @@ fn render_suggest_popup(
         .flex_col()
         .gap(px(1.))
         .on_mouse_down_out(cx.listener(|view, _, _, cx| {
-            if let Some(edit) = view.settings.folder_edit.as_mut()
+            if let Some(edit) = view.settings.sorting.folder_edit.as_mut()
                 && edit.suggestions.open
             {
                 edit.suggestions.close();

@@ -4,7 +4,11 @@
 
 use anyhow::{Result, bail, ensure};
 
-use super::{Capability, GlobalConfig, Model, Provider, capability_name};
+use super::{
+    AutoUpdateMode, Capability, GlobalConfig, MAX_CHUNK_SIZE, MAX_DEBOUNCE_SECS, MAX_HYBRID_WEIGHT,
+    MAX_SEARCH_LIMIT, MAX_VECTOR_DIMS, MIN_CHUNK_SIZE, MIN_DEBOUNCE_SECS, MIN_HYBRID_WEIGHT,
+    MIN_SEARCH_LIMIT, MIN_VECTOR_DIMS, Model, Provider, capability_name,
+};
 use crate::sorting::walk::{
     MAX_BRANCH_DEPTH, MAX_BRANCH_MARGIN, MAX_DEPTH, MIN_BRANCH_DEPTH, MIN_BRANCH_MARGIN, MIN_DEPTH,
 };
@@ -102,6 +106,9 @@ impl GlobalConfig {
             if self.sorting.model.as_deref() == Some(original) {
                 self.sorting.model = Some(alias.to_string());
             }
+            if self.search.model.as_deref() == Some(original) {
+                self.search.model = Some(alias.to_string());
+            }
         }
         self.models.insert(alias.to_string(), model);
         Ok(())
@@ -111,11 +118,15 @@ impl GlobalConfig {
     ///
     /// # Errors
     ///
-    /// Returns an error when sorting uses it or it does not exist.
+    /// Returns an error when sorting or search uses it, or it does not exist.
     pub fn remove_model(&mut self, alias: &str) -> Result<()> {
         ensure!(
             self.sorting.model.as_deref() != Some(alias),
             "model {alias} is used by sorting"
+        );
+        ensure!(
+            self.search.model.as_deref() != Some(alias),
+            "model {alias} is used by search"
         );
         ensure!(
             self.models.remove(alias).is_some(),
@@ -184,6 +195,104 @@ impl GlobalConfig {
             "branch_margin must be between {MIN_BRANCH_MARGIN} and {MAX_BRANCH_MARGIN}"
         );
         self.sorting.branch_margin = Some(branch_margin);
+        Ok(())
+    }
+
+    /// Choose the embedding model search uses, `None` to clear it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the alias names no embedding model.
+    pub fn set_search_model(&mut self, alias: Option<&str>) -> Result<()> {
+        if let Some(alias) = alias {
+            let Some(model) = self.models.get(alias) else {
+                bail!("no model named {alias}");
+            };
+            ensure!(
+                model.capability == Capability::Embedding,
+                "search needs an embedding model, but {alias} is a {} model",
+                capability_name(model.capability)
+            );
+        }
+        self.search.model = alias.map(str::to_string);
+        Ok(())
+    }
+
+    /// Set the default search result limit (`1..=500`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error outside the allowed range.
+    pub fn set_search_limit(&mut self, limit: usize) -> Result<()> {
+        ensure!(
+            (MIN_SEARCH_LIMIT..=MAX_SEARCH_LIMIT).contains(&limit),
+            "search limit must be between {MIN_SEARCH_LIMIT} and {MAX_SEARCH_LIMIT}"
+        );
+        self.search.limit = Some(limit);
+        Ok(())
+    }
+
+    /// Set the default hybrid search weight (`0.0` = full text, `1.0` = full semantic).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when outside `0.0..=1.0` or non-finite.
+    pub fn set_hybrid_weight(&mut self, hybrid_weight: f64) -> Result<()> {
+        ensure!(
+            hybrid_weight.is_finite()
+                && (MIN_HYBRID_WEIGHT..=MAX_HYBRID_WEIGHT).contains(&hybrid_weight),
+            "hybrid_weight must be between {MIN_HYBRID_WEIGHT} and {MAX_HYBRID_WEIGHT}"
+        );
+        self.search.hybrid_weight = Some(hybrid_weight);
+        Ok(())
+    }
+
+    /// Set how the active vector database updates automatically.
+    pub const fn set_auto_update(&mut self, mode: AutoUpdateMode) {
+        self.search.auto_update = Some(mode);
+    }
+
+    /// Set the debounced auto-update delay in seconds (`5..=3600`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error outside the allowed range.
+    pub fn set_debounce_secs(&mut self, debounce_secs: u64) -> Result<()> {
+        ensure!(
+            (MIN_DEBOUNCE_SECS..=MAX_DEBOUNCE_SECS).contains(&debounce_secs),
+            "debounce_secs must be between {MIN_DEBOUNCE_SECS} and {MAX_DEBOUNCE_SECS}"
+        );
+        self.search.debounce_secs = Some(debounce_secs);
+        Ok(())
+    }
+
+    /// Set the default chunk size (characters) for newly created vector databases.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error outside the allowed range.
+    pub fn set_default_chunk_size(&mut self, chunk_size: usize) -> Result<()> {
+        ensure!(
+            (MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&chunk_size),
+            "default_chunk_size must be between {MIN_CHUNK_SIZE} and {MAX_CHUNK_SIZE}"
+        );
+        self.search.default_chunk_size = Some(chunk_size);
+        Ok(())
+    }
+
+    /// Set the default vector dimensions for newly created vector databases (`None` = auto).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `Some` is outside the allowed range.
+    pub fn set_default_dimensions(&mut self, dimensions: Option<usize>) -> Result<()> {
+        if let Some(dims) = dimensions {
+            ensure!(
+                (MIN_VECTOR_DIMS..=MAX_VECTOR_DIMS).contains(&dims),
+                "default_dimensions must be between {MIN_VECTOR_DIMS} and {MAX_VECTOR_DIMS}"
+            );
+        }
+        self.search.default_dimensions = dimensions;
         Ok(())
     }
 }

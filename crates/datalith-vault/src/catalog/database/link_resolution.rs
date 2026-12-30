@@ -12,41 +12,50 @@ use datalith_core::links;
 
 impl CatalogDatabase {
     pub(crate) async fn resolve_path(&self, authored: &str) -> Result<Option<PathBuf>> {
-        let connection = self.connection().await?;
-        Ok(resolve_path_on(&connection, authored)
-            .await?
-            .map(|path| self.root.join(path)))
+        self.db
+            .read(async |connection| {
+                Ok(resolve_path_on(connection, authored)
+                    .await?
+                    .map(|path| self.root.join(path)))
+            })
+            .await
     }
 
     pub(crate) async fn resolve_paths(
         &self,
         targets: BTreeSet<String>,
     ) -> Result<BTreeMap<String, Option<PathBuf>>> {
-        let connection = self.connection().await?;
-        Ok(resolve_paths_on(&connection, targets)
-            .await?
-            .into_iter()
-            .map(|(target, path)| (target, path.map(|path| self.root.join(path))))
-            .collect())
+        self.db
+            .read(async |connection| {
+                Ok(resolve_paths_on(connection, targets)
+                    .await?
+                    .into_iter()
+                    .map(|(target, path)| (target, path.map(|path| self.root.join(path))))
+                    .collect())
+            })
+            .await
     }
 
     pub(crate) async fn authored_links(&self) -> Result<Vec<(String, usize, String)>> {
-        let connection = self.connection().await?;
-        let mut rows = connection
-            .query(
-                "SELECT source_path, ordinal, target FROM wiki_links ORDER BY source_path, ordinal",
-                (),
-            )
-            .await?;
-        let mut links = Vec::new();
-        while let Some(row) = rows.next().await? {
-            links.push((
-                row.get::<String>(0)?,
-                usize::try_from(row.get::<i64>(1)?)?,
-                row.get::<String>(2)?,
-            ));
-        }
-        Ok(links)
+        self.db
+            .read(async |connection| {
+                let mut rows = connection
+                    .query(
+                        "SELECT source_path, ordinal, target FROM wiki_links ORDER BY source_path, ordinal",
+                        (),
+                    )
+                    .await?;
+                let mut links = Vec::new();
+                while let Some(row) = rows.next().await? {
+                    links.push((
+                        row.get::<String>(0)?,
+                        usize::try_from(row.get::<i64>(1)?)?,
+                        row.get::<String>(2)?,
+                    ));
+                }
+                Ok(links)
+            })
+            .await
     }
 
     pub(crate) async fn backlinks_under(&self, target: &Path) -> Result<Vec<Backlink>> {
@@ -55,27 +64,30 @@ impl CatalogDatabase {
             .context("Rename target is outside the Vault")?;
         let relative_target = relative_target.to_string_lossy().replace('\\', "/");
         let descendant_pattern = format!("{}/%", escape_like_pattern(&relative_target));
-        let connection = self.connection().await?;
-        let mut rows = connection
-            .query(
-                "SELECT source_path, ordinal, target, target_path \
-                 FROM wiki_links \
-                 WHERE target_path = ? \
-                    OR target_path LIKE ? ESCAPE '\\' \
-                 ORDER BY source_path, ordinal",
-                turso::params![relative_target, descendant_pattern],
-            )
-            .await?;
-        let mut backlinks = Vec::new();
-        while let Some(row) = rows.next().await? {
-            backlinks.push(Backlink {
-                source: PathBuf::from(row.get::<String>(0)?),
-                ordinal: usize::try_from(row.get::<i64>(1)?)?,
-                authored_target: row.get::<String>(2)?,
-                target_path: PathBuf::from(row.get::<String>(3)?),
-            });
-        }
-        Ok(backlinks)
+        self.db
+            .read(async |connection| {
+                let mut rows = connection
+                    .query(
+                        "SELECT source_path, ordinal, target, target_path \
+                         FROM wiki_links \
+                         WHERE target_path = ? \
+                            OR target_path LIKE ? ESCAPE '\\' \
+                         ORDER BY source_path, ordinal",
+                        turso::params![relative_target, descendant_pattern],
+                    )
+                    .await?;
+                let mut backlinks = Vec::new();
+                while let Some(row) = rows.next().await? {
+                    backlinks.push(Backlink {
+                        source: PathBuf::from(row.get::<String>(0)?),
+                        ordinal: usize::try_from(row.get::<i64>(1)?)?,
+                        authored_target: row.get::<String>(2)?,
+                        target_path: PathBuf::from(row.get::<String>(3)?),
+                    });
+                }
+                Ok(backlinks)
+            })
+            .await
     }
 }
 

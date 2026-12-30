@@ -1,0 +1,56 @@
+name: Refresh release caches
+
+# Dependencies are most of a release build. GitHub deletes caches unused for 7 days and releases are
+# often further apart, so this keeps main's caches in use and rebuilds them when dependencies change.
+on:
+  schedule:
+    - cron: "41 4 * * 1,4"
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/config.toml
+      - .github/workflows/release-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/release-build.yml
+
+  # The repository has 10 GB of caches and a set of release caches takes about 5 GB.
+  prune:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Keep the newest cache of each target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/actions/caches?ref=refs/heads/main&key=release-&per_page=100" \
+              --jq '.actions_caches[] | [.created_at, .id, .key] | @tsv' \
+            | sort -r \
+            | awk -F '\t' '{
+                target = $3
+                sub(/^release-(v[0-9]+-)?/, "", target)
+                if (!sub(/-build-.*/, "", target)) next
+                if (seen[target]++) print $2, $3
+              }' \
+            | while read -r id key; do
+                echo "Deleting $key"
+                gh api --method DELETE "repos/$GH_REPO/actions/caches/$id"
+              done

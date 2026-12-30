@@ -21,6 +21,49 @@ pub enum FrontmatterValue {
     Text(String),
 }
 
+/// Frontmatter keys that carry topic signal for AI features (sorting, semantic search).
+pub const SIGNAL_FRONTMATTER_KEYS: &[&str] = &[
+    "tags", "tag", "aliases", "alias", "type", "category", "topic", "topics", "subject", "hub",
+];
+
+/// Extract topic-relevant frontmatter properties (`tags`, `aliases`, `category`, `hub`, etc.),
+/// omitting booleans and housekeeping fields such as `status` or dates.
+#[must_use]
+pub fn extract_signal_metadata(frontmatter_content: &str) -> Vec<(String, String)> {
+    let frontmatter = parse_frontmatter(frontmatter_content);
+    let mut out = Vec::new();
+    for property in frontmatter.properties {
+        let key_lower = property.key.to_ascii_lowercase();
+        if !SIGNAL_FRONTMATTER_KEYS.contains(&key_lower.as_str()) {
+            continue;
+        }
+        let values: Vec<String> = property
+            .values
+            .into_iter()
+            .filter_map(|value| match value {
+                FrontmatterValue::Text(text) => {
+                    let trimmed = collapse_whitespace(&text);
+                    (!trimmed.is_empty()).then_some(trimmed)
+                }
+                FrontmatterValue::Link { label, target } => {
+                    let chosen = if label.is_empty() { target } else { label };
+                    let trimmed = collapse_whitespace(&chosen);
+                    (!trimmed.is_empty()).then_some(trimmed)
+                }
+                FrontmatterValue::Boolean(_) => None,
+            })
+            .collect();
+        if !values.is_empty() {
+            out.push((property.key, values.join(", ")));
+        }
+    }
+    out
+}
+
+fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Splits leading YAML frontmatter (`---` ... `---`) from the note body.
 #[must_use]
 pub fn extract_frontmatter(text: &str) -> (Option<String>, String) {

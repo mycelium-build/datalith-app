@@ -1,0 +1,109 @@
+name: Build release binaries
+
+# Shared by release.yml and release-cache.yml, so both use the same Rust cache key.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to build. Empty builds the current commit, only to fill the caches.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon DMG
+            os: macos-15
+            target: aarch64-apple-darwin
+          - name: Linux x86_64 packages
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - name: Linux aarch64 packages
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - name: Windows x86_64 installer
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+          - name: Windows ARM64 installer
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      DATALITH_RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        uses: awalsh128/cache-apt-pkgs-action@e2386ded6683564b40299d8b8e2ecd74275cd899 # v2.1.0
+        with:
+          packages: clang cmake libasound2-dev libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libxrandr-dev lld pkg-config
+          # The action's cache key ignores the Ubuntu version: without it, this job restores the
+          # Ubuntu 26.04 packages that CI saved.
+          version: "1.0-${{ matrix.os }}"
+          execute_install_scripts: true
+
+      # Not in the job's env: every CARGO_* variable is part of the Rust cache key, so a change
+      # here would reset the Windows and macOS caches too.
+      - name: Link with lld
+        if: runner.os == 'Linux'
+        run: |
+          for target in X86_64 AARCH64; do
+            echo "CARGO_TARGET_${target}_UNKNOWN_LINUX_GNU_LINKER=clang"
+            echo "CARGO_TARGET_${target}_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=lld"
+          done >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
+
+      # Runs on main save this cache (release-cache.yml and release candidates); stable tag runs
+      # restore it, since every run can read main's caches. Its key follows the toolchain and the
+      # dependencies, not [profile.release]: change prefix-key along with the profile.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: release-v2
+          key: ${{ matrix.target }}
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Stamp release channel
+        if: inputs.tag
+        shell: bash
+        run: python scripts/prepare-release.py --tag "$DATALITH_RELEASE_TAG"
+
+      # Every package ships the CLI next to the app,
+      # building both in one Cargo invocation lets them share a single dependency graph and compile in parallel.
+      - name: Build release binaries
+        run: cargo build --release --locked --target ${{ matrix.target }} -p datalith-desktop -p datalith-cli
+
+      - name: Upload built binary
+        if: inputs.tag
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith-app.exe' || 'datalith-app' }}
+            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith.exe' || 'datalith' }}
+          if-no-files-found: error
+          retention-days: 7
