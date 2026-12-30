@@ -87,7 +87,12 @@ struct VaultHome: View {
       HStack(spacing: Tokens.fib13) {
         PixelIcon(.book, size: current == nil ? Tokens.iconMd : Tokens.iconLg)
         Text(current == nil ? "Open Documentation" : "Documentation")
-        if current == OpenFolder.documentationID { PixelIcon(.check).foregroundStyle(Colors.accent) }
+        if current == OpenFolder.documentationID {
+          Spacer(minLength: 0)
+          PixelIcon(.check, size: Tokens.iconSm)
+            .foregroundStyle(Colors.accent)
+            .padding(.trailing, Tokens.rowIos + Tokens.fib8)
+        }
       }
       .frame(minHeight: Tokens.rowIos)
       .contentShape(Rectangle())
