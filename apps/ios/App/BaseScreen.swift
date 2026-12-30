@@ -46,7 +46,7 @@ struct BaseScreen: View {
     .safeAreaInset(edge: .bottom, spacing: 0) { cloudNotice }
     .foregroundStyle(Colors.text)
     .documentTools(layout, tabletToolbar) { tools }
-    .task(id: Request(source: source, name: place.name, revision: folder.revision)) { await load() }
+    .task(id: Request(source: source, name: place.name, revision: folder.listingFinished ? folder.revision : nil)) { await load() }
     .onChange(of: place.options.group) { place.settings.wrappedValue.collapsed.removeAll() }
     .onAppear {
       if !folder.readOnly, let saved = storedDraft.read() {
@@ -203,10 +203,12 @@ struct BaseScreen: View {
   private struct Request: Equatable {
     let source: String
     let name: String?
-    let revision: UUID
+    let revision: UUID?
   }
 
   private func load() async {
+    // The core queries a complete catalog. Partial directory batches cannot supply a new graph.
+    guard folder.listingFinished else { return }
     issue = nil
     if !place.options.query.isEmpty { finding = true }
     let request = folder.catalog.graphView(source: source, selectedName: place.name)
