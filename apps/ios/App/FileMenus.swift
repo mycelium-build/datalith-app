@@ -18,9 +18,16 @@ enum FileCommand {
   case openInTab(URL)
 }
 
-struct FileCommands {
-  let readOnly: Bool
-  let perform: (FileCommand) -> Void
+// One object for the whole life of a vault: a new list of files must not redraw every paragraph that has a command.
+@MainActor final class FileCommands {
+  fileprivate(set) var readOnly = false
+  fileprivate(set) var perform: (FileCommand) -> Void = { _ in }
+
+  func update(readOnly: Bool, perform: @escaping (FileCommand) -> Void) -> FileCommands {
+    self.readOnly = readOnly
+    self.perform = perform
+    return self
+  }
 }
 
 extension EnvironmentValues {

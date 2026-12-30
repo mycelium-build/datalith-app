@@ -25,6 +25,7 @@ struct FolderContents: View {
   @State private var composingTask = false
   @State private var searching = false
   @State private var lastQuery = ""
+  @State private var links = NoteLinks()
   @State private var draft: NoteDraft?
   @State private var editRequest: Task<Void, Never>?
   @State private var fileBusy = false
@@ -468,28 +469,31 @@ struct FolderContents: View {
       onPlace: navigation.remember, edit: beginEditing, hideBars: { hidden in
         if layout.phone { navigation.hideBars(hidden) }
       })
+      .equatable()
       .environment(\.noteProvider, folder.provider)
       .environment(\.imageSizes, imageSizes)
       .task(id: document.pendingText) { await navigation.resolveLinks(in: folder) }
-      .environment(\.openURL, OpenURLAction { url in
-        if url.scheme == "datalith" { internalLink(url); return .handled }
-        let path = String(url.path(percentEncoded: false).dropFirst())
-        if url.scheme == "datalith-waiting" {
-          directory.follow(path, navigation: navigation, newTab: false, relativeTo: document.entry.path)
-          return .handled
-        }
-        guard url.scheme == "datalith-reader" else { return .systemAction }
-        guard let target = folder.files[path.isEmpty ? document.entry.path : path] else {
-          guard !folder.listingFinished else { return .discarded }
-          directory.follow(path, navigation: navigation, newTab: false, heading: url.fragment(percentEncoded: false))
-          return .handled
-        }
-        if let heading = url.fragment(percentEncoded: false) {
-          navigate(.heading(target, heading), layout)
-        } else {
-          navigate(.open(target), layout)
-        }
-        return .handled
-      })
+      .environment(\.openURL, links.update { follow($0, from: document, layout) })
+  }
+
+  private func follow(_ url: URL, from document: OpenDocument, _ layout: PanelLayout) -> OpenURLAction.Result {
+    if url.scheme == "datalith" { internalLink(url); return .handled }
+    let path = String(url.path(percentEncoded: false).dropFirst())
+    if url.scheme == "datalith-waiting" {
+      directory.follow(path, navigation: navigation, newTab: false, relativeTo: document.entry.path)
+      return .handled
+    }
+    guard url.scheme == "datalith-reader" else { return .systemAction }
+    guard let target = folder.files[path.isEmpty ? document.entry.path : path] else {
+      guard !folder.listingFinished else { return .discarded }
+      directory.follow(path, navigation: navigation, newTab: false, heading: url.fragment(percentEncoded: false))
+      return .handled
+    }
+    if let heading = url.fragment(percentEncoded: false) {
+      navigate(.heading(target, heading), layout)
+    } else {
+      navigate(.open(target), layout)
+    }
+    return .handled
   }
 }

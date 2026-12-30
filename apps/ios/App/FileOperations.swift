@@ -24,6 +24,7 @@ struct FileOperations: ViewModifier {
     }
   }
 
+  @State private var commands = FileCommands()
   @State private var prompt: Prompt?
   @State private var removing: Entry?
   @State private var busy = false
@@ -46,7 +47,7 @@ struct FileOperations: ViewModifier {
   func body(content: Content) -> some View {
     content
       .environment(\.fileTitleWidth, fileTitleWidth)
-      .environment(\.fileCommands, FileCommands(readOnly: folder.readOnly, perform: perform))
+      .environment(\.fileCommands, commands.update(readOnly: folder.readOnly, perform: perform))
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
       .sheet(item: $prompt, content: dialog)

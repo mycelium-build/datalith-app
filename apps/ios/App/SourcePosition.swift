@@ -71,6 +71,17 @@ struct SourcePosition: ViewModifier {
   }
 }
 
+// One action for all the links of a note, like FileCommands.
+@MainActor final class NoteLinks {
+  private var open: (URL) -> OpenURLAction.Result = { _ in .discarded }
+  private lazy var action = OpenURLAction { [unowned self] in open($0) }
+
+  func update(_ open: @escaping (URL) -> OpenURLAction.Result) -> OpenURLAction {
+    self.open = open
+    return action
+  }
+}
+
 struct ReadingLink: ViewModifier {
   let destination: Destination
   let url: URL?

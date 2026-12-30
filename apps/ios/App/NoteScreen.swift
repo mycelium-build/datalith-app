@@ -8,6 +8,7 @@ struct OpenDocument {
     case image(UIImage?)
   }
 
+  let id = UUID()
   let entry: Entry
   let content: Content
   let headings: [Heading]?
@@ -60,7 +61,13 @@ extension OpenDocument {
   }
 }
 
-struct NoteScreen: View {
+// Its closures read the current vault when they run. Only what it shows decides whether it redraws,
+// so files that arrive in the vault leave the open note alone.
+struct NoteScreen: View, @MainActor Equatable {
+  static func == (old: Self, new: Self) -> Bool {
+    old.document.id == new.document.id && old.layout == new.layout && old.position == new.position && old.initial == new.initial
+  }
+
   let document: OpenDocument
   let layout: PanelLayout
   let initial: ReadingPlace

@@ -17,7 +17,7 @@ extension EnvironmentValues {
 
 typealias Reveal = AnimatablePair<CGFloat, CGFloat>
 
-struct PanelLayout {
+struct PanelLayout: Equatable {
   let insets: EdgeInsets
   let size: CGSize
   var tablet = false
