@@ -12,6 +12,7 @@ datalith-core.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 tantivy.workspace = true
+icu_normalizer.workspace = true
 levenshtein_automata.workspace = true
 tantivy-fst.workspace = true
 time.workspace = true

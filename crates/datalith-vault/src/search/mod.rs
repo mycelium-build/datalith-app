@@ -1,4 +1,5 @@
 mod index;
+pub mod names;
 pub mod picker;
 mod query;
 
