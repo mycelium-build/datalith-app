@@ -10,7 +10,7 @@ struct BaseSnapshot {
   let cards: BaseCardLayout?
   let graph: GraphEngine?
 
-  init?(_ request: BaseRequest) {
+  init?(_ request: BaseRequest, previous: BaseSnapshot? = nil) {
     guard let info = request.info() else { return nil }
     let views = request.views()
     guard views.indices.contains(Int(info.selected)) else { return nil }
@@ -18,7 +18,12 @@ struct BaseSnapshot {
     self.info = info
     self.views = views
     view = views[Int(info.selected)]
-    graph = request.graph().map(GraphEngine.init)
+    let existing = previous?.view == view ? previous?.graph : nil
+    graph = request.graph().map { graph in
+      let model = graph.model()
+      if let existing, existing.model == model { return existing }
+      return GraphEngine(graph, model: model)
+    }
     cards = request.cardLayout()
     rows = graph == nil ? Self.pages(info.count, request.rows) : []
     groups = Self.pages(info.groupCount, request.groups)

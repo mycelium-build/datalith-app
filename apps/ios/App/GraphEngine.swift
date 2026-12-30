@@ -47,10 +47,10 @@ final class GraphEngine: Sendable {
   }
   private let state = OSAllocatedUnfairLock(initialState: State())
 
-  init(_ graph: MobileGraph) {
+  init(_ graph: MobileGraph, model: GraphModel) {
     self.graph = graph
     GraphMetal.prepare()
-    model = graph.model()
+    self.model = model
     var counts = Array(repeating: 0, count: model.nodes.count)
     for edge in model.edges {
       counts[Int(edge.source)] += 1
