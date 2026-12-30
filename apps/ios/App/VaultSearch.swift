@@ -104,20 +104,69 @@ struct SearchRow: Identifiable {
     return kept + next.compactMap { byPath.removeValue(forKey: $0.id) }
   }
 
-  @concurrent static func ranked(_ names: [Entry], query: String, folder: OpenFolder,
+  @concurrent static func ranked(query: String, catalog: MobileCatalog, partial: Bool,
     highlight: Color
   ) async throws -> [SearchRow] {
-    let hits = try folder.catalog.searchAvailable(query: query)
-    func row(_ entry: Entry, _ hit: RankedHit?) throws -> SearchRow {
+    let hits = try partial ? catalog.searchAvailable(query: query) : catalog.search(query: query)
+    return try hits.map { hit in
       try Task.checkCancellation()
-      return SearchRow(entry: entry, hit: hit, excerpt: hit?.excerpt(highlight: highlight))
+      return SearchRow(entry: hit.item, hit: hit, excerpt: hit.excerpt(highlight: highlight))
     }
-    var byName = Dictionary(hits.map { ($0.item.path, $0) }, uniquingKeysWith: { first, _ in first })
-    let matches = try names.map { try row($0, byName.removeValue(forKey: $0.path)) }
-    return try matches + hits.compactMap { hit in
-      guard byName[hit.item.path] != nil, let file = folder.files[hit.item.path] else { return nil }
-      return try row(file, hit)
+  }
+}
+
+struct SearchResults {
+  private(set) var term = ""
+  private var rows: [SearchRow] = []
+  private var partial = false
+  private var held: (rows: [SearchRow], partial: Bool)?
+  private var submitted: String?
+  var showingPartial: Bool { held?.partial ?? partial }
+
+  func visible(for query: String) -> [SearchRow] {
+    let displayed = held?.rows ?? rows
+    if query != term && showingPartial { return displayed.filter { $0.stillMatches(query) } }
+    return displayed
+  }
+
+  mutating func editing(_ query: String) {
+    if submitted != query { submitted = nil }
+  }
+
+  mutating func submit(_ query: String) -> SearchRow? {
+    guard !query.isEmpty else { return nil }
+    if query != term || (showingPartial && visible(for: query).isEmpty) {
+      submitted = query
+      return nil
     }
+    submitted = nil
+    return visible(for: query).first
+  }
+
+  mutating func failed(for query: String) {
+    self = SearchResults()
+    term = query
+  }
+
+  mutating func scrolling(_ active: Bool) {
+    if active {
+      if held == nil && !rows.isEmpty { held = (rows, partial) }
+    } else {
+      held = nil
+    }
+  }
+
+  @discardableResult
+  mutating func show(_ next: [SearchRow], for query: String, partialFiles: [String: Entry]? = nil) -> SearchRow? {
+    if query != term { held = nil }
+    if query == term, let partialFiles {
+      rows = SearchRow.merge(rows, next, files: partialFiles)
+    } else {
+      rows = next
+    }
+    term = query
+    partial = partialFiles != nil
+    return submitted == query ? submit(query) : nil
   }
 }
 
@@ -132,16 +181,14 @@ struct VaultSearch: View {
   @FocusState private var focused: Bool
   @State private var selection: TextSelection?
   @State private var expanded = false
-  @State private var displayedTerm = ""
+  @State private var matches = SearchResults()
   @State private var position = ScrollPosition()
-  @State private var rows: [SearchRow] = []
   @State private var loading = false
+  @State private var slowTerm: String?
   @State private var prepared: UUID?
   @State private var failure: String?
   private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var currentRows: [SearchRow] {
-    displayedTerm == term ? rows : rows.filter { $0.stillMatches(term) }
-  }
+  private var currentRows: [SearchRow] { matches.visible(for: term) }
 
   // A second iPad window can change the palette while these results stay on screen.
   private struct Request: Equatable {
@@ -152,14 +199,18 @@ struct VaultSearch: View {
   }
 
   @ViewBuilder private var searchStatus: some View {
-    if let failure {
+    let waiting = loading || matches.term != term
+    if let failure, matches.term == term {
       Text(failure).foregroundStyle(Colors.danger)
-    } else if loading || displayedTerm != term || !folder.listingFinished || folder.catalog.state() == .loading {
+    } else if matches.showingPartial || !folder.listingFinished || folder.catalog.state() == .loading
+      || (waiting && slowTerm == term) {
       Text("Still searching…").textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
-    } else if folder.searchIncomplete || folder.downloads?.needsIndex == true {
-      Text("Some files weren’t searched.").foregroundStyle(Colors.textMuted)
-      if !loading && folder.downloads?.busy != true { Button("Try Again", action: retry) }
-    } else if rows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
+    } else if !waiting {
+      if folder.searchIncomplete || folder.downloads?.needsIndex == true {
+        Text("Some files weren’t searched.").foregroundStyle(Colors.textMuted)
+        if folder.downloads?.busy != true { Button("Try Again", action: retry) }
+      } else if currentRows.isEmpty { Text("No Results").foregroundStyle(Colors.textMuted) }
+    }
   }
 
   var body: some View {
@@ -182,7 +233,15 @@ struct VaultSearch: View {
       }
     }
       .task(id: Request(term: term, revision: folder.revision)) { await search(term) }
-      .onChange(of: query) { folder.catalog.userActivity() }
+      .task(id: term) { [term] in
+        slowTerm = nil
+        try? await Task.sleep(for: .milliseconds(300))
+        if !Task.isCancelled { slowTerm = term }
+      }
+      .onChange(of: query) {
+        matches.editing(term)
+        folder.catalog.userActivity()
+      }
       .presentationBackground(popover ? Colors.surface : Colors.surfaceSidebar)
       .onAppear { focused = true }
       .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
@@ -199,7 +258,7 @@ struct VaultSearch: View {
           Text("Recents").textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
           ForEach(recents, id: \.path) { entry in row(SearchRow(entry: entry)) }
         } else {
-          ForEach(currentRows) { item in row(item) }
+          ForEach(currentRows) { item in row(item, for: matches.term) }
           searchStatus
         }
       }
@@ -208,10 +267,13 @@ struct VaultSearch: View {
       .padding(.horizontal, Tokens.marginIos)
       .padding(.top, popover ? 0 : Tokens.fib34)
     }
-    .onScrollPhaseChange { _, phase in if phase != .idle { folder.catalog.userActivity() } }
+    .onScrollPhaseChange { _, phase in
+      matches.scrolling(phase != .idle)
+      if phase != .idle { folder.catalog.userActivity() }
+    }
     .scrollDismissesKeyboard(.interactively)
     .scrollPosition($position)
-    .onChange(of: displayedTerm) { position.scrollTo(edge: .top) }
+    .onChange(of: matches.term) { position.scrollTo(edge: .top) }
   }
 
   private var field: some View {
@@ -223,7 +285,7 @@ struct VaultSearch: View {
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
           .submitLabel(.search)
-          .onSubmit { if !term.isEmpty, let first = currentRows.first { open(first) } }
+          .onSubmit { if let first = matches.submit(term) { open(first, for: term) } }
         if !query.isEmpty {
           Button { query = ""; focused = true } label: {
             PixelIcon(.close, size: Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
@@ -248,37 +310,35 @@ struct VaultSearch: View {
 
   private func search(_ text: String) async {
     failure = nil
-    guard !text.isEmpty else { rows = []; displayedTerm = ""; loading = false; return }
+    guard !text.isEmpty else { matches = SearchResults(); loading = false; return }
     loading = true
-    let names = await Task.detached { [folder] in
-      searchNames(entries: Array(folder.files.values), query: text)
-    }.value
-    guard !Task.isCancelled else { return }
-    let named = names.map { SearchRow(entry: $0) }
-    if displayedTerm == text {
-      rows = SearchRow.merge(rows, named, files: folder.files)
-    } else if currentRows.isEmpty || folder.catalog.searchRevision() == 0 {
-      rows = named
-      displayedTerm = text
-    }
     do {
+      if folder.catalog.state() == .loading {
+        let named = await Task.detached { [folder] in
+          searchNames(entries: Array(folder.files.values), query: text).map { SearchRow(entry: $0) }
+        }.value
+        try Task.checkCancellation()
+        if folder.catalog.state() == .loading {
+          display(named, for: text, partial: true)
+        }
+      }
       var revision: UInt64 = 0
       while folder.catalog.state() == .loading {
         let next = folder.catalog.searchRevision()
         if next != revision {
           revision = next
-          try await publish(names, text)
+          try await publish(text, partial: true)
         }
         try await Task.sleep(for: .milliseconds(120))
       }
       if !folder.listingFinished, folder.catalog.state() != .error {
-        try await publish(names, text)
+        try await publish(text)
         return
       }
       try await folder.searchUpdates(retry: prepared != folder.revision) {
         prepared = folder.revision
         revision = folder.catalog.searchRevision()
-        try await publish(names, text)
+        try await publish(text)
         loading = folder.catalog.verificationRemaining().remaining > 0
       }
       while folder.catalog.verificationRemaining().remaining > 0 {
@@ -287,41 +347,45 @@ struct VaultSearch: View {
         let next = folder.catalog.searchRevision()
         if next != revision {
           revision = next
-          try await publish(names, text)
+          try await publish(text)
         }
       }
-      if folder.catalog.searchRevision() != revision { try await publish(names, text) }
+      if folder.catalog.searchRevision() != revision { try await publish(text) }
       loading = false
     } catch {
       guard !Task.isCancelled else { return }
-      rows = named
-      displayedTerm = text
+      matches.failed(for: text)
       failure = (error as? VaultError)?.message ?? error.localizedDescription
       loading = false
     }
   }
 
-  private func publish(_ names: [Entry], _ text: String) async throws {
-    let ranked = try await SearchRow.ranked(names, query: text, folder: folder, highlight: Colors.highlight)
+  private func publish(_ text: String, partial: Bool = false) async throws {
+    let ranked = try await SearchRow.ranked(query: text, catalog: folder.catalog, partial: partial, highlight: Colors.highlight)
     try Task.checkCancellation()
-    rows = displayedTerm == text ? SearchRow.merge(rows, ranked, files: folder.files) : ranked
-    displayedTerm = text
+    display(ranked, for: text, partial: partial)
   }
 
-  private func open(_ item: SearchRow) {
-    guard term.isEmpty || (displayedTerm == term && rows.contains(where: { $0.id == item.id })) else { return }
+  private func display(_ rows: [SearchRow], for text: String, partial: Bool) {
+    if let first = matches.show(rows, for: text, partialFiles: partial ? folder.files : nil) {
+      open(first, for: text)
+    }
+  }
+
+  private func open(_ item: SearchRow, for text: String) {
+    guard text == term else { return }
     dismiss()
-    pick(term.isEmpty ? .open(item.entry) : .result(item.entry, Passage(displayedTerm, item.hit)))
+    pick(term.isEmpty ? .open(item.entry) : .result(item.entry, Passage(term, item.hit)))
   }
 
-  private func row(_ item: SearchRow) -> some View {
+  private func row(_ item: SearchRow, for text: String = "") -> some View {
     let singleLine = item.excerpt == nil && item.entry.parent.isEmpty
-    return Button { open(item) } label: {
+    return Button { open(item, for: text) } label: {
       HStack(alignment: .top, spacing: Tokens.fib13) {
         PixelIcon(Icon(rawValue: item.entry.icon) ?? .file)
         VStack(alignment: .leading, spacing: Tokens.fib5) {
           HStack {
-            Text(name(item.entry.displayTitle)).textStyle(.ui).lineLimit(1)
+            Text(name(item.entry.displayTitle, term: text)).textStyle(.ui).lineLimit(1)
             Spacer()
             if let hit = item.hit {
               let color = hit.displayScore == 100 ? Colors.prioCInk : Colors.prioDInk
@@ -349,10 +413,10 @@ struct VaultSearch: View {
     .overlay(alignment: .bottom) { Colors.hairline.frame(height: Tokens.borderWidth) }
   }
 
-  private func name(_ title: String) -> AttributedString {
+  private func name(_ title: String, term: String) -> AttributedString {
     var result = AttributedString(title)
     guard !term.isEmpty else { return result }
-    for range in TextMatches(displayedTerm, in: title, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
+    for range in TextMatches(term, in: title, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
       result.highlight(range)
     }
     return result
