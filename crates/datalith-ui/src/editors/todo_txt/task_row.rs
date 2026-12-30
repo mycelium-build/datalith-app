@@ -387,43 +387,43 @@ impl TodoTxtState {
         let content_entity = entity.clone();
         let muted_foreground = cx.theme().muted_foreground;
         let accent = cx.theme().accent;
-        let content =
-            move |_: &mut PopoverState, _window: &mut Window, _cx: &mut Context<PopoverState>| {
-                let mut menu = v_flex().py_1().min_w(px(80.0));
+        let content = move |_: &mut PopoverState,
+                            _window: &mut Window,
+                            _cx: &mut Context<PopoverState>| {
+            let mut menu = v_flex().py_1().min_w(px(80.0));
 
-                for value in PRIORITY_VALUES {
-                    let pri = value.map(Priority);
-                    let label = value.map_or_else(|| "×".to_string(), |value| value.to_string());
-                    let color = pri
-                        .map_or_else(|| muted_foreground, |p| super::priority_color(p.as_char()));
-                    let pri_char = pri.map(Priority::as_char);
-                    let ent = content_entity.clone();
-                    menu = menu.child(
-                        div()
-                            .id(ElementId::NamedInteger(
-                                "pri-opt".into(),
-                                priority_option_id(flat_index, pri_char),
-                            ))
-                            .px_3()
-                            .py_1()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(accent.opacity(0.1)))
-                            .text_sm()
-                            .text_color(color)
-                            .child(label)
-                            .on_click(move |_, window, app| {
-                                let value = pri_char.map_or_else(String::new, |c| format!("({c})"));
-                                app.update_entity(&ent, |this: &mut Self, cx| {
-                                    this.commit_priority(flat_index, &value, cx);
-                                    this.priority_picker_open = None;
-                                });
-                                window.refresh();
-                            }),
-                    );
-                }
+            for value in PRIORITY_VALUES {
+                let pri = value.map(Priority);
+                let label = value.map_or_else(|| "×".to_string(), |value| value.to_string());
+                let color = pri.map_or(muted_foreground, |p| super::priority_color(p.as_char()));
+                let pri_char = pri.map(Priority::as_char);
+                let ent = content_entity.clone();
+                menu = menu.child(
+                    div()
+                        .id(ElementId::NamedInteger(
+                            "pri-opt".into(),
+                            priority_option_id(flat_index, pri_char),
+                        ))
+                        .px_3()
+                        .py_1()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(accent.opacity(0.1)))
+                        .text_sm()
+                        .text_color(color)
+                        .child(label)
+                        .on_click(move |_, window, app| {
+                            let value = pri_char.map_or_else(String::new, |c| format!("({c})"));
+                            app.update_entity(&ent, |this: &mut Self, cx| {
+                                this.commit_priority(flat_index, &value, cx);
+                                this.priority_picker_open = None;
+                            });
+                            window.refresh();
+                        }),
+                );
+            }
 
-                menu.into_any_element()
-            };
+            menu.into_any_element()
+        };
 
         Popover::new(element_id("pri-pop", flat_index))
             .open(self.priority_picker_open == Some(flat_index))
