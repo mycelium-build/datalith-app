@@ -231,9 +231,13 @@ struct FolderScreen: View {
     loading = Task {
       let result = await Task.detached(priority: .userInitiated) { try await operation(priority) }.result
       do {
-        let next = try result.get()
+        var next = try result.get()
         guard !Task.isCancelled else { next.cancel(); return }
-        let tabs = await Task.detached { session?.restore(in: next) ?? NoteTabs() }.value
+        let restoring = Task.detached(priority: .userInitiated) { [next] in
+          session?.restore(in: next) ?? NoteTabs()
+        }
+        if session != nil { await next.seed() }
+        let tabs = await restoring.value
         guard !Task.isCancelled else { next.cancel(); return }
         saveSession()
         folder?.cancel()

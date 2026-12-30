@@ -103,11 +103,11 @@ struct OpenFolder: Sendable {
   private mutating func add(_ entries: [Entry]) {
     guard !entries.isEmpty else { return }
     let visible = entries.filter { $0.folder || $0.readable || $0.icon == "image" }
-    for (parent, children) in Dictionary(grouping: visible, by: \.parent) {
-      self.children[parent] = children
+    for (parent, rows) in Dictionary(grouping: visible, by: \.parent) where children[parent] != rows {
+      children[parent] = rows
+      for entry in rows where !entry.folder { files[entry.path] = entry }
+      revision = UUID()
     }
-    for entry in visible where !entry.folder { files[entry.path] = entry }
-    revision = UUID()
   }
 
   @concurrent mutating func nextListing() async throws {
@@ -123,7 +123,7 @@ struct OpenFolder: Sendable {
   }
 
   @concurrent mutating func seed() async {
-    guard !listingFinished else { return }
+    guard !listingFinished, children.isEmpty else { return }
     add(catalog.cachedTree())
   }
 

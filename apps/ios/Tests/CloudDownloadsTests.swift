@@ -156,6 +156,43 @@ import Testing
   #expect(!queue.busy)
 }
 
+@Test func reopeningKeepsUnchangedRowsUntilTheProviderFinishesListing() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  let sub = root.appending(path: "Later")
+  try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data("first".utf8).write(to: root.appending(path: "First.md"))
+  try Data("last".utf8).write(to: sub.appending(path: "Last.md"))
+  do {
+    let initial = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+    try await initial.prepareSearch()
+  }
+  try FileManager.default.moveItem(at: sub.appending(path: "Last.md"), to: sub.appending(path: "Next.md"))
+  let blocked = Mutex(false)
+  let gate = DispatchSemaphore(value: 0)
+  let provider = try FolderProvider(root: root) { file, _ in
+    if file.lastPathComponent == "Next.md" {
+      blocked.withLock { $0 = true }
+      _ = gate.wait(timeout: .now() + 5)
+    }
+    return false
+  }
+  defer { gate.signal() }
+  var folder = try await OpenFolder(root: root, provider: provider, priority: ["First.md"])
+  for _ in 0..<100 where !blocked.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(20)) }
+  try #require(blocked.withLock { $0 })
+  await folder.seed()
+  try #require(folder.files["Later/Last.md"] != nil)
+  let version = folder.revision
+  await folder.seed()
+  try await folder.nextListing()
+  #expect(folder.revision == version)
+  gate.signal()
+  while !folder.listingFinished { try await folder.nextListing() }
+  #expect(folder.files["Later/Last.md"] == nil)
+  #expect(folder.files["Later/Next.md"] != nil)
+}
+
 @MainActor @Test(arguments: [true, false])
 func externalChangesSurviveAnActionDuringListing(create: Bool) async throws {
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
