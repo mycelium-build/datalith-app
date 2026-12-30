@@ -132,13 +132,20 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
     val palette = colors
     val light = remember(scene) { Lighting() }
     val batch = remember(scene) { FloatArray(max(model.edges.size * 4, model.nodes.size * 2)) }
-    val names = remember(scene) { GraphNames() }
+    val names = remember(scene, LocalDensity.current, LocalConfiguration.current) { GraphNames() }
     val visibility = remember(scene) { IntArray(model.nodes.size) }
     LaunchedEffect(scene.lit) { light.show(scene.lit, scene.picture?.focus) }
     val resources = LocalResources.current
     val scale = LocalDensity.current.density
-    val paint = remember(resources) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.ibmplexsans_regular) }
+    val configuration = LocalConfiguration.current
+    val adjustment = if (android.os.Build.VERSION.SDK_INT >= 31)
+        configuration.fontWeightAdjustment.takeUnless { it == android.content.res.Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED } ?: 0
+    else 0
+    val paint = remember(resources, adjustment) {
+        val face = resources.getFont(R.font.ibmplexsans_regular)
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.create(face, (face.weight + adjustment).coerceIn(1, 1000), false)
+        }
     }
     paint.textSize = with(LocalDensity.current) { GraphStyle.labelSize.sp.toPx() / scale }
     val scope = rememberCoroutineScope()
@@ -149,7 +156,7 @@ private fun GraphCanvas(scene: Scene, open: (String) -> Unit) {
         val height = maxHeight.value
         val area = Offset(legend.width / scale, legend.height / scale)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        if (width > 0 && height > 0) LaunchedEffect(scene, width, height, area, lifecycle, paint.textSize) {
+        if (width > 0 && height > 0) LaunchedEffect(scene, width, height, area, lifecycle, paint, paint.textSize) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 scene.run(GraphBounds(model, width, height, area, paint), !ValueAnimator.areAnimatorsEnabled())
             }

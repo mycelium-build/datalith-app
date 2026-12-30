@@ -1,5 +1,6 @@
 package build.mycelium.datalith
 
+import android.content.pm.ActivityInfo
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
@@ -26,6 +27,34 @@ class SourceFieldTest {
         }
         Triple(text.getSpanStart(it), text.getSpanEnd(it), value)
     }.sortedWith(compareBy({ it.first }, { it.second }))
+
+    @Test fun displayChangesKeepTheEditorAndSelection() = instrumentation.runOnMainSync {
+        val context = instrumentation.targetContext
+        val activity = android.content.ComponentName(context, MainActivity::class.java)
+        val handled = context.packageManager.getActivityInfo(activity, 0).configChanges
+        val changes = ActivityInfo.CONFIG_UI_MODE or ActivityInfo.CONFIG_FONT_SCALE or
+            ActivityInfo.CONFIG_DENSITY or ActivityInfo.CONFIG_SCREEN_SIZE or
+            ActivityInfo.CONFIG_ORIENTATION
+        assertEquals(changes, handled and changes)
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            assertTrue(handled and ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT != 0)
+        }
+
+        val editor = field("A draft")
+        editor.text.append(" in progress")
+        editor.setSelection(2, 7)
+        val editable = editor.text
+        editor.dispatchConfigurationChanged(android.content.res.Configuration(context.resources.configuration).apply {
+            fontScale = 1.3f
+        })
+        editor.style(Colors(true))
+        assertSame(editable, editor.text)
+        assertEquals("A draft in progress", editor.text.toString())
+        assertEquals(2, editor.selectionStart)
+        assertEquals(7, editor.selectionEnd)
+        editor.insert("note")
+        assertEquals("A note in progress", editor.text.toString())
+    }
 
     @Test fun anEditLeavesDistantSpansInPlace() = instrumentation.runOnMainSync {
         val text = field("## First\nBody\n## Last").text

@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.runtime.*
 import android.graphics.Typeface
 import android.text.*
@@ -112,6 +113,19 @@ class SourceField(context: Context) : EditText(context) {
         if (isAttachedToWindow && selStart >= 0 && selEnd >= 0) {
             draft?.start = selStart
             draft?.end = selEnd
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        val start = selectionStart
+        val end = selectionEnd
+        super.onConfigurationChanged(newConfig)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, Styles.body.fontSize.value)
+        // Dismissing Android’s selection toolbar can collapse a range to its end.
+        if (start >= 0 && end >= 0 && start != end) post {
+            if (isFocused && selectionStart == end && selectionEnd == end && start <= length()) {
+                setSelection(start, end)
+            }
         }
     }
 

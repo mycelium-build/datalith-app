@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.round
 import androidx.activity.compose.LocalActivity
 import androidx.core.view.WindowCompat
+import androidx.core.graphics.drawable.toDrawable
 import build.mycelium.datalith.core.ThemePreference
 
 fun rgba(value: UInt): Color {
@@ -55,7 +57,8 @@ fun DatalithTheme(content: @Composable () -> Unit) {
         ThemePreference.DARK -> true
         ThemePreference.LIGHT -> false
     }
-    val window = LocalActivity.current?.window
+    val activity = LocalActivity.current
+    val window = activity?.window
     if (window != null) SideEffect {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.isAppearanceLightStatusBars = !dark
@@ -63,11 +66,14 @@ fun DatalithTheme(content: @Composable () -> Unit) {
     }
     val variant = preferences.variant(dark).variant
     val styles = preferences.typography
-    val c = remember(variant) {
+    val c = remember(variant, dark) {
         val custom = variant.colors.takeUnless { variant.family == "Datalith" }?.copy(
             textLink = variant.readableLink, textOnAccent = variant.readableOnAccent,
             selection = (variant.colors.selection and 0xffffff00u) or minOf(variant.colors.selection and 255u, 64u))
         Colors(dark, custom)
+    }
+    if (activity is MainActivity) LaunchedEffect(activity, c.surface) {
+        activity.window.setBackgroundDrawable(c.surface.toArgb().toDrawable())
     }
     val scheme = if (dark) darkColorScheme() else lightColorScheme()
     val outline = if (contrast(c.textMuted, c.surfaceControl) >= 3f && contrast(c.textMuted, c.surface) >= 3f)
