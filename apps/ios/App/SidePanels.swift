@@ -142,6 +142,9 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   }
 
   var body: some View {
+    // Made once per movement, not once per frame.
+    let filesSide = side(files, .files)
+    let outlineSide = side(outline, .outline)
     motion.animate(panel) { visible in
       let left = min(1, max(0, visible.first))
       let right = min(1, max(0, visible.second))
@@ -149,9 +152,9 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       let offset = left * layout.travel(.files) - (layout.split ? 0 : right * layout.travel(.outline))
       let modal = !layout.split && panel != nil
       ZStack(alignment: .leading) {
-        sidebar(files, .files, left)
+        slide(filesSide, .files, left)
         if hasOutline {
-          sidebar(outline, .outline, right)
+          slide(outlineSide, .outline, right)
             .frame(width: layout.fullWidth, alignment: .trailing)
         }
         PanelReader(layout: layout.placingTabs(documentWidth: layout.size.width - occupied), content: reader)
@@ -200,8 +203,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
     return top
   }
 
-  private func sidebar(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
-    let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
+  private func side(_ content: some View, _ side: Panel) -> some View {
     let margins = layout.split ? windowInsets : layout.insets
     return content.safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
       PanelTitle(side: side, besideToggle: layout.split && side == .files && !layout.column, duo: layout.duoBar)
@@ -217,7 +219,11 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
     .padding(.trailing, side == .outline ? layout.insets.trailing : 0)
     .frame(maxHeight: .infinity, alignment: .top)
     .background(Colors.surfaceSidebar)
-    .overlay {
+  }
+
+  private func slide(_ content: some View, _ side: Panel, _ reveal: CGFloat) -> some View {
+    let offset = (1 - reveal) * layout.travel(side) * (side == .files ? -1 : 1)
+    return content.overlay {
       if !layout.split { Colors.scrim.opacity(1 - reveal).allowsHitTesting(false) }
     }
     .accessibilityElement(children: .contain)
