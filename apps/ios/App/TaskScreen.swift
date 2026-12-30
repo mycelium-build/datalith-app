@@ -12,7 +12,7 @@ struct TaskScreen: View {
   private var doneLast: Bool { Preferences.shared.flag("doneLast") }
   @Environment(\.passage) private var passage
   @State private var lit: UInt64?
-  @State private var position = ScrollPosition(idType: UInt64.self)
+  @State private var scroll = TaskScroll()
   let filters: TaskFilters
   let setFilters: (TaskFilters) -> Void
   @State private var filtering = false
@@ -55,7 +55,7 @@ struct TaskScreen: View {
     }
     .onChange(of: source) { old, new in writes.refresh(from: old, to: new) }
     .onChange(of: draft?.target?.line) { _, _ in revealEditor() }
-    .scrollPosition($position)
+    .modifier(TaskPosition(scroll: scroll))
     .task(id: inserted) { await showNewTask() }
     .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { _, _ in
       revealEditor()
@@ -144,8 +144,7 @@ struct TaskScreen: View {
     await Task.yield()
     guard !Task.isCancelled else { return }
     lit = target
-    if let target { position.scrollTo(id: writes.id(for: target), anchor: UnitPoint(x: 0.5, y: 0.35)) }
-    else { position.scrollTo(edge: .top) }
+    scroll.reveal(target.map { writes.id(for: $0) }, anchor: UnitPoint(x: 0.5, y: 0.35))
     try? await Task.sleep(for: .milliseconds(563))
     if !Task.isCancelled { lit = nil }
   }
@@ -266,8 +265,8 @@ struct TaskScreen: View {
   }
 
   private func revealEditor() {
-    if glowing, let inserted { position.scrollTo(id: inserted, anchor: .center) }
-    else if let line = draftLine { position.scrollTo(id: writes.id(for: line), anchor: .center) }
+    if glowing, let inserted { scroll.reveal(inserted) }
+    else if let line = draftLine { scroll.reveal(writes.id(for: line)) }
   }
 
   private func showNewTask() async {
@@ -275,7 +274,7 @@ struct TaskScreen: View {
     glowing = true
     await Task.yield()
     guard !Task.isCancelled else { return }
-    withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: inserted, anchor: .center) }
+    withAnimation(reduceMotion ? nil : .snappy) { scroll.reveal(inserted) }
     do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
     withAnimation(reduceMotion ? nil : Feedback.shift) { glowing = false }
   }
@@ -359,6 +358,27 @@ struct TaskScreen: View {
         failure = ((error as? VaultError)?.message ?? error.localizedDescription) + " Your changes are still in this list."
       }
     }
+  }
+}
+
+@MainActor @Observable
+private final class TaskScroll {
+  private var position = ScrollPosition(idType: UInt64.self)
+
+  var binding: Binding<ScrollPosition> { Bindable(self).position }
+
+  func reveal(_ id: UInt64?, anchor: UnitPoint = .center) {
+    if let id { position.scrollTo(id: id, anchor: anchor) }
+    else { position.scrollTo(edge: .top) }
+  }
+}
+
+// Keep changes to the first visible row local to the scroll view.
+private struct TaskPosition: ViewModifier {
+  let scroll: TaskScroll
+
+  func body(content: Content) -> some View {
+    content.scrollPosition(scroll.binding)
   }
 }
 
