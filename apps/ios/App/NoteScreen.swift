@@ -227,12 +227,13 @@ struct NoteScreen: View, @MainActor Equatable {
           .padding(.bottom, Tokens.fib8)
       }
       ForEach(reading.paragraphs.indices, id: \.self) { index in
-        ReadingBlock(paragraph: reading.paragraphs[index], edit: { run, offset in
+        ReadingBlock(document: document.id, index: index, paragraph: reading.paragraphs[index], edit: { run, offset in
           if reading.editable { edit(reading.position(index, run: run, offset: offset)) }
           else { commands?.perform(.readOnly) }
         }, toggle: { offset in
           commands?.perform(reading.editable ? .toggle(document.entry, reading.text, offset) : .readOnly)
         })
+          .equatable()
           .environment(\.readingMarks, matches.marks(index))
           .passageHighlight(highlighted == index)
           .frame(maxWidth: .infinity, alignment: .leading)

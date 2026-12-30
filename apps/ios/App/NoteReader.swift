@@ -1,8 +1,13 @@
 import SwiftUI
 
-struct ReadingBlock: View {
+// A new width or another tab row must not redraw the text. Its closures only depend on the document.
+struct ReadingBlock: View, @MainActor Equatable {
+  static func == (old: Self, new: Self) -> Bool { old.document == new.document && old.index == new.index }
+
   @Environment(\.readingMarks) private var marks
   @Environment(\.fileCommands) private var commands
+  let document: UUID
+  let index: Int
   let paragraph: ReadingRow
   var edit: ((Int, Int) -> Void)?
   let toggle: (UInt32) -> Void
