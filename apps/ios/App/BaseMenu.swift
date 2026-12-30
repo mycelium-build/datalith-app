@@ -70,7 +70,7 @@ struct BaseMenu: View {
     let columns = data.info.columns.enumerated().map { index, column in
       // A column can have a different value in every row. Only build the list the user opens.
       let choices = UIDeferredMenuElement.uncached { complete in
-        let values = Set(data.rows.map { $0.cells[index].text }).sorted()
+        let values = data.request.filterChoices(column: UInt32(index))
         let current = options.filters[index]
         let all = action("All", selected: current == nil) { options.filters[index] = nil }
         complete([all] + values.map { value in
