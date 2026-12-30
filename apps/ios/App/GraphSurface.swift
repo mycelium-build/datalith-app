@@ -257,6 +257,7 @@ final class GraphSurface: UIView {
   }
 
   @objc private func drag(_ gesture: UIGestureRecognizer) {
+    guard !positions.isEmpty else { return }
     let point = gesture.location(in: self).graphPoint
     let pan = gesture as? UIPanGestureRecognizer
     if gesture.state == .began {
