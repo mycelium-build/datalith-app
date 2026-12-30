@@ -54,16 +54,18 @@ struct PanelLayout {
       - (panel?.shows(.outline) == true ? width(.outline) : 0)
   }
 
-  // While the iPad panels move, the note keeps the lines of its wider end. They wrap once, at rest.
-  func steadyWidth(_ visible: Reveal) -> CGFloat {
+  // While the iPad panels move, the note keeps the lines of its narrower end, so that no panel ever
+  // covers a line. They wrap once: when a panel starts to open, or once it has closed.
+  func steadyPanels(_ visible: Reveal) -> CGFloat {
     let point = 1 / width
-    return size.width - width * floor(visible.first + visible.second + point)
+    return ceil(visible.first + visible.second - point)
   }
 
-  // The column stays centred in the space the panels leave.
-  func columnShift(from laidOut: CGFloat, to visible: CGFloat) -> CGFloat {
-    let column = Tokens.measure + 2 * Tokens.marginIos
-    return (max(0, visible - column) - max(0, laidOut - column)) / 2
+  // The column glides between its centres at both ends of the movement.
+  func column(besides panels: CGFloat, visible: CGFloat) -> (width: CGFloat, shift: CGFloat) {
+    func margin(_ width: CGFloat) -> CGFloat { max(0, width - Tokens.measure - 2 * Tokens.marginIos) / 2 }
+    let narrow = size.width - width * panels
+    return (narrow, (margin(narrow + width) - margin(narrow)) * (visible - narrow) / width)
   }
 
   private static let inlineTabsWidth: CGFloat = 300 + 280
@@ -173,7 +175,8 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
         }
         PanelReader(layout: layout.placingTabs(documentWidth: layout.size.width - occupied), content: reader)
           .environment(\.panelReveal, layout.duoBar ? Reveal(left, right) : .zero)
-          .modifier(SteadyColumn(layout: layout, reveal: Reveal(left, right), active: column && layout.tablet && layout.split))
+          .modifier(SteadyColumn(layout: layout, visible: layout.size.width - occupied,
+            panels: column && layout.tablet && layout.split ? max(motion.swipe?.panels ?? 0, layout.steadyPanels(Reveal(left, right))) : nil))
           .frame(maxHeight: .infinity)
           .padding(.leading, layout.insets.leading * (layout.split ? 1 - left : 1))
           .padding(.trailing, layout.insets.trailing * (layout.split ? 1 - right : 1))
@@ -261,6 +264,7 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
       return
     }
     drag.progress = pan.translation(in: nil).x / width
+    drag.panels = max(drag.panels, layout.steadyPanels(drag.position))
     switch pan.state {
     case .began, .changed:
       motion.swipe = drag
@@ -279,15 +283,14 @@ struct SidePanels<Files: View, Reader: View, Outline: View>: View {
 
 private struct SteadyColumn: ViewModifier {
   let layout: PanelLayout
-  let reveal: Reveal
-  let active: Bool
+  let visible: CGFloat
+  let panels: CGFloat?
 
   func body(content: Content) -> some View {
-    let visible = layout.split ? layout.size.width - reveal.first * layout.width(.files) - reveal.second * layout.width(.outline) : layout.size.width
     if layout.tablet {
-      let width = active ? layout.steadyWidth(reveal) : visible
-      content.frame(width: width)
-        .offset(x: active ? layout.columnShift(from: width, to: visible) : 0)
+      let column = panels.map { layout.column(besides: $0, visible: visible) } ?? (visible, 0)
+      content.frame(width: column.width)
+        .offset(x: column.shift)
         .frame(width: visible, alignment: .leading)
         .clipped()
     } else {
@@ -394,6 +397,8 @@ private struct Swipe {
   let side: Panel
   let independent: Bool
   var progress: CGFloat = 0
+  // The finger can come back: the note keeps its lines until the panel rests.
+  var panels: CGFloat = 0
 
   var position: Reveal {
     let left = min(1, max(0, origin.first + progress))
