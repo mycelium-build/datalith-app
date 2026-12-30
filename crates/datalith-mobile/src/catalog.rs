@@ -684,11 +684,19 @@ impl MobileCatalog {
         }
     }
 
-    pub(crate) fn exclude_pending(&self, hits: &mut Vec<crate::RankedHit>) {
+    pub(crate) fn exclude_pending(
+        &self,
+        root: &Path,
+        hits: &mut Vec<datalith_vault::search::SearchHit>,
+    ) {
         if let Ok(pending) = self.pending.lock()
             && let Some(changes) = pending.as_ref()
         {
-            hits.retain(|hit| !changes.contains_key(Path::new(&hit.item.path)));
+            hits.retain(|hit| {
+                hit.path
+                    .strip_prefix(root)
+                    .is_ok_and(|path| !changes.contains_key(path))
+            });
         }
     }
 

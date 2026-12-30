@@ -435,8 +435,8 @@ fn check_ranked_search(catalog: &MobileCatalog, dir: &Path) {
     fs::write(&note, "🎵 déjà Café").unwrap();
     fs::write(&other, "plan").unwrap();
     catalog.refresh().unwrap();
-    assert!(catalog.search("apple").unwrap().is_empty());
-    let hits = catalog.search("café").unwrap();
+    assert!(catalog.search("apple", None).unwrap().is_empty());
+    let hits = catalog.search("café", None).unwrap();
     assert_eq!(hits.len(), 2);
     let first = hits.first().unwrap();
     let last = hits.last().unwrap();
@@ -453,8 +453,8 @@ fn check_ranked_search(catalog: &MobileCatalog, dir: &Path) {
     fs::remove_file(other).unwrap();
     fs::write(note, "🎵 déjà Théé").unwrap();
     catalog.refresh().unwrap();
-    assert!(catalog.search("café").unwrap().is_empty());
-    assert_eq!(catalog.search("théé").unwrap().len(), 1);
+    assert!(catalog.search("café", None).unwrap().is_empty());
+    assert_eq!(catalog.search("théé", None).unwrap().len(), 1);
 }
 
 fn check_operations(dir: &Path) {
@@ -552,7 +552,7 @@ fn check_skipped_documents() {
         catalog.skipped_files(),
         ["Work/bad.md", "odd\\path.md", "offline.md"]
     );
-    assert_eq!(catalog.search("orchard").unwrap().len(), 1);
+    assert_eq!(catalog.search("orchard", None).unwrap().len(), 1);
     let renamed = catalog.rename_item("Work", "Home").unwrap();
     assert_eq!(renamed.updated, ["Links.md"]);
     assert_eq!(
@@ -671,7 +671,7 @@ fn check_incremental_catalog() {
         .unwrap();
     let save_reads = reads.swap(0, Ordering::Relaxed);
     eprintln!("2000 notes, save {:?}, {save_reads} reads", start.elapsed());
-    assert_eq!(catalog.search("apricot").unwrap().len(), 1);
+    assert_eq!(catalog.search("apricot", None).unwrap().len(), 1);
     let start = std::time::Instant::now();
     catalog.rename_item("Note0.md", "Tree").unwrap();
     let rename_reads = reads.swap(0, Ordering::Relaxed);
@@ -681,7 +681,7 @@ fn check_incremental_catalog() {
     );
     assert_eq!(
         catalog
-            .search("apricot")
+            .search("apricot", None)
             .unwrap()
             .first()
             .unwrap()
@@ -691,11 +691,11 @@ fn check_incremental_catalog() {
     );
     assert!(save_reads <= 3 && rename_reads <= 1);
     let copy = catalog.duplicate("Tree.md").unwrap();
-    assert_eq!(catalog.search("apricot").unwrap().len(), 2);
+    assert_eq!(catalog.search("apricot", None).unwrap().len(), 2);
     catalog.delete_item(&copy).unwrap();
-    assert_eq!(catalog.search("apricot").unwrap().len(), 1);
+    assert_eq!(catalog.search("apricot", None).unwrap().len(), 1);
     catalog.undo_delete().unwrap();
-    assert_eq!(catalog.search("apricot").unwrap().len(), 2);
+    assert_eq!(catalog.search("apricot", None).unwrap().len(), 2);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -728,7 +728,7 @@ fn check_during_scan() {
     std::thread::scope(|s| {
         let deleted = s.spawn(|| catalog.delete_item("1.md"));
         let renamed = s.spawn(|| catalog.rename_item("2.md", "moved"));
-        let searched = s.spawn(|| catalog.search("old"));
+        let searched = s.spawn(|| catalog.search("old", None));
         let saved = s.spawn(|| {
             let start = std::time::Instant::now();
             while reads.load(Ordering::Relaxed) < 2 {
@@ -751,7 +751,7 @@ fn check_during_scan() {
     });
     assert!(dir.join("1.md").exists() && dir.join("2.md").exists());
     assert_eq!(wait(&catalog), IndexState::Ready);
-    assert_eq!(catalog.search("watermelon").unwrap().len(), 1);
+    assert_eq!(catalog.search("watermelon", None).unwrap().len(), 1);
     reads.store(0, Ordering::Relaxed);
     std::thread::scope(|s| {
         let refresh = s.spawn(|| catalog.refresh());
@@ -766,9 +766,9 @@ fn check_during_scan() {
         assert!(reads.load(Ordering::Relaxed) < 25);
         refresh.join().unwrap().unwrap();
     });
-    assert!(catalog.search("watermelon").unwrap().is_empty());
+    assert!(catalog.search("watermelon", None).unwrap().is_empty());
     for term in ["pineapple", "banana", "mango"] {
-        assert_eq!(catalog.search(term).unwrap().len(), 1);
+        assert_eq!(catalog.search(term, None).unwrap().len(), 1);
     }
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
@@ -794,7 +794,7 @@ fn check_interrupted_restore() {
     assert_eq!(catalog.state(), IndexState::Empty);
     assert!(catalog.undo_delete().is_err());
     assert_eq!(fs::read_to_string(dir.join("W/a.md")).unwrap(), "first");
-    assert_eq!(catalog.search("first").unwrap().len(), 1);
+    assert_eq!(catalog.search("first", None).unwrap().len(), 1);
     assert_eq!(catalog.undo_delete().unwrap(), "W");
     assert_eq!(
         fs::read_to_string(dir.join("W/b.md")).unwrap(),
@@ -863,7 +863,10 @@ fn check_scan_cost() {
             start.elapsed(),
             reads.swap(0, Ordering::Relaxed)
         );
-        assert_eq!(catalog.search("harvest").unwrap().is_empty(), count == 0);
+        assert_eq!(
+            catalog.search("harvest", None).unwrap().is_empty(),
+            count == 0
+        );
     }
     let path = dir.join("Note101.md");
     let time = path.metadata().unwrap().modified().unwrap();
@@ -877,11 +880,11 @@ fn check_scan_cost() {
     #[cfg(unix)]
     {
         catalog.refresh().unwrap();
-        assert_eq!(catalog.search("peaches").unwrap().len(), 1);
+        assert_eq!(catalog.search("peaches", None).unwrap().len(), 1);
     }
     fs::remove_file(path).unwrap();
     catalog.refresh().unwrap();
-    assert!(catalog.search("peaches").unwrap().is_empty());
+    assert!(catalog.search("peaches", None).unwrap().is_empty());
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -1180,15 +1183,15 @@ fn check_hanging_read() {
             (0..4).all(|_| recv.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
         assert_eq!(wait(&catalog), IndexState::Ready);
         assert_eq!(catalog.skipped_files(), ["hang.md"]);
-        assert_eq!(catalog.search("before").unwrap().len(), 1);
+        assert_eq!(catalog.search("before", None).unwrap().len(), 1);
         catalog.refresh().unwrap();
         assert_eq!(catalog.skipped_files(), ["hang.md"]);
-        assert_eq!(catalog.search("after").unwrap().len(), 1);
+        assert_eq!(catalog.search("after", None).unwrap().len(), 1);
         hang.wait();
         assert!(completed, "scan read blocked another callback");
     });
     assert_eq!(wait(&catalog), IndexState::Ready);
-    assert_eq!(catalog.search("after").unwrap().len(), 1);
+    assert_eq!(catalog.search("after", None).unwrap().len(), 1);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -1208,19 +1211,19 @@ fn check_deferred() {
         .open_catalog(&dir.to_string_lossy())
         .unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
-    assert_eq!(catalog.search("plum").unwrap().len(), 1);
+    assert_eq!(catalog.search("plum", None).unwrap().len(), 1);
     deferred.store(true, Ordering::Relaxed);
     reads.store(0, Ordering::Relaxed);
     catalog.refresh().unwrap();
     assert_eq!(reads.load(Ordering::Relaxed), 0);
     assert_eq!(catalog.skipped_files(), ["Cloud.md"]);
     assert_eq!(catalog.scan_tree().unwrap().len(), 1);
-    assert!(catalog.search("plum").unwrap().is_empty());
+    assert!(catalog.search("plum", None).unwrap().is_empty());
     deferred.store(false, Ordering::Relaxed);
     catalog.refresh().unwrap();
     assert_eq!(reads.load(Ordering::Relaxed), 1);
     assert_eq!(catalog.skipped_files(), Vec::<String>::new());
-    assert_eq!(catalog.search("plum").unwrap().len(), 1);
+    assert_eq!(catalog.search("plum", None).unwrap().len(), 1);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -1626,7 +1629,7 @@ fn private_container_moves() {
 fn check_moved_documentation() {
     let docs = datalith_mobile::documentation_catalog().unwrap();
     assert_eq!(wait(&docs), IndexState::Ready);
-    let hits = docs.search("Welcome").unwrap();
+    let hits = docs.search("Welcome", None).unwrap();
     assert!(hits.iter().any(|hit| hit.item.path == "Welcome.md"));
     assert_eq!(hits.first().unwrap().display_score, 100);
     check_local_link(&docs, "Welcome.md", "Basics", "Basics.md");
@@ -1693,7 +1696,7 @@ fn check_moved_index(data: &Path, before: bool, revisions: bool) {
     );
     assert_eq!(catalog.skipped_files(), ["Cloud.md"]);
     check_local_link(&catalog, "Links.md", "Cedar", "Notes/Cedar.md");
-    let hits = catalog.search("orchard").unwrap();
+    let hits = catalog.search("orchard", None).unwrap();
     // Inspect the actual index without rescanning. A duplicate under the old
     // absolute path can be invisible to the mobile result filter.
     let cache = provider_cache(data, id);
@@ -1716,11 +1719,11 @@ fn check_moved_index(data: &Path, before: bool, revisions: bool) {
         vault
             .save("Notes/Cedar.md".into(), "orchard".into(), "grove")
             .unwrap();
-        assert!(catalog.search("orchard").unwrap().is_empty());
-        assert_eq!(catalog.search("grove").unwrap().len(), 1);
+        assert!(catalog.search("orchard", None).unwrap().is_empty());
+        assert_eq!(catalog.search("grove", None).unwrap().len(), 1);
         fs::remove_file(root.join("Notes/Cedar.md")).unwrap();
         catalog.refresh().unwrap();
-        assert!(catalog.search("grove").unwrap().is_empty());
+        assert!(catalog.search("grove", None).unwrap().is_empty());
         assert_eq!(raw.search("orchard").len(), 0);
         assert_eq!(raw.search("grove").len(), 0);
     }
@@ -1797,7 +1800,7 @@ fn check_moved_scores(base: &Path, before: bool) {
     }
     let catalog = Arc::new(open(&dir, false)).open_catalog("scores").unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
-    let results = catalog.search("orchard").unwrap();
+    let results = catalog.search("orchard", None).unwrap();
     assert_eq!(results.len(), 1);
     let first = results.first().unwrap();
     assert_eq!(
@@ -2294,9 +2297,9 @@ fn check_weak_metadata() {
     assert_eq!(catalog.state(), IndexState::Ready);
     assert_eq!(reads.load(Relaxed), 3);
     for term in ["apple", "blueberry", "melon", "same"] {
-        assert_eq!(catalog.search(term).unwrap().len(), 1);
+        assert_eq!(catalog.search(term, None).unwrap().len(), 1);
     }
-    assert!(catalog.search("gone").unwrap().is_empty());
+    assert!(catalog.search("gone", None).unwrap().is_empty());
     assert!(matches!(
         vault.save("same.md".into(), "same".into(), "lost"),
         Err(VaultError::Conflict)
@@ -2340,11 +2343,11 @@ fn check_verification_run(
         datalith_mobile::VerificationState::Finished
     );
     eprintln!("WEAK VERIFIED {:?}", started.elapsed());
-    assert_eq!(catalog.search("pear").unwrap().len(), 1);
-    assert_eq!(catalog.search("banana").unwrap().len(), 1);
+    assert_eq!(catalog.search("pear", None).unwrap().len(), 1);
+    assert_eq!(catalog.search("banana", None).unwrap().len(), 1);
     assert!(
         catalog
-            .search("same")
+            .search("same", None)
             .unwrap()
             .iter()
             .all(|hit| !hit.snippet.contains("same"))
@@ -2461,8 +2464,8 @@ fn check_verification_save() {
         assert!(start.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(catalog.search("plum").unwrap().is_empty());
-    assert_eq!(catalog.search("banana").unwrap().len(), 1);
+    assert!(catalog.search("plum", None).unwrap().is_empty());
+    assert_eq!(catalog.search("banana", None).unwrap().len(), 1);
     assert_eq!(fs::read(file).unwrap(), b"banana");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
@@ -2510,7 +2513,7 @@ fn check_paused_callback() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(catalog.skipped_files(), Vec::<String>::new());
-    assert_eq!(catalog.search("fruit").unwrap().len(), 8);
+    assert_eq!(catalog.search("fruit", None).unwrap().len(), 8);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -3294,7 +3297,7 @@ fn check_saved_during_another_scan(data: &Path) {
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
     assert_eq!(catalog.state(), IndexState::Ready);
-    assert!(!catalog.search("orchard").unwrap().is_empty());
+    assert!(!catalog.search("orchard", None).unwrap().is_empty());
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -3302,6 +3305,7 @@ fn check_saved_during_another_scan(data: &Path) {
 fn check_concurrent_reopen(data: &Path) {
     check_reuse_when_opening();
     check_progressive_scan();
+    check_search_limits();
     check_links_while_loading();
     check_image_names(data);
     check_interrupted_batch(data);
@@ -3334,7 +3338,10 @@ fn check_concurrent_reopen(data: &Path) {
     assert!(matches!(second.refresh(), Err(VaultError::CacheBusy)));
     assert!((3..10).contains(&now.elapsed().as_secs()));
     assert!(second.cache_busy());
-    assert!(matches!(second.search("ready"), Err(VaultError::CacheBusy)));
+    assert!(matches!(
+        second.search("ready", None),
+        Err(VaultError::CacheBusy)
+    ));
     assert!(matches!(
         second.rename_item("Note.md", "Later"),
         Err(VaultError::CacheBusy)
@@ -3631,7 +3638,7 @@ fn phone_backup() {
     assert_eq!(wait(&catalog), IndexState::Ready);
     assert_eq!(catalog.undo_paths().unwrap(), Vec::<String>::new());
     assert_eq!(catalog.recovery_copies().unwrap().len(), 2);
-    assert_eq!(catalog.search("occupied").unwrap().len(), 1);
+    assert_eq!(catalog.search("occupied", None).unwrap().len(), 1);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
@@ -4029,6 +4036,74 @@ fn check_links_while_loading() {
     fs::remove_dir_all(root).unwrap();
 }
 
+fn check_search_limits() {
+    let limits = datalith_mobile::search_limits();
+    assert_eq!(limits.choices, [10, 25, 50, 100]);
+    assert_eq!(limits.default_limit, 25);
+    let dir = scratch("search-limits");
+    for i in 0..120 {
+        fs::write(dir.join(format!("{i}.md")), "orchardmarker").unwrap();
+    }
+    let probe = Arc::new(ReadProbe::default());
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe.clone()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog("search-limits").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let query = "orchardmarker";
+    let all = catalog.search(query, Some(100)).unwrap();
+    assert_eq!(all.len(), 100);
+    assert_eq!(catalog.search(query, None).unwrap().len(), 25);
+    for (limit, expected) in [
+        (10, 10),
+        (25, 25),
+        (50, 50),
+        (100, 100),
+        (-1, 25),
+        (101, 25),
+    ] {
+        assert_eq!(catalog.search(query, Some(limit)).unwrap().len(), expected);
+    }
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    *probe.list_hold.lock().unwrap() = Some(barrier.clone());
+    let other = catalog.clone();
+    let refresh = std::thread::spawn(move || other.refresh());
+    barrier.wait();
+    for hit in all.iter().take(12) {
+        vault
+            .save(hit.item.path.clone(), query.into(), "changed")
+            .unwrap();
+    }
+    let partial = catalog.search_available(query, Some(10));
+    let default = catalog.search_available(query, None);
+    let maximum = catalog.search_available(query, Some(100));
+    let invalid = catalog.search_available(query, Some(0));
+    barrier.wait();
+    refresh.join().unwrap().unwrap();
+    assert_eq!(default.unwrap().len(), 25);
+    assert_eq!(invalid.unwrap().len(), 25);
+    assert_eq!(maximum.unwrap().len(), 100);
+    assert_eq!(
+        partial
+            .unwrap()
+            .iter()
+            .map(|h| &h.item.path)
+            .collect::<Vec<_>>(),
+        all.iter()
+            .skip(12)
+            .take(10)
+            .map(|h| &h.item.path)
+            .collect::<Vec<_>>()
+    );
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn check_progressive_scan() {
     use std::sync::atomic::Ordering::Relaxed;
     let dir = scratch("progressive");
@@ -4066,7 +4141,7 @@ fn check_progressive_scan() {
     assert_eq!(catalog.state(), IndexState::Loading);
     assert_eq!(
         catalog
-            .search_available("orchardmarker")
+            .search_available("orchardmarker", None)
             .unwrap()
             .first()
             .unwrap()
@@ -4076,7 +4151,7 @@ fn check_progressive_scan() {
     );
     assert_eq!(
         catalog
-            .search_available("cherrymarker")
+            .search_available("cherrymarker", None)
             .unwrap()
             .first()
             .unwrap()
@@ -4084,7 +4159,7 @@ fn check_progressive_scan() {
             .path,
         "Recent.md"
     );
-    assert!(catalog.search("orchardmarker").is_err());
+    assert!(catalog.search("orchardmarker", None).is_err());
     assert!(!catalog.awaiting_listing());
     let note = catalog.reader("Recent.md", "[[Active]]");
     assert!(matches!(&note.blocks.first().unwrap().content,
@@ -4102,7 +4177,7 @@ fn check_progressive_scan() {
         .unwrap();
     assert!(
         catalog
-            .search_available("orchardmarker")
+            .search_available("orchardmarker", None)
             .unwrap()
             .is_empty()
     );
@@ -4110,8 +4185,8 @@ fn check_progressive_scan() {
     drop(catalog);
     let next = open().open_catalog("progressive").unwrap();
     assert_eq!(wait(&next), IndexState::Ready);
-    assert_eq!(next.search("pinemarker").unwrap().len(), 1);
-    assert!(next.search("orchardmarker").unwrap().is_empty());
+    assert_eq!(next.search("pinemarker", None).unwrap().len(), 1);
+    assert!(next.search("orchardmarker", None).unwrap().is_empty());
     let paths = probe.paths.lock().unwrap();
     assert_eq!(paths.iter().filter(|p| *p == "Recent.md").count(), 1);
     assert!(!paths.iter().any(|p| p == "Cloud.md"));
@@ -4147,7 +4222,7 @@ fn check_image_names(data: &Path) {
     image.set_len(64 * 1024 * 1024).unwrap();
     drop(image);
     let catalog = open();
-    let hits = catalog.search("Corail").unwrap();
+    let hits = catalog.search("Corail", None).unwrap();
     assert_eq!(hits.len(), 2);
     assert!(
         hits.iter()
@@ -4159,14 +4234,14 @@ fn check_image_names(data: &Path) {
         serde_json::from_slice(&fs::read(&versions).unwrap()).unwrap();
     fs::write(&versions, serde_json::to_vec(&(4, stamp, files)).unwrap()).unwrap();
     let catalog = open();
-    assert_eq!(catalog.search("Corail").unwrap().len(), 2);
+    assert_eq!(catalog.search("Corail", None).unwrap().len(), 2);
     fs::rename(dir.join("Corail.png"), dir.join("Lagune.png")).unwrap();
     catalog.refresh().unwrap();
-    assert_eq!(catalog.search("Corail").unwrap().len(), 1);
-    assert_eq!(catalog.search("Lagune").unwrap().len(), 1);
+    assert_eq!(catalog.search("Corail", None).unwrap().len(), 1);
+    assert_eq!(catalog.search("Lagune", None).unwrap().len(), 1);
     fs::remove_file(dir.join("Lagune.png")).unwrap();
     catalog.refresh().unwrap();
-    assert!(catalog.search("Lagune").unwrap().is_empty());
+    assert!(catalog.search("Lagune", None).unwrap().is_empty());
     assert_eq!(*probe.paths.lock().unwrap(), ["Marine.md"]);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
@@ -4233,9 +4308,9 @@ fn check_interrupted_batch(data: &Path) {
             usize::from(stage != "checkpoint"),
             "{stage}"
         );
-        assert_eq!(c.search(word).unwrap().len(), 1, "{stage}");
-        assert_eq!(c.search("forest").unwrap().len(), 1);
-        assert!(c.search("old").unwrap().is_empty());
+        assert_eq!(c.search(word, None).unwrap().len(), 1, "{stage}");
+        assert_eq!(c.search("forest", None).unwrap().len(), 1);
+        assert!(c.search("old", None).unwrap().is_empty());
     }
     fs::remove_dir_all(dir).unwrap();
 }
@@ -4283,10 +4358,10 @@ fn check_reuse_when_opening() {
     let (vault, catalog) = open(true, false);
     assert_eq!(reads.load(Relaxed), 0);
     assert_eq!(catalog.verification_remaining().remaining, 0);
-    assert_eq!(catalog.search("pear").unwrap().len(), 1);
+    assert_eq!(catalog.search("pear", None).unwrap().len(), 1);
     assert_eq!(vault.read_text("Trees.md".into()).unwrap(), "plum");
-    assert_eq!(catalog.search("plum").unwrap().len(), 1);
-    assert!(catalog.search("pear").unwrap().is_empty());
+    assert_eq!(catalog.search("plum", None).unwrap().len(), 1);
+    assert!(catalog.search("pear", None).unwrap().is_empty());
     assert!(matches!(
         vault.save("Trees.md".into(), "pear".into(), "lost"),
         Err(VaultError::Conflict)
@@ -4296,7 +4371,7 @@ fn check_reuse_when_opening() {
     reads.store(0, Relaxed);
     let (_, catalog) = open(true, false);
     assert_eq!(reads.load(Relaxed), 1);
-    assert_eq!(catalog.search("kiwi").unwrap().len(), 1);
+    assert_eq!(catalog.search("kiwi", None).unwrap().len(), 1);
     drop(catalog);
     drop(open(true, true));
     reads.store(0, Relaxed);
@@ -4305,7 +4380,7 @@ fn check_reuse_when_opening() {
     set("lime", 200);
     let (_, catalog) = open(true, true);
     assert_eq!(reads.swap(0, Relaxed), 1);
-    assert_eq!(catalog.search("lime").unwrap().len(), 1);
+    assert_eq!(catalog.search("lime", None).unwrap().len(), 1);
     drop(catalog);
     drop(open(false, false));
     drop(open(false, false));

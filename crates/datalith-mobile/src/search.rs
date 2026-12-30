@@ -18,26 +18,70 @@ pub struct RankedHit {
     pub display_score: u32,
 }
 
+#[derive(uniffi::Record)]
+pub struct SearchLimits {
+    pub choices: Vec<i32>,
+    pub default_limit: i32,
+}
+
+const LIMITS: [usize; 4] = [10, DEFAULT_SEARCH_LIMIT, 50, 100];
+
+#[uniffi::export]
+#[must_use]
+pub fn search_limits() -> SearchLimits {
+    SearchLimits {
+        choices: LIMITS
+            .into_iter()
+            .filter_map(|n| i32::try_from(n).ok())
+            .collect(),
+        default_limit: i32::try_from(DEFAULT_SEARCH_LIMIT).unwrap_or_default(),
+    }
+}
+
+fn result_limit(limit: Option<i32>) -> usize {
+    limit
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| LIMITS.contains(n))
+        .unwrap_or(DEFAULT_SEARCH_LIMIT)
+}
+
 #[uniffi::export]
 impl MobileCatalog {
     /// Read committed text batches without declaring the catalogue complete.
     /// # Errors
     /// Returns the same failure as strict search if reconciliation failed.
-    pub fn search_available(&self, query: &str) -> Result<Vec<RankedHit>, VaultError> {
+    #[uniffi::method(default(limit=None))]
+    pub fn search_available(
+        &self,
+        query: &str,
+        limit: Option<i32>,
+    ) -> Result<Vec<RankedHit>, VaultError> {
         if self.state() != IndexState::Loading {
-            return self.search(query);
+            return self.search(query, limit);
         }
         if self.search_revision() == 0 {
             return Ok(Vec::new());
         }
-        let mut hits = ranked_hits(&self.index.root(), self.index.search(query));
-        self.exclude_pending(&mut hits);
-        Ok(hits)
+        let limit = result_limit(limit);
+        let root = self.index.root();
+        let mut requested = limit;
+        loop {
+            let mut hits = self.index.search_text(query, requested);
+            let exhausted = hits.len() < requested;
+            self.exclude_pending(&root, &mut hits);
+            if exhausted || hits.len() >= limit {
+                hits.truncate(limit);
+                return Ok(ranked_hits(&root, hits));
+            }
+            // Only widen a full page when pending edits displaced visible hits.
+            requested = requested.saturating_mul(2);
+        }
     }
 
     /// # Errors
     /// The caller must wait for the current snapshot before displaying results.
-    pub fn search(&self, query: &str) -> Result<Vec<RankedHit>, VaultError> {
+    #[uniffi::method(default(limit=None))]
+    pub fn search(&self, query: &str, limit: Option<i32>) -> Result<Vec<RankedHit>, VaultError> {
         self.defer_verification();
         match self.state() {
             IndexState::Empty => return Ok(Vec::new()),
@@ -45,12 +89,15 @@ impl MobileCatalog {
             IndexState::Error if self.cache_busy() => return Err(VaultError::CacheBusy),
             _ => return Err(VaultError::Unavailable),
         }
-        Ok(ranked_hits(&self.index.root(), self.index.search(query)))
+        Ok(ranked_hits(
+            &self.index.root(),
+            self.index.search_text(query, result_limit(limit)),
+        ))
     }
 }
 
-use datalith_vault::search::names;
 pub use datalith_vault::search::names::folded;
+use datalith_vault::search::{DEFAULT_SEARCH_LIMIT, names};
 
 fn name_and_path(file: &Entry) -> Option<(&str, &str)> {
     (file.readable || file.icon == "image").then_some((&file.title, &file.path))
