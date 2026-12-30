@@ -38,7 +38,7 @@ struct BaseScreen: View {
             .id(ObjectIdentifier(graph))
         }
         .padding(.top, top)
-        .padding(.bottom, layout.duoBar ? 0 : layout.insets.bottom)
+        .padding(.bottom, graphBottom)
       } else {
         rows(proxy.size, underBar: layout.duoBar ? proxy.safeAreaInsets.bottom : 0)
       }
@@ -74,6 +74,11 @@ struct BaseScreen: View {
       Text("Some files weren’t searched.").textStyle(.uiSecondary)
         .padding(Tokens.fib8).background(Colors.surface)
     }
+  }
+
+  private var graphBottom: CGFloat {
+    if layout.duoBar { return 0 }
+    return findingNode ? layout.inputBottom : layout.insets.bottom
   }
 
   private var bottom: CGFloat {
