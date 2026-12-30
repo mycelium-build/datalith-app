@@ -63,6 +63,7 @@ android {
 }
 
 val bundleBrand by tasks.registering(Sync::class) {
+    from(workspace.resolve("apps/ios/ShareExtension/PageMetadata.js")) { into("assets") }
     from(workspace.resolve("assets")) {
         include("fonts/*/*.txt", "logo/datalith.txt")
         into("assets")

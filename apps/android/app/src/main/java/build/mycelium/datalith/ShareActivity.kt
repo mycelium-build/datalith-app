@@ -51,8 +51,13 @@ fun InputStream.bounded(limit: Int): ByteArray {
 private data class SharedContent(
     val title: String, val body: String, val filename: String? = null,
     val data: ByteArray? = null, val text: Boolean = false,
+    val clip: WebClip? = null, val linkOnly: Boolean = false,
 ) {
     fun save(vault: MobileVault, parent: String, name: String) {
+        if (clip != null) {
+            vault.saveWebClip(parent, name, clip.properties, clip.content)
+            return
+        }
         if (data == null || filename == null) {
             vault.saveSharedNote(parent, name, body)
             return
@@ -91,6 +96,13 @@ private fun receive(context: Context, intent: Intent): SharedContent {
         plain && caption.isEmpty())
 }
 
+private suspend fun SharedContent.capture(context: Context): SharedContent {
+    if (filename != null) return this
+    val address = webAddress(body) ?: return this
+    val page = captureWebPage(context, address) ?: return copy(linkOnly = true)
+    return copy(title = sharedNoteTitle(page.title.ifBlank { title }, body), clip = page)
+}
+
 @Composable
 private fun ShareSheet(intent: Intent, close: () -> Unit) {
     val context = LocalContext.current
@@ -98,7 +110,10 @@ private fun ShareSheet(intent: Intent, close: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     LaunchedEffect(intent) {
         try {
-            content = withContext(Dispatchers.IO) { receive(context, intent) }
+            val received = withContext(Dispatchers.IO) { receive(context, intent) }
+            content = received.capture(context)
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (_: Exception) {
             error = true
         }
@@ -221,7 +236,11 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         enabled = !saving && children.isNotEmpty() && titleIssue == null) {
         PixelIcon("check")
         Spacer(Modifier.width(Tokens.fib8))
-        Text(if (saving) "Saving…" else "Save")
+        Text(when {
+            saving -> "Saving…"
+            item.linkOnly -> "Save Link"
+            else -> "Save"
+        })
     }
 }
 
@@ -239,6 +258,8 @@ private fun SharedPreview(item: SharedContent) {
     }
     image?.let { Image(it, item.filename, Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
     item.filename?.let { Text(it, color = colors.textMuted) }
+    if (item.linkOnly) Text("Couldn’t read this page. You can save the link instead.",
+        color = colors.danger.readableOn(colors.surface))
     if (item.body.isNotBlank()) Row(Modifier.padding(vertical = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib13), verticalAlignment = Alignment.CenterVertically) {
         if (item.body.startsWith("https://") || item.body.startsWith("http://")) PixelIcon("link", tint = colors.textMuted)
