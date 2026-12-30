@@ -105,7 +105,6 @@ private fun LibraryBody(folder: Folder, choose: () -> Unit, panel: Panel, setPan
         photo?.let { PhotoViewer(it, panel == Panel.Closed) { photo = null } }
     }
     if (searching) Search(folder, { searching = false }) { entry, passage ->
-        searching = false
         tab.passage = passage
         navigate(entry, Visit.Open)
     }

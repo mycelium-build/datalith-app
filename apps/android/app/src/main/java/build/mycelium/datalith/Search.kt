@@ -10,6 +10,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
@@ -69,12 +71,27 @@ private suspend fun Folder.searchRows(term: String, previous: List<SearchRow>, p
 
 @Composable
 fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
+    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
+    val sheet = expandedSheet()
+    ModalBottomSheet(close, sheetState = sheet, containerColor = colors.surfaceBar,
+        dragHandle = { if (!shortWindow || !WindowInsets.isImeVisible) BottomSheetDefaults.DragHandle() }) {
+        SearchContent(folder, sheet, shortWindow, close, show)
+    }
+}
+
+@Composable
+private fun SearchContent(
+    folder: Folder,
+    sheet: SheetState,
+    shortWindow: Boolean,
+    close: () -> Unit,
+    show: (Entry, Passage?) -> Unit,
+) {
     var query by remember {
         val previous = folder.ui.lastSearch
         mutableStateOf(TextFieldValue(previous, TextRange(0, previous.length)))
     }
     var raised by remember { mutableStateOf(query.text.isNotEmpty()) }
-    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
     val height by animateFloatAsState(if (raised || shortWindow) 1f else .5f, tween(300))
     val focus = remember { FocusRequester() }
     val term = query.text.trim()
@@ -83,7 +100,25 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
     var submitted by remember(term) { mutableStateOf(false) }
     var error by remember(term) { mutableStateOf<String?>(null) }
     var loading by remember(term) { mutableStateOf(term.isNotEmpty()) }
-    fun open(row: SearchRow) = show(row.entry, row.passage(term))
+    val keyboard = LocalSoftwareKeyboardController.current
+    val manager = LocalFocusManager.current
+    fun releaseInput() {
+        keyboard?.hide()
+        manager.clearFocus()
+    }
+    val scope = rememberCoroutineScope()
+    var finishing by remember { mutableStateOf(false) }
+    fun finish(action: () -> Unit = {}) {
+        if (finishing || sheet.targetValue == SheetValue.Hidden) return
+        finishing = true
+        releaseInput()
+        action()
+        scope.launch {
+            sheet.hide()
+            close()
+        }
+    }
+    fun open(row: SearchRow) = finish { show(row.entry, row.passage(term)) }
     fun submit() {
         val first = rows.firstOrNull()
         if (first != null) open(first) else submitted = loading
@@ -110,55 +145,64 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
         submitted = false
         loading = false
     }
-    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar,
-        dragHandle = { if (!shortWindow || !WindowInsets.isImeVisible) BottomSheetDefaults.DragHandle() }) {
-        Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height)) {
-            ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
-                TextField(query, {
-                    query = it
-                    folder.ui.lastSearch = it.text
-                    if (it.text.isNotEmpty()) raised = true
-                }, Modifier.background(colors.surfaceBar).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
-                    .centeredWidth().focusRequester(focus),
-                    keyboardOptions = searchKeyboard,
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
-                    singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
-                    shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
-                    trailingIcon = {
-                        IconButton({
-                            if (query.text.isEmpty()) close()
-                            else {
-                                query = TextFieldValue()
-                                folder.ui.lastSearch = ""
-                                focus.requestFocus()
-                            }
-                        }) { PixelIcon("close", if (query.text.isEmpty()) "Close search" else "Clear search") }
-                    })
-            }) { bottom ->
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Tokens.fib13, bottom = bottom), state = state) {
-                    if (term.isEmpty()) {
-                        item { Text("Recents", Modifier.padding(horizontal = Tokens.marginAndroid).padding(bottom = Tokens.fib13), style = styles.uiSection) }
-                        items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
-                            NameResult(entry, term) { show(entry, null) }
+    val window = LocalWindowInfo.current
+    LaunchedEffect(window) {
+        snapshotFlow { window.isWindowFocused }.first { it }
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    LaunchedEffect(sheet) {
+        snapshotFlow { sheet.currentValue == SheetValue.Expanded && sheet.targetValue == SheetValue.Hidden }
+            .collect { hiding -> if (hiding) releaseInput() }
+    }
+    Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height)) {
+        ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
+            TextField(query, {
+                query = it
+                folder.ui.lastSearch = it.text
+                if (it.text.isNotEmpty()) raised = true
+            }, Modifier.background(colors.surfaceBar).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
+                .centeredWidth().focusRequester(focus),
+                keyboardOptions = searchKeyboard,
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
+                singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
+                shape = androidx.compose.foundation.shape.CircleShape, leadingIcon = { PixelIcon("search") },
+                trailingIcon = {
+                    IconButton({
+                        if (query.text.isEmpty()) {
+                            finish()
+                        } else {
+                            query = TextFieldValue()
+                            folder.ui.lastSearch = ""
+                            focus.requestFocus()
                         }
-                    } else {
-                        items(rows, key = { it.entry.path }) { row ->
-                            if (row.hit != null) SearchResult(row.hit, term) { open(row) }
-                            else NameResult(row.entry, term) { open(row) }
+                    }) { PixelIcon("close", if (query.text.isEmpty()) "Close search" else "Clear search") }
+                })
+        }) { bottom ->
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Tokens.fib13, bottom = bottom), state = state) {
+                if (term.isEmpty()) {
+                    item { Text("Recents", Modifier.padding(horizontal = Tokens.marginAndroid).padding(bottom = Tokens.fib13), style = styles.uiSection) }
+                    items(folder.ui.recent.mapNotNull(folder.files::get)) { entry ->
+                        NameResult(entry, term) {
+                            finish { show(entry, null) }
                         }
-                        if (rows.isEmpty()) item {
-                            Box(Modifier.padding(horizontal = Tokens.marginAndroid)) {
-                                when {
-                                    loading -> LinearProgressIndicator()
-                                    error != null -> Text(error.orEmpty(), color = colors.danger.readableOn(colors.surfaceBar))
-                                    else -> Text("No Results")
-                                }
+                    }
+                } else {
+                    items(rows, key = { it.entry.path }) { row ->
+                        if (row.hit != null) SearchResult(row.hit, term) { open(row) }
+                        else NameResult(row.entry, term) { open(row) }
+                    }
+                    if (rows.isEmpty()) item {
+                        Box(Modifier.padding(horizontal = Tokens.marginAndroid)) {
+                            when {
+                                loading -> LinearProgressIndicator()
+                                error != null -> Text(error.orEmpty(), color = colors.danger.readableOn(colors.surfaceBar))
+                                else -> Text("No Results")
                             }
                         }
                     }
                 }
             }
-            LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }
 }
