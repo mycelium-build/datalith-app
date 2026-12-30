@@ -129,12 +129,17 @@ private let settle = Spring(duration: 0.3, bounce: 0)
 struct SidePanels<Files: View, Reader: View, Outline: View>: View {
   let layout: PanelLayout
   let windowInsets: EdgeInsets
-  @Binding var panel: Panel?
+  let open: OpenPanel
   let hasOutline: Bool
   let motion: PanelMotion
   @ViewBuilder let files: Files
   @ViewBuilder let reader: (PanelLayout) -> Reader
   @ViewBuilder let outline: Outline
+
+  private var panel: Panel? {
+    get { open.value }
+    nonmutating set { open.value = newValue }
+  }
 
   var body: some View {
     motion.animate(panel) { visible in
@@ -314,11 +319,11 @@ final class PanelMotion {
 // The iPad navigation bar blurs content below it while its buttons move.
 struct PanelTitles: View {
   let layout: PanelLayout
-  let panel: Panel?
+  let open: OpenPanel
   let motion: PanelMotion
 
   var body: some View {
-    motion.animate(panel) { reveal in
+    motion.animate(open.value) { reveal in
       HStack(spacing: 0) {
         title(.files, reveal.first)
         Spacer(minLength: 0)

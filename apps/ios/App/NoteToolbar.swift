@@ -4,7 +4,7 @@ struct NoteToolbar: ToolbarContent {
   @Environment(\.displayScale) private var scale
   let layout: PanelLayout
   let motion: PanelMotion
-  @Binding var panel: Panel?
+  let open: OpenPanel
   let tabs: NoteTabs
   let actions: TabActions
   let navigate: (NoteTabs.Action) -> Void
@@ -27,7 +27,7 @@ struct NoteToolbar: ToolbarContent {
   private var outlineInset: CGFloat {
     let systemTrailingSpace: CGFloat = 134
     let gap: CGFloat = 10
-    return panel == .outline ? max(0, layout.width(.outline) + gap - systemTrailingSpace) : 0
+    return open.value == .outline ? max(0, layout.width(.outline) + gap - systemTrailingSpace) : 0
   }
 
   @ToolbarContentBuilder private var phone: some ToolbarContent {
@@ -123,7 +123,7 @@ struct NoteToolbar: ToolbarContent {
     } else {
       ToolbarSpacer(.fixed, placement: .topBarLeading)
       if !editing { ToolbarItemGroup(placement: .topBarLeading) { history } }
-      if !layout.stackedTabs(panel) {
+      if !layout.stackedTabs(open.value) {
         ToolbarItem(placement: .topBarLeading) {
           TabletTabs(tabs: tabs, actions: actions)
             .frame(width: layout.size.width - 444 - extraToolsWidth)
@@ -173,11 +173,24 @@ struct NoteToolbar: ToolbarContent {
   }
 
   fileprivate func toggle(_ side: Panel, _ name: LocalizedStringKey, _ icon: Icon, _ active: Icon) -> some View {
-    Button { panel = layout.toggle(side, in: panel) } label: {
-      Label { Text(name) } icon: { PixelIcon(panel?.shows(side) == true ? active : icon) }
+    PanelToggle(open: open, side: side, name: name, icon: icon, active: active)
+  }
+}
+
+private struct PanelToggle: View {
+  let open: OpenPanel
+  let side: Panel
+  let name: LocalizedStringKey
+  let icon: Icon
+  let active: Icon
+
+  var body: some View {
+    let shown = open.value?.shows(side) == true
+    Button { open.value = open.layout.toggle(side, in: open.value) } label: {
+      Label { Text(name) } icon: { PixelIcon(shown ? active : icon) }
     }
     .accessibilityLabel(name)
-    .accessibilityAddTraits(panel?.shows(side) == true ? .isSelected : [])
+    .accessibilityAddTraits(shown ? .isSelected : [])
   }
 }
 
@@ -226,7 +239,7 @@ private struct TabletBar<Tools: View>: View {
 
   var body: some View {
     let layout = toolbar.layout
-    toolbar.motion.tabletBar(layout, toolbar.panel) { left, right in
+    toolbar.motion.tabletBar(layout, toolbar.open.value) { left, right in
       HStack(spacing: 0) {
         if !toolbar.editing { GlassIsland { toolbar.history } }
         Spacer(minLength: 0)
@@ -254,7 +267,7 @@ struct MovingTabs: View {
 
   var body: some View {
     let layout = toolbar.layout
-    toolbar.motion.tabletBar(layout, toolbar.panel) { left, right in
+    toolbar.motion.tabletBar(layout, toolbar.open.value) { left, right in
       tabs(layout, width: layout.size.width - left - right, left: left)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

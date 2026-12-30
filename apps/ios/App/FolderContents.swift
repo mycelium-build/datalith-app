@@ -67,7 +67,7 @@ struct FolderContents: View {
           }
           .overlay {
             if layout.titlesAboveBar {
-              PanelTitles(layout: layout, panel: navigation.panel(layout), motion: panelMotion)
+              PanelTitles(layout: layout, open: OpenPanel(navigation: navigation, layout: layout), motion: panelMotion)
               if preview == nil { MovingTabs(toolbar: toolbar(layout)) }
             }
           }
@@ -147,7 +147,7 @@ struct FolderContents: View {
   private func workspace(_ layout: PanelLayout, windowInsets: EdgeInsets) -> some View {
     let rows = FileTree.rows(in: folder.children, expanded: expanded)
     let actions = actions(layout)
-    return SidePanels(layout: layout, windowInsets: windowInsets, panel: navigation.panelSelection(layout),
+    return SidePanels(layout: layout, windowInsets: windowInsets, open: OpenPanel(navigation: navigation, layout: layout),
       hasOutline: navigation.document?.headings != nil, motion: panelMotion) {
       FileTree(
         rows: rows, downloads: folder.downloads, bottomInset: layout.split ? windowInsets.bottom : layout.insets.bottom,
@@ -283,7 +283,7 @@ struct FolderContents: View {
   }
 
   private func toolbar(_ layout: PanelLayout) -> NoteToolbar {
-    NoteToolbar(layout: layout, motion: panelMotion, panel: navigation.panelSelection(layout), tabs: displayedTabs, actions: actions(layout),
+    NoteToolbar(layout: layout, motion: panelMotion, open: OpenPanel(navigation: navigation, layout: layout), tabs: displayedTabs, actions: actions(layout),
         navigate: { navigate($0, layout) }, tabZoom: tabZoom, showTabs: { finishCell(navigation.showTabs) },
         search: { finishCell { searching = true } }, searching: $searching, searchView: { searchView(layout) },
         edit: { beginEditing(navigation.cursor) }, editing: draft != nil)

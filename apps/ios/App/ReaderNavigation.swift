@@ -1,5 +1,17 @@
 import SwiftUI
 
+// Only the views that show the open panel read it. A Binding reads its value as soon as it is made,
+// and would rebuild the whole document on the frame that releases a panel.
+@MainActor struct OpenPanel {
+  let navigation: ReaderNavigation
+  let layout: PanelLayout
+
+  var value: Panel? {
+    get { navigation.panel(layout) }
+    nonmutating set { navigation.show(newValue, layout) }
+  }
+}
+
 @MainActor @Observable
 final class ReaderNavigation {
   private(set) var barsHidden = false
@@ -10,8 +22,11 @@ final class ReaderNavigation {
   private(set) var failed = false
   private(set) var recent: [String] = []
   private(set) var passage: Passage?
-  private var widePanel: Panel? = .files
-  private var drawer: Panel? = .files
+  // Observation announces a change before storing it, and the titles over the navigation bar can redraw
+  // right then with the old panel. Store it first, then announce.
+  @ObservationIgnored private var widePanel: Panel? = .files { didSet { panelChanges += 1 } }
+  @ObservationIgnored private var drawer: Panel? = .files { didSet { panelChanges += 1 } }
+  private var panelChanges = 0
   private(set) var position = ScrollPosition(idType: Int.self)
   @ObservationIgnored private var place = ReadingPlace.offset(0)
 
@@ -44,16 +59,15 @@ final class ReaderNavigation {
   }
 
   func panel(_ layout: PanelLayout) -> Panel? {
+    _ = panelChanges
     var visible = layout.split ? widePanel : drawer
     if !layout.independent && visible == .both { visible = .files }
     if document?.headings == nil { visible = visible?.removing(.outline) }
     return visible
   }
 
-  func panelSelection(_ layout: PanelLayout) -> Binding<Panel?> {
-    Binding(get: { self.panel(layout) }, set: { next in
-      if layout.split { self.widePanel = next } else { self.drawer = next }
-    })
+  func show(_ panel: Panel?, _ layout: PanelLayout) {
+    if layout.split { widePanel = panel } else { drawer = panel }
   }
 
   var outlinePosition: Binding<ScrollPosition> {
