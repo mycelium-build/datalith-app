@@ -265,10 +265,20 @@ struct CheckMark: View {
       .frame(width: size, height: size)
       .overlay { Rectangle().strokeBorder(Colors.textMuted, lineWidth: Tokens.checkboxBorder) }
       .overlay {
-        PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent)
-          .mask(alignment: .leading) { Rectangle().scaleEffect(x: checked ? 1 : 0, anchor: .leading) }
+        if checked {
+          PixelIcon(.check, size: Tokens.iconSm).foregroundStyle(Colors.textOnAccent)
+            .transition(CheckReveal())
+        }
       }
       .animation(reduced ? nil : Feedback.quick, value: checked)
       .accessibilityLabel(checked ? "Checked" : "Unchecked")
+  }
+}
+
+private struct CheckReveal: Transition {
+  func body(content: Content, phase: TransitionPhase) -> some View {
+    content.mask(alignment: .leading) {
+      Rectangle().scaleEffect(x: phase.isIdentity ? 1 : 0, anchor: .leading)
+    }
   }
 }

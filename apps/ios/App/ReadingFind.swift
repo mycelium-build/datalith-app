@@ -127,11 +127,15 @@ extension EnvironmentValues {
 extension View {
   func passageHighlight(_ active: Bool) -> some View {
     background {
-      RoundedRectangle(cornerRadius: 4)
-        .fill(Colors.accent.opacity(0.25))
-        .padding(-Tokens.fib5)
-        .opacity(active ? 1 : 0)
-        .animation(active ? nil : .easeOut(duration: 0.687), value: active)
+      ZStack {
+        if active {
+          RoundedRectangle(cornerRadius: 4)
+            .fill(Colors.accent.opacity(0.25))
+            .padding(-Tokens.fib5)
+            .transition(.opacity)
+        }
+      }
+      .animation(active ? nil : .easeOut(duration: 0.687), value: active)
     }
   }
 }
