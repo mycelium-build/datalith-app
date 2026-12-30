@@ -215,3 +215,78 @@ fn searchable_files_and_child_dirs_keep_prefix_and_guard_symlinks() {
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(outside);
 }
+
+#[test]
+fn tracked_names_survive_reopening_and_follow_file_changes() {
+    use datalith_core::file_types::registered_file_types;
+    use std::fs;
+
+    let root = std::env::temp_dir().join(format!("catalog-names-{:032x}", rand::random::<u128>()));
+    fs::create_dir(&root).unwrap();
+    let note = root.join("Marine.md");
+    let image = root.join("Corail.png");
+    let base = root.join("Aquarium.base");
+    fs::write(&note, "Le corail").unwrap();
+    fs::write(&image, [0xff]).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&image)
+        .unwrap()
+        .set_len(64 * 1024 * 1024)
+        .unwrap();
+    fs::write(&base, "hiddenword").unwrap();
+    let open = || {
+        let catalog = VaultCatalog::open(&root, registered_file_types()).unwrap();
+        catalog.wait_until_ready(std::time::Duration::from_secs(5));
+        assert_eq!(catalog.state(), CatalogState::Ready);
+        catalog
+    };
+    let catalog = open();
+    assert!(!catalog.is_searchable(&image));
+    assert!(!catalog.is_searchable(&base));
+    assert_eq!(searched_paths(catalog.search("aquarium")), [base]);
+    assert!(catalog.search("hiddenword").is_empty());
+    assert_eq!(catalog.search("Corail").len(), 2);
+    catalog
+        .inner
+        .search
+        .lock()
+        .unwrap()
+        .indexer
+        .apply(std::slice::from_ref(&image), &[])
+        .unwrap();
+    assert_eq!(
+        searched_paths(catalog.search("Corail")),
+        std::slice::from_ref(&note)
+    );
+    drop(catalog);
+
+    let catalog = open();
+    let hits = catalog.search("Corail");
+    assert_eq!(hits.len(), 2);
+    assert!(
+        hits.iter()
+            .any(|hit| hit.path == image && hit.snippet.is_empty() && hit.highlights.is_empty())
+    );
+    assert!(
+        hits.iter()
+            .any(|hit| hit.path == note && hit.snippet.contains("corail"))
+    );
+    let renamed = root.join("Lagune.png");
+    fs::rename(&image, &renamed).unwrap();
+    reconcile_paths(&catalog.inner, vec![image.clone(), renamed.clone()]);
+    assert_eq!(searched_paths(catalog.search("Corail")), [note]);
+    assert_eq!(
+        searched_paths(catalog.search("Lagune")),
+        std::slice::from_ref(&renamed)
+    );
+    fs::remove_file(&renamed).unwrap();
+    reconcile_paths(&catalog.inner, vec![renamed]);
+    assert!(catalog.search("Lagune").is_empty());
+    fs::write(&image, "hiddenword").unwrap();
+    reconcile_paths(&catalog.inner, vec![image]);
+    assert_eq!(catalog.search("Corail").len(), 2);
+    assert!(catalog.search("hiddenword").is_empty());
+    drop(catalog);
+    fs::remove_dir_all(root).unwrap();
+}

@@ -30,7 +30,7 @@ impl MobileCatalog {
             .index
             .provider_stamp()
             .map_err(|_| VaultError::Unavailable)?;
-        if version != CACHE_VERSION || current < stamp {
+        if !matches!(version, 4 | CACHE_VERSION) || current < stamp {
             return Ok(None);
         }
         if marker.try_exists().map_err(|_| VaultError::Unavailable)? {
@@ -64,7 +64,14 @@ impl MobileCatalog {
         if !self.index.resume_provider(current, &paths).unwrap_or(false) {
             return Ok(None);
         }
-        if current != stamp {
+        if version == 4 {
+            for (path, revision) in &mut stored {
+                if !self.index.is_searchable(path) {
+                    *revision = None;
+                }
+            }
+        }
+        if current != stamp || version != CACHE_VERSION {
             self.checkpoint(path, &stored)?;
         }
         Ok(Some(stored))
