@@ -4,29 +4,61 @@ import android.animation.ValueAnimator
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import build.mycelium.datalith.core.*
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+
+internal object GraphStyle {
+    const val dense = 1000
+    const val thin = .4f
+    const val halo = 2.4f
+    const val fadeMillis = 150
+    const val openingMillis = 400
+    const val labelSize = 12
+    const val openingSteps = 30
+    const val followNanos = 90_000_000f
+    const val clearance = 16f
+
+    fun radius(node: GraphNode, zoom: Float) = max(.75f, node.displayRadius * sqrt(zoom))
+
+    fun links(colors: Colors, model: GraphModel, zoom: Float): androidx.compose.ui.graphics.Color {
+        model.stroke.color?.let { return rgba(it) }
+        val ink = if (colors.dark) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.Black
+        val opacity = if (colors.dark) 41f / 236 else 36f / 249
+        val density = if (model.edges.size < dense) 1f else
+            (zoom * sqrt(10000f / model.edges.size) / .16f).coerceIn(.24f, 1f)
+        return ink.copy(alpha = opacity * density)
+    }
+}
 
 internal val GraphCamera.pan get() = Offset(panX, panY)
 
 internal data class Picture(
     val points: FloatArray, val camera: GraphCamera, val focus: Int?, val held: Boolean,
     val neighbours: Set<Int>, val labels: List<Int>, val moving: Boolean = false,
+    val opacity: Float = 1f, val elapsedMs: Int = 0, val time: Long = 0L,
+    val settling: Boolean = false,
 ) {
     fun point(i: Int) = Offset(points[i * 2], points[i * 2 + 1]) * camera.zoom + camera.pan
 }
 
-internal class Scene(val graph: MobileGraph, val model: GraphModel) {
+internal class Scene(graph: MobileGraph, val model: GraphModel) {
     private var current: Int? = null
-    private val ranked = model.nodes.indices.sortedByDescending { model.nodes[it].radius }
+    private val ranked = run {
+        val degree = IntArray(model.nodes.size)
+        model.edges.forEach { degree[it.source.toInt()]++; degree[it.target.toInt()]++ }
+        // Interleave equal-degree rows so consecutive files do not take every label.
+        val priority = compareByDescending<Int> { degree[it] }
+        val order = if (degree.size < GraphStyle.dense) priority else priority.thenBy { Integer.reverse(it) }
+        model.nodes.indices.sortedWith(order)
+    }
     private val updates = Channel<Unit>(Channel.CONFLATED)
     private var camera = GraphCamera(1f, 0f, 0f)
     private var fitting = true
-    private var move: Pair<Int, Offset>? = null
-    var pinned: Int? = null
+    private val simulation = GraphMotion(graph)
+    var pinned: Int?
+        get() = simulation.pinned
+        set(value) { simulation.pinned = value }
     var held: Int? = null
     var picture by mutableStateOf<Picture?>(null)
     fun refresh() { updates.trySend(Unit) }
@@ -115,10 +147,23 @@ internal class Scene(val graph: MobileGraph, val model: GraphModel) {
         }
     }
 
+    fun easeZoom(scope: CoroutineScope, anchor: Offset, logScale: Float) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        motion = scope.launch {
+            var last = 0f
+            androidx.compose.animation.core.animate(0f, logScale, animationSpec = androidx.compose.animation.core.tween(
+                240, easing = androidx.compose.animation.core.Easing { 1f - (1f - it).pow(3) }
+            )) { t, _ ->
+                transform(anchor, anchor, exp(t - last))
+                last = t
+            }
+        }
+    }
+
     fun transform(from: Offset, to: Offset, scale: Float) {
         fitting = false
         val world = (from - camera.pan) / camera.zoom
-        val zoom = (camera.zoom * scale).coerceIn(min(.02f, camera.zoom), 8f)
+        val zoom = (camera.zoom * scale).coerceIn(min(.005f, camera.zoom), 8f)
         val pan = to - world * zoom
         camera = GraphCamera(zoom, pan.x, pan.y)
         refresh()
@@ -130,7 +175,7 @@ internal class Scene(val graph: MobileGraph, val model: GraphModel) {
         var best: Int? = null
         model.nodes.forEachIndexed { i, node ->
             val d = (frame.point(i) - p).getDistance()
-            if (d < distance && d <= max(Tokens.rowAndroid.value / 2, node.radius * frame.camera.zoom)) {
+            if (d < distance && d <= max(Tokens.rowAndroid.value / 2, GraphStyle.radius(node, frame.camera.zoom))) {
                 best = i
                 distance = d
             }
@@ -141,57 +186,130 @@ internal class Scene(val graph: MobileGraph, val model: GraphModel) {
     fun drag(i: Int, point: Offset) {
         held = i
         fitting = false
-        move = i to (point - camera.pan) / camera.zoom
+        simulation.drag(i, (point - camera.pan) / camera.zoom)
         refresh()
     }
 
-    suspend fun run(width: Float, height: Float, legend: Offset, reduced: Boolean) {
-        var sleeping = false
-        refresh()
-        while (currentCoroutineContext().isActive) {
-            if (sleeping) updates.receive()
-            withFrameNanos { }
-            val (frame, settled) = advance(width, height, legend, sleeping)
-            frameFit = frame.camera
-            if (fitting) camera = frameFit
-            sleeping = settled || reduced
-            val last = picture
-            val panning = last != null && last.camera != camera
-            // A simulation step can span several budgets without moving any point.
-            val points = last?.points?.takeIf { it.contentEquals(frame.points) } ?: frame.points
-            picture = frame.copy(points = points, camera = camera, moving = !sleeping || panning)
-            if (sleeping && panning) refresh()
-        }
-    }
+    private var selected: Int? = null
+    private var neighbours = emptySet<Int>()
 
-    private suspend fun advance(width: Float, height: Float, legend: Offset, sleeping: Boolean): Pair<Picture, Boolean> {
-        val movement = move
-        move = null
-        val focus = held ?: current
-        val pressed = held != null
-        val pin = pinned?.toUInt()
-        val auto = fitting
-        val view = camera
-        return withContext(Dispatchers.Default) {
-            if (movement != null) graph.moveNode(movement.first.toUInt(), movement.second.x, movement.second.y)
-            val result = graph.advance(if (sleeping && movement == null) 0u else 1000u, pin)
-            val data = ByteBuffer.wrap(result.positions).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-            val points = FloatArray(data.remaining()).also { data.get(it) }
-            var lens = graph.fit(width, height)
-            if (legend.x > 0 && model.nodes.indices.any {
-                points[2 * it] * lens.zoom + lens.panX < legend.x + Tokens.fib21.value - width / 2 &&
-                    points[2 * it + 1] * lens.zoom + lens.panY < legend.y + Tokens.fib21.value - height / 2
-            }) {
-                val left = graph.fit(width - legend.x, height)
-                val below = graph.fit(width, height - legend.y)
-                lens = if (left.zoom > below.zoom) left.copy(panX = left.panX + legend.x / 2)
-                    else below.copy(panY = below.panY + legend.y / 2)
+    private fun labels(focus: Int?): List<Int> {
+        if (focus != selected) {
+            selected = focus
+            neighbours = if (focus == null) emptySet() else buildSet {
+                for (edge in model.edges) {
+                    if (edge.source.toInt() == focus) add(edge.target.toInt())
+                    if (edge.target.toInt() == focus) add(edge.source.toInt())
+                }
             }
-            val neighbours = if (focus == null) emptySet() else graph.neighbours(focus.toUInt()).map { it.toInt() }.toSet()
-            val visible = graph.labels(if (auto) lens else view, width, height, null).map { it.toInt() }
-            val candidates = visible.ifEmpty { ranked.take((width * height * min(view.zoom, 2f) / 14000).toInt()) }
-            val labels = (listOfNotNull(focus) + neighbours + candidates).distinct()
-            Picture(points, lens, focus, pressed, neighbours, labels) to result.settled
         }
+        return ranked
+    }
+
+    private var opened = 0L
+
+    suspend fun run(bounds: GraphBounds, reduced: Boolean) = coroutineScope {
+        simulation.start(this, reduced, ::refresh)
+        refresh()
+        while (isActive) {
+            if (!simulation.blending) updates.receive()
+            val now = withFrameNanos { it }
+            val points = simulation.sample(now)
+            simulation.start(this, reduced, ::refresh)
+            if (points == null) continue
+            if (opened == 0L) opened = now
+            val last = picture
+            if (last == null || last.points !== points || bounds.initial) {
+                frameFit = bounds.fit(points, false)
+                if (fitting) {
+                    camera = bounds.follow(points, now, simulation.moving, frameFit)
+                }
+            }
+            val panning = last != null && last.camera != camera
+            picture = composeFrame(points, now, reduced, panning)
+            if (panning && !simulation.moving) refresh()
+        }
+    }
+
+    private fun composeFrame(points: FloatArray, now: Long, reduced: Boolean, panning: Boolean): Picture {
+        val focus = held ?: current
+        val names = labels(focus)
+        val elapsed = if (reduced) GraphStyle.fadeMillis else
+            ((now - (picture?.time ?: now)) / 1_000_000L).coerceIn(1, 50).toInt()
+        val alpha = if (reduced) 1f else ((now - opened + 16_666_667L) / (1_000_000f * GraphStyle.openingMillis)).coerceIn(0f, 1f)
+        return Picture(points, camera, focus, held != null, neighbours, names,
+            simulation.moving || panning, alpha, elapsed, now, simulation.moving && fitting)
+    }
+}
+
+internal class GraphBounds(
+    val model: GraphModel, val width: Float, val height: Float, val legend: Offset, paint: android.graphics.Paint,
+) {
+    private val halfWidths = if (model.nodes.size >= GraphStyle.dense) null else
+        FloatArray(model.nodes.size) { paint.measureText(model.nodes[it].label) / 2 }
+    private val lineHeight = paint.descent() - paint.ascent()
+
+    var initial = true
+    private val hasOrphans = model.nodes.any { it.orphan }
+    private val linked = model.nodes.count { !it.orphan } >= 2
+
+    private var previous: GraphCamera? = null
+    private var time = 0L
+
+    fun follow(points: FloatArray, now: Long, moving: Boolean, all: GraphCamera): GraphCamera {
+        val connected = if (linked && hasOrphans) fit(points, true) else all
+        val goal = if (all.zoom >= connected.zoom * .85f) all else connected
+        val old = previous
+        val t = 1f - exp((time - now) / GraphStyle.followNanos)
+        time = now
+        val next = when {
+            !moving -> goal
+            old == null -> goal
+            else -> GraphCamera(old.zoom + (goal.zoom - old.zoom) * t,
+                old.panX + (goal.panX - old.panX) * t, old.panY + (goal.panY - old.panY) * t)
+        }
+        previous = next
+        return next
+    }
+
+    fun fit(points: FloatArray, connected: Boolean): GraphCamera {
+        initial = false
+        var left = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var top = left
+        var bottom = right
+        model.nodes.forEachIndexed { index, node ->
+            if (connected && linked && node.orphan) return@forEachIndexed
+            val x = points[index * 2]
+            val y = points[index * 2 + 1]
+            left = min(left, x)
+            right = max(right, x)
+            top = min(top, y)
+            bottom = max(bottom, y)
+        }
+        if (!left.isFinite()) return GraphCamera(1f, 0f, 0f)
+        val inset = if (legend.x > 0) legend.y else 0f
+        val centerX = (left + right) * .5f
+        val centerY = (top + bottom) * .5f
+        val room = GraphStyle.clearance + 2f
+        val label = if (halfWidths == null) 0f else lineHeight + Tokens.fib5.value
+        val horizontal = (width - 2 * room) / max(1f, right - left)
+        val vertical = (height - inset - 2 * room - label) / max(1f, bottom - top)
+        val scale = fitNames(points, centerX, min(horizontal, vertical), connected).coerceIn(.001f, 1.5f)
+        return GraphCamera(scale, -centerX * scale, (inset - label) * .5f - centerY * scale)
+    }
+
+    private fun fitNames(points: FloatArray, center: Float, scale: Float, connected: Boolean): Float {
+        // Full fit frames the dots. Labels that cannot clear the inset are omitted.
+        if (!connected) return scale
+        val sizes = halfWidths ?: return scale
+        var zoom = scale
+        for (i in sizes.indices) {
+            if (connected && linked && model.nodes[i].orphan) continue
+            val available = width / 2 - GraphStyle.clearance - sizes[i] - GraphStyle.halo
+            val distance = abs(points[i * 2] - center)
+            if (available > width * .25f && distance > 0) zoom = min(zoom, available / distance)
+        }
+        return zoom
     }
 }
