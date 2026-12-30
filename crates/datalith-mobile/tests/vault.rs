@@ -927,6 +927,62 @@ fn keeps_links_and_structure_in_a_folder_note() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn check_footnotes(catalog: &MobileCatalog) {
+    use datalith_mobile::{BlockContent, Destination, toggle_checkbox};
+    let source = "---\r\ntitle: 🌲\r\n---\r\n[^b]: [[Page One|é]]\r\n\r\n    - [ ] in note\r\n\r\n- [x] 😀 See[^b] and again[^b]\r\n";
+    let model = catalog.reader("notes/from.md", source);
+    let at =
+        |s: &str| u32::try_from(source.split_once(s).unwrap().0.encode_utf16().count()).unwrap();
+    let mut anchors = Vec::new();
+    let mut boxes = Vec::new();
+    let mut links = Vec::new();
+    for block in model.blocks {
+        let spans = match block.content {
+            BlockContent::Item { checkbox: Some(c) } => {
+                boxes.push(c.offset);
+                continue;
+            }
+            BlockContent::Paragraph { spans } => spans,
+            _ => continue,
+        };
+        for span in spans {
+            if let Some(marker) = span.footnote {
+                anchors.push((
+                    marker.number,
+                    marker.definition,
+                    span.source_start,
+                    span.source_end,
+                    span.value,
+                ));
+            } else if span.wiki
+                && matches!(span.link, Some(Destination::Local { path }) if path == "Page One.md")
+            {
+                links.push((span.source_start, span.value));
+            }
+        }
+    }
+    assert_eq!(
+        anchors,
+        [
+            (1, false, at("[^b] and"), at(" and"), "¹".into()),
+            (
+                1,
+                false,
+                at("[^b]\r"),
+                at("[^b]\r").saturating_add(4),
+                "¹".into()
+            ),
+            (1, true, at("[^b]:"), at(" [[Page"), "1. ".into())
+        ]
+    );
+    assert_eq!(links, [(at("é]]"), "é".into())]);
+    assert_eq!(boxes, [at("[x]"), at("[ ]")]);
+    assert_eq!(
+        toggle_checkbox(source.into(), at("[ ]")).unwrap(),
+        source.replace("[ ]", "[x]")
+    );
+}
+
 fn check_linked_heading(catalog: &MobileCatalog) {
     use datalith_mobile::{BlockContent, Destination};
     let linked = catalog.reader("notes/from.md", "[[Page One#The garden|Go]]");
@@ -956,6 +1012,7 @@ fn check_reader() {
     ranges::check(&catalog);
     check_outline(&catalog);
     check_linked_heading(&catalog);
+    check_footnotes(&catalog);
     let doc = catalog.reader("notes/from.md", source);
     let prop = doc.properties.first().unwrap();
     assert!(
