@@ -24,9 +24,16 @@ pub struct Indexer {
     file_types: RegisteredFileTypes,
 }
 
+fn open_writer(index: &Index) -> tantivy::Result<IndexWriter> {
+    let writer = index.writer(INDEX_WRITER_BUDGET)?;
+    // Tantivy refuses to overwrite the delete bitmap that an interrupted commit leaves behind.
+    writer.garbage_collect_files().wait()?;
+    Ok(writer)
+}
+
 impl Indexer {
     pub(crate) fn apply(&self, removed: &[PathBuf], changed: &[PathBuf]) -> tantivy::Result<()> {
-        let mut writer: IndexWriter<TantivyDocument> = self.index.writer(INDEX_WRITER_BUDGET)?;
+        let mut writer = open_writer(&self.index)?;
         for path in removed.iter().chain(changed) {
             writer.delete_term(Term::from_field_text(
                 self.path_field,
@@ -83,8 +90,7 @@ impl Indexer {
         let num_docs = reader.searcher().num_docs();
 
         if num_docs == 0 && !catalogued_paths.is_empty() {
-            let mut writer: IndexWriter<TantivyDocument> =
-                self.index.writer(INDEX_WRITER_BUDGET)?;
+            let mut writer = open_writer(&self.index)?;
             let files = catalogued_paths
                 .iter()
                 .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
@@ -226,7 +232,7 @@ pub fn incremental_update(
         }
     }
 
-    let mut writer: IndexWriter<TantivyDocument> = index.writer(INDEX_WRITER_BUDGET)?;
+    let mut writer = open_writer(index)?;
 
     for (path, old_fp) in &indexed_paths {
         match current.get(path) {
@@ -253,4 +259,48 @@ pub fn incremental_update(
 
     writer.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_commit_interrupted_before_publishing_does_not_block_the_next_one() -> Result<()> {
+        let root =
+            std::env::temp_dir().join(format!("index-replay-{:032x}", rand::random::<u128>()));
+        fs::create_dir(&root)?;
+        let paths = [root.join("first.md"), root.join("second.md")];
+        for path in &paths {
+            fs::write(path, "text")?;
+        }
+        let open =
+            || Indexer::open_existing(&root, datalith_core::file_types::registered_file_types());
+        let index = open()?;
+        let mut single_segment_writer = index
+            .index
+            .writer_with_num_threads(1, INDEX_WRITER_BUDGET)?;
+        index_files(
+            &single_segment_writer,
+            &paths,
+            index.path_field,
+            index.name_field,
+            index.content_field,
+            index.fingerprint_field,
+        )?;
+        single_segment_writer.commit()?;
+        drop(single_segment_writer);
+
+        let meta = crate::environment::vault_dir(&root)?.join("search_index/meta.json");
+        let unpublished = fs::read(&meta)?;
+        index.apply(&[], &paths[..1])?;
+        drop(index);
+        fs::write(meta, unpublished)?;
+
+        let index = open()?;
+        index.apply(&[], &paths[..1])?;
+        anyhow::ensure!(index.index.reader()?.searcher().num_docs() == 2);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
 }
