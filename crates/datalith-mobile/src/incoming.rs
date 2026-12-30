@@ -273,6 +273,26 @@ impl MobileVault {
         Ok(result)
     }
 
+    /// Save a rendered clip with the same property order and YAML writer as the desktop server.
+    /// # Errors
+    /// Rejects invalid names, empty clips, missing folders and read-only grants.
+    pub fn save_web_clip(
+        &self,
+        folder: &str,
+        title: &str,
+        properties: std::collections::HashMap<String, String>,
+        content: &str,
+    ) -> Result<String, VaultError> {
+        if content.trim().is_empty() || content.contains('\0') {
+            return Err(VaultError::Unavailable);
+        }
+        let path = document_path(folder, title, TextKey::NewNote)?;
+        let mut properties: Vec<_> = properties.into_iter().collect();
+        properties.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let document = datalith_core::markdown::build_note_document(&properties, content);
+        self.create_available(&path, &document, false)
+    }
+
     /// Invoke only after the user confirms the destination and title.
     /// # Errors
     /// Rejects missing folders, invalid titles, empty content and read-only grants.

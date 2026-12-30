@@ -58,16 +58,21 @@ private struct ShareForm: View {
             Label("Saved", systemImage: "checkmark").textStyle(.uiStrong)
               .frame(maxWidth: .infinity)
               .onAppear { UIAccessibility.post(notification: .announcement, argument: "Saved") }
-          } else if let item = draft.item {
+          } else if draft.item != nil || draft.failure == nil {
             Text("Title").textStyle(.uiStrong)
             field("Title", Binding(get: { draft.title }, set: draft.rename))
-            if let error = draft.problem {
+            if draft.item != nil, let error = draft.problem {
               Text(error).textStyle(.uiSecondary).foregroundStyle(Colors.danger)
             }
-            preview(item)
+            if let item = draft.item {
+              preview(item)
+              if case .linkOnly = item.page {
+                Text("Couldn’t read this page. Only the link will be saved. If you need to sign in, share the page from Safari.")
+                  .textStyle(.uiSecondary).foregroundStyle(Colors.danger)
+              }
+            }
+            if draft.item == nil || draft.readingPage { ProgressView() }
             destinations
-          } else if draft.failure == nil {
-            ProgressView()
           }
           if let message = draft.failure {
             Text(message).foregroundStyle(Colors.danger)

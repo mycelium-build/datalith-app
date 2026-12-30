@@ -9,6 +9,28 @@ struct IncomingShare {
   let title: String
   let text: String
   var attachment: Attachment?
+  var page: Page?
+
+  enum Page {
+    case load(URL)
+    case captured(properties: [String: String], content: String)
+    case linkOnly
+  }
+
+  static func processed(_ result: [String: Any], suggested: String) -> Self? {
+    guard let address = webAddress(result["url"] as? String ?? "") else { return nil }
+    let name = result["title"] as? String ?? suggested
+    let title = sharedNoteTitle(title: name, content: address)
+    guard let properties = result["properties"] as? [String: String],
+      let body = result["content"] as? String, !body.isEmpty, body.utf8.count <= 4_000_000
+    else { return Self(title: title, text: address, page: .linkOnly) }
+    return Self(title: title, text: address, page: .captured(properties: properties, content: body))
+  }
+
+  private static func link(_ address: String, suggested: String) -> Self {
+    Self(title: sharedNoteTitle(title: suggested, content: address), text: address,
+      page: URL(string: address).map(Page.load))
+  }
 
   struct Attachment {
     let name: String
@@ -23,12 +45,13 @@ struct IncomingShare {
     let attributed = items.compactMap { $0.attributedContentText?.string }.first ?? ""
     let text = await sharedText(attributed, providers)
     if let page = await webPage(providers, suggested: suggested) {
-      if text.isEmpty { return page }
+      guard case .load = page.page, !text.isEmpty, webAddress(text) == nil,
+        text != suggested, text != page.title else { return page }
       let content = text.contains(page.text) ? text : text + "\n\n" + page.text
       return Self(title: page.title, text: content)
     }
     if let address = webAddress(text) {
-      return IncomingShare(title: sharedNoteTitle(title: suggested, content: address), text: address)
+      return link(address, suggested: suggested)
     }
     for provider in providers {
       if let file = try await provider.attachment() {
@@ -52,14 +75,14 @@ struct IncomingShare {
 
   private static func webPage(_ providers: [NSItemProvider], suggested: String) async -> Self? {
     for provider in providers {
-      if let page = try? await provider.page(), let address = webAddress(page["url"] ?? "") {
-        return IncomingShare(title: sharedNoteTitle(title: page["title"] ?? suggested, content: address), text: address)
+      if let result = try? await provider.page(), let page = processed(result, suggested: suggested) {
+        return page
       }
     }
     for provider in providers {
       if let link = try? await provider.link(), let address = webAddress(link.absoluteString) {
         let title = suggested.isEmpty ? provider.suggestedName ?? "" : suggested
-        return IncomingShare(title: sharedNoteTitle(title: title, content: address), text: address)
+        return Self.link(address, suggested: title)
       }
     }
     return nil
@@ -74,7 +97,9 @@ struct IncomingShare {
   }
 
   func save(in vault: MobileVault, folder: String, title: String, caption: String) throws {
-    if let attachment {
+    if case let .captured(properties, content) = page {
+      _ = try vault.saveWebClip(folder: folder, title: title, properties: properties, content: content)
+    } else if let attachment {
       _ = try vault.saveSharedFile(folder: folder, title: title, filename: attachment.name, data: attachment.bytes,
         isText: attachment.isText, caption: caption)
     } else {
@@ -84,7 +109,7 @@ struct IncomingShare {
 }
 
 private extension NSItemProvider {
-  func page() async throws -> [String: String]? {
+  func page() async throws -> [String: Any]? {
     let type = UTType.propertyList.identifier
     guard hasItemConformingToTypeIdentifier(type) else { return nil }
     let bytes: Data = try await withCheckedThrowingContinuation { continuation in
@@ -97,7 +122,7 @@ private extension NSItemProvider {
     let info = try NSKeyedUnarchiver.unarchivedObject(
       ofClasses: [NSDictionary.self, NSString.self], from: bytes
     ) as? [String: Any]
-    return info?[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: String]
+    return info?[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any]
   }
 
   func link() async throws -> URL? {

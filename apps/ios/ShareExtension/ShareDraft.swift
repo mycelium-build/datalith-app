@@ -12,32 +12,33 @@ import SwiftUI
   private(set) var title = ""
   private(set) var caption = ""
   private var vault: MobileVault?
+  private var editedTitle = false
+  private(set) var readingPage = false
 
   var changed: Bool {
-    guard let item else { return false }
+    guard let item else { return editedTitle }
     return title != item.title || caption != item.text
   }
 
   var problem: String? { invalidNameText(name: title) }
 
   var ready: Bool {
-    item != nil && vault != nil && !saving && problem == nil
+    item != nil && vault != nil && !readingPage && !saving && problem == nil
   }
 
-  func rename(_ name: String) { title = name }
+  func rename(_ name: String) { editedTitle = true; title = name }
   func describe(_ value: String) { caption = value }
   func select(_ path: String) { folder = path }
 
   func load(_ items: [NSExtensionItem]) async {
     do {
       let clip = try await IncomingShare.read(items)
-      item = clip
-      title = clip.title
-      caption = clip.text
+      display(clip)
       guard let first = recent.first else {
         failure = "Open a folder in Datalith Duo before sharing a note."
         return
       }
+      if case .load = clip.page { readingPage = true }
       let last = UserDefaults.standard.dictionary(forKey: "lastShare") as? [String: String]
       if let saved = recent.first(where: { $0.id == last?["vault"] }) {
         await open(saved)
@@ -45,7 +46,21 @@ import SwiftUI
       } else {
         await open(first)
       }
+      if case let .load(url) = clip.page {
+        defer { readingPage = false }
+        if let page = await WebClipper().load(url) {
+          display(page)
+        } else {
+          item?.page = .linkOnly
+        }
+      }
     } catch { failure = "This item couldn’t be read. Files can be up to 20 MB." }
+  }
+
+  private func display(_ clip: IncomingShare) {
+    item = clip
+    if !editedTitle { title = clip.title }
+    caption = clip.text
   }
 
   func open(_ choice: SavedFolder) async {
