@@ -6,8 +6,8 @@ use anyhow::Result;
 use rayon::prelude::*;
 use turso::Value;
 
-use super::link_resolution::{collect_matching_targets, link_target_candidates, resolve_links};
-use super::{CatalogDatabase, SynchronizedFiles, path_text};
+use super::link_resolution::{collect_matching_targets, resolve_links};
+use super::{CatalogDatabase, SynchronizedFiles, link_key, path_text, stem_key};
 use crate::source;
 use datalith_core::file_types::RegisteredFileTypes;
 use datalith_core::links;
@@ -239,12 +239,12 @@ impl CatalogDatabase {
 
                 let mut affected_targets = documents
                     .iter()
-                    .flat_map(|document| document.links.iter().map(|link| link.target.clone()))
+                    .flat_map(|document| document.links.iter().map(|link| link_key(&link.target)))
                     .collect::<BTreeSet<String>>();
                 for path in &removed_affected_paths {
                     let mut rows = connection
                         .query(
-                            "SELECT DISTINCT target FROM wiki_links WHERE target_path = ?",
+                            "SELECT DISTINCT target_key FROM wiki_links WHERE target_path = ?",
                             [path.as_str()],
                         )
                         .await?;
@@ -252,14 +252,8 @@ impl CatalogDatabase {
                         affected_targets.insert(row.get::<String>(0)?);
                     }
                 }
-                for relative in &added_affected_paths {
-                    collect_matching_targets(
-                        connection,
-                        link_target_candidates(Path::new(relative)),
-                        &mut affected_targets,
-                    )
+                collect_matching_targets(connection, &added_affected_paths, &mut affected_targets)
                     .await?;
-                }
 
                 // batch delete removed/changed documents
                 let to_delete: Vec<&str> = removed_paths
@@ -412,7 +406,7 @@ async fn upsert_documents_and_links(
             // - once for the jsonb() conversion
             // so a single NULL maps to a NULL column value.
             value_groups.push(
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE jsonb(?) END)",
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE jsonb(?) END)",
             );
             params.push(Value::Text(relative.clone()));
             params.push(Value::Text(document.extension.clone()));
@@ -420,6 +414,7 @@ async fn upsert_documents_and_links(
             params.push(Value::Text(label.clone()));
             params.push(Value::Text(label.to_lowercase()));
             params.push(Value::Text(relative.to_lowercase()));
+            params.push(Value::Text(stem_key(&document.path)));
             params.push(Value::Integer(document.size_bytes));
             params.push(Value::Integer(document.modified_ns));
             params.push(Value::Integer(document.created_ns));
@@ -427,7 +422,7 @@ async fn upsert_documents_and_links(
             params.push(metadata_json.map_or(Value::Null, Value::Text));
         }
         let sql = format!(
-            "INSERT INTO documents(path, extension, folder, label, label_key, path_key, \
+            "INSERT INTO documents(path, extension, folder, label, label_key, path_key, stem_key, \
                                  size_bytes, modified_ns, created_ns, metadata) \
              VALUES {} \
              ON CONFLICT(path) DO UPDATE SET \
@@ -436,6 +431,7 @@ async fn upsert_documents_and_links(
                 label=excluded.label, \
                 label_key=excluded.label_key, \
                 path_key=excluded.path_key, \
+                stem_key=excluded.stem_key, \
                 size_bytes=excluded.size_bytes, \
                 modified_ns=excluded.modified_ns, \
                 created_ns=excluded.created_ns, \
@@ -483,14 +479,15 @@ async fn upsert_documents_and_links(
             let mut link_values = Vec::new();
             let mut link_params: Vec<Value> = Vec::new();
             for (source, ordinal, target, is_embed) in link_chunk {
-                link_values.push("(?, ?, ?, NULL, ?)");
+                link_values.push("(?, ?, ?, ?, NULL, ?)");
                 link_params.push(Value::Text(source.clone()));
                 link_params.push(Value::Integer(*ordinal));
                 link_params.push(Value::Text(target.clone()));
+                link_params.push(Value::Text(link_key(target)));
                 link_params.push(Value::Integer(i64::from(*is_embed)));
             }
             let link_sql = format!(
-                "INSERT INTO wiki_links(source_path, ordinal, target, target_path, is_embed) VALUES {}",
+                "INSERT INTO wiki_links(source_path, ordinal, target, target_key, target_path, is_embed) VALUES {}",
                 link_values.join(", ")
             );
             connection

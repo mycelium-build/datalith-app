@@ -15,10 +15,6 @@ mod suggest;
 pub(super) const FILE_NAME_SQL: &str = "substr(path, \
     CASE WHEN folder = '' THEN 1 ELSE length(folder) + 2 END, \
     length(path) - CASE WHEN folder = '' THEN 1 ELSE length(folder) + 2 END - length(extension))";
-pub(super) const FILE_BASENAME_SQL: &str =
-    "substr(path, CASE WHEN folder = '' THEN 1 ELSE length(folder) + 2 END)";
-pub(super) const PATH_WITHOUT_EXTENSION_SQL: &str =
-    "substr(path, 1, length(path) - length(extension) - 1)";
 
 #[derive(Clone, Debug)]
 pub struct Backlink {
@@ -59,6 +55,16 @@ impl CatalogDatabase {
 
 pub(super) fn path_text(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+pub(super) fn link_key(text: &str) -> String {
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+        .normalize(&text.to_lowercase().replace('ς', "σ"))
+        .into_owned()
+}
+
+pub(super) fn stem_key(path: &Path) -> String {
+    link_key(&path.file_stem().unwrap_or_default().to_string_lossy())
 }
 
 pub(super) fn escape_like_pattern(value: &str) -> String {
