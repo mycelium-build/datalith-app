@@ -55,6 +55,11 @@ enum FontRole: String, CaseIterable {
     return role.choices.first { $0.rawValue == saved } ?? role.choices[0]
   }
 
+  var searchLimit: Int32 {
+    let limits = searchLimits()
+    return limits.choices.first { String($0) == values["searchLimit"] } ?? limits.defaultLimit
+  }
+
   func flag(_ key: String) -> Bool { values[key] == "true" }
 
   func toggle(_ key: String) -> Binding<Bool> {

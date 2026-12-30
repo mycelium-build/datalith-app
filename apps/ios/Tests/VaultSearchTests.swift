@@ -65,7 +65,8 @@ import UIKit
   try await folder.prepareSearch(retry: false)
   let hits = try folder.catalog.search(query: query)
   try #require(hits.count == 2)
-  let ranked = try await SearchRow.ranked(query: query, catalog: folder.catalog, partial: false, highlight: .blue)
+  let ranked = try await SearchRow.ranked(query: query, catalog: folder.catalog, partial: false,
+    limit: searchLimits().defaultLimit, highlight: .blue)
   results.show(ranked, for: query)
   results.scrolling(true)
   #expect(results.showingPartial)
@@ -113,7 +114,8 @@ import UIKit
   let names = searchNames(entries: Array(folder.files.values), query: query)
   #expect(names.first?.path == "Corail.png")
   try await folder.prepareSearch(retry: false)
-  let ranked = try await SearchRow.ranked(query: query, catalog: folder.catalog, partial: false, highlight: .blue)
+  let ranked = try await SearchRow.ranked(query: query, catalog: folder.catalog, partial: false,
+    limit: searchLimits().defaultLimit, highlight: .blue)
   #expect(Set(ranked.map(\.id)) == ["Corail.png", "Marine.md"])
   let row = try #require(ranked.first { $0.id == "Corail.png" })
   #expect(row.excerpt == nil)
@@ -151,4 +153,22 @@ import UIKit
   results.failed(for: "kiwi")
   #expect(results.visible(for: "kiwi").isEmpty)
   #expect(results.show([rows[1]], for: "kiwi") == nil)
+}
+
+@MainActor @Test func searchShowsTheChosenNumberOfResults() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  for number in 1...30 {
+    try Data("Corail".utf8).write(to: root.appending(path: "Note \(number).md"))
+  }
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+  try await folder.prepareSearch(retry: false)
+  for (limit, count) in [(Int32(10), 10), (25, 25), (50, 30)] {
+    for partial in [false, true] {
+      let rows = try await SearchRow.ranked(query: "Corail", catalog: folder.catalog, partial: partial,
+        limit: limit, highlight: .blue)
+      #expect(rows.count == count)
+    }
+  }
 }

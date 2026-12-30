@@ -104,10 +104,11 @@ struct SearchRow: Identifiable {
     return kept + next.compactMap { byPath.removeValue(forKey: $0.id) }
   }
 
-  @concurrent static func ranked(query: String, catalog: MobileCatalog, partial: Bool,
+  @concurrent static func ranked(query: String, catalog: MobileCatalog, partial: Bool, limit: Int32,
     highlight: Color
   ) async throws -> [SearchRow] {
-    let hits = try partial ? catalog.searchAvailable(query: query) : catalog.search(query: query)
+    let hits = try partial ? catalog.searchAvailable(query: query, limit: limit)
+      : catalog.search(query: query, limit: limit)
     return try hits.map { hit in
       try Task.checkCancellation()
       return SearchRow(entry: hit.item, hit: hit, excerpt: hit.excerpt(highlight: highlight))
@@ -361,7 +362,8 @@ struct VaultSearch: View {
   }
 
   private func publish(_ text: String, partial: Bool = false) async throws {
-    let ranked = try await SearchRow.ranked(query: text, catalog: folder.catalog, partial: partial, highlight: Colors.highlight)
+    let ranked = try await SearchRow.ranked(query: text, catalog: folder.catalog, partial: partial,
+      limit: Preferences.shared.searchLimit, highlight: Colors.highlight)
     try Task.checkCancellation()
     display(ranked, for: text, partial: partial)
   }

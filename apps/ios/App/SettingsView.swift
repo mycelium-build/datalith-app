@@ -12,6 +12,12 @@ struct SettingsView: View {
           Text("Reading").tag(OpeningMode.reading)
           Text("Writing").tag(OpeningMode.editing)
         }.pickerStyle(.segmented)
+        Text("Search results").textStyle(.uiStrong)
+        Picker("Search results", selection: Binding(
+          get: { settings.searchLimit }, set: { settings.set("searchLimit", String($0)) }
+        )) {
+          ForEach(searchLimits().choices, id: \.self) { Text($0, format: .number).tag($0) }
+        }.pickerStyle(.segmented)
         Toggle(isOn: settings.toggle("doneLast")) {
           SettingLabel(icon: .todo, title: "Done tasks at the bottom")
         }.tint(Colors.accent).padding(.bottom, Tokens.fib13)
