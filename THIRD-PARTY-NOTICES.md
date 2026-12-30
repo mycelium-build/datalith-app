@@ -6104,7 +6104,7 @@ Used by:
 - `static_assertions` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/nvzqz/static-assertions-rs>
 - `target-features` 0.1.6 — `MIT OR Apache-2.0` — <https://github.com/calebzulawski/target-features>
 - `tinyvec` 1.13.3 — `Zlib OR Apache-2.0 OR MIT` — <https://github.com/Lokathor/tinyvec>
-- `ureq-proto` 0.7.2 — `MIT OR Apache-2.0` — <https://github.com/algesten/ureq-proto>
+- `ureq-proto` 0.7.3 — `MIT OR Apache-2.0` — <https://github.com/algesten/ureq-proto>
 - `utf16_iter` 1.1.0 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/utf16_iter>
 - `utf8_iter` 1.1.0 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/utf8_iter>
 - `utf_types` 1.0.0 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/utf_types>
@@ -8347,7 +8347,7 @@ Used by:
 - `self_cell` 1.3.0 — `Apache-2.0 OR GPL-2.0-only` — <https://github.com/Voultapher/self_cell>
 - `sys-locale` 0.3.2 — `MIT OR Apache-2.0` — <https://github.com/1Password/sys-locale>
 - `unicode-linebreak` 0.1.5 — `Apache-2.0` — <https://github.com/axelf4/unicode-linebreak>
-- `ureq` 3.6.0 — `MIT OR Apache-2.0` — <https://github.com/algesten/ureq>
+- `ureq` 3.6.1 — `MIT OR Apache-2.0` — <https://github.com/algesten/ureq>
 - `zune-core` 0.5.5 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image>
 - `zune-inflate` 0.2.55 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-inflate>
 - `zune-jpeg` 0.5.17 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>
@@ -20468,7 +20468,7 @@ SPDX identifier: `CC0-1.0`
 
 Used by:
 
-- `notify` 9.0.0 — `CC0-1.0` — <https://github.com/notify-rs/notify.git>
+- `notify` 9.0.1 — `CC0-1.0` — <https://github.com/notify-rs/notify.git>
 ```
 Creative Commons CC0 1.0 Universal
 
