@@ -29,17 +29,41 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.platform.LocalContext
+import build.mycelium.datalith.core.Destination
 
 @Composable
 fun EmbeddedImage(reader: Reader, run: Inline) {
-    val path = run.path
-    val ratios = reader.folder.ui.aspectRatios
-    var image by remember(path) { mutableStateOf<ImageBitmap?>(null) }
-    var failed by remember(path) { mutableStateOf(false) }
-    LaunchedEffect(path) {
-        if (path == null) return@LaunchedEffect
+    val source = run.destination
+    if (source !is Destination.Local && source !is Destination.External) {
+        if (reader.page.indexing) Spacer(Modifier.height(Tokens.barAndroid))
+        else UnavailableImage(run.image.orEmpty().substringAfterLast('/').ifBlank { run.value }, missing = true)
+        return
+    }
+    VisibleImage(reader.folder, source) { bitmap, path ->
+        PhotoThumbnail(bitmap, run.value.ifEmpty { path },
+            Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height))
+        if (run.value.isNotBlank()) Text(run.value, color = colors.textMuted, style = styles.uiSecondary)
+    }
+}
+
+@Composable
+fun VisibleImage(folder: Folder, source: Destination, cover: Boolean = false,
+    content: @Composable (ImageBitmap, String) -> Unit) {
+    val path = when (source) {
+        is Destination.Local -> source.path
+        is Destination.External -> source.url
+        else -> return
+    }
+    val cache = LocalContext.current.cacheDir
+    val ratios = folder.ui.aspectRatios
+    var image by remember(folder, source) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(folder, source) { mutableStateOf(false) }
+    LaunchedEffect(folder, source) {
         try {
-            image = reader.folder.image(path).also { ratios[path] = it.width.toFloat() / it.height }
+            val bitmap = if (source is Destination.External) webImage(path, cache) else folder.image(path)
+            ratios[path] = bitmap.width.toFloat() / bitmap.height
+            image = bitmap
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -48,30 +72,29 @@ fun EmbeddedImage(reader: Reader, run: Inline) {
     }
     val bitmap = image
     when {
-        path == null && reader.page.indexing -> Spacer(Modifier.height(Tokens.barAndroid))
-        failed || path == null -> UnavailableImage((path ?: run.image.orEmpty()).substringAfterLast('/').ifBlank { run.value },
-            missing = path == null)
-        bitmap == null -> {
+        bitmap != null -> content(bitmap, path)
+        failed && source is Destination.External -> UnavailableImage(path, missing = false, remote = true)
+        failed && !cover -> UnavailableImage(path.substringAfterLast('/'), missing = false)
+        !cover -> {
             val ratio = ratios[path]
             if (ratio == null) LinearProgressIndicator()
             else Box(Modifier.fillMaxWidth().aspectRatio(ratio), Alignment.Center) { LinearProgressIndicator() }
         }
-        else -> {
-            PhotoThumbnail(bitmap, run.value.ifEmpty { path },
-                Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height))
-        }
     }
-    if (!failed && path != null && run.value.isNotBlank()) Text(run.value, color = colors.textMuted, style = styles.uiSecondary)
 }
 
 @Composable
-fun UnavailableImage(filename: String, missing: Boolean) {
+fun UnavailableImage(filename: String, missing: Boolean, remote: Boolean = false) {
     Row(Modifier.fillMaxWidth().background(colors.surfaceSunken).padding(Tokens.fib13),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
         PixelIcon("image", tint = colors.textMuted)
         Column {
             Text(filename, style = styles.uiStrong, color = colors.text)
-            Text(if (missing) "Image not found." else "Can’t read this image. The file may be damaged.",
+            Text(when {
+                remote -> "Image unavailable"
+                missing -> "Image not found."
+                else -> "Can’t read this image. The file may be damaged."
+            },
                 style = styles.uiSecondary, color = colors.textMuted)
         }
     }

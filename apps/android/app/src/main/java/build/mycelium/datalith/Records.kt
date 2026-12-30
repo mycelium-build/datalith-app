@@ -325,8 +325,11 @@ fun CardBody(actions: BaseActions, row: BaseRecord, options: BaseOptions, modifi
     Card(modifier = modifier, shape = RectangleShape,
         border = BorderStroke(Tokens.borderWidth, colors.hairline),
         colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.text)) {
-        val path = (row.image as? Destination.Local)?.path
-        if (path != null) key(path) { Cover(actions, path, row.path) }
+        row.image?.let { source ->
+            VisibleImage(actions.commands.folder, source, cover = true) { bitmap, path ->
+                Cover(actions, bitmap, path, row.path)
+            }
+        }
         Column(Modifier.fillMaxWidth().padding(Tokens.fib13)) {
             Text(row.cells.getOrNull(data.first)?.text.orEmpty().ifEmpty { row.path.substringAfterLast('/') },
                 style = styles.uiStrong, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -355,12 +358,8 @@ private fun MoveCard(actions: BaseActions, row: BaseRecord, current: Int?, desti
 }
 
 @Composable
-private fun Cover(actions: BaseActions, path: String, note: String) {
+private fun Cover(actions: BaseActions, bitmap: ImageBitmap, path: String, note: String) {
     val layout = actions.data.layout
-    val image by produceState<ImageBitmap?>(null, path) {
-        value = runCatching { actions.commands.folder.image(path) }.getOrNull()
-    }
-    val bitmap = image ?: return
     val modifier = Modifier.fillMaxWidth().aspectRatio(layout?.aspectRatio?.takeIf { it > 0 } ?: 1.4f)
     val scale = if (layout?.contain == true) ContentScale.Fit else ContentScale.Crop
     if (actions.data.view.kind == BaseKind.CARDS) {
