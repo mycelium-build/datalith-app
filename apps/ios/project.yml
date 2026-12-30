@@ -82,6 +82,7 @@ targets:
       - App/Preferences.swift
       - App/SavedFolder.swift
       - App/FolderProvider.swift
+      - App/InboxFolders.swift
       - path: build/core/DatalithMobile.swift
         optional: true
       - path: ../../assets/fonts
@@ -120,6 +121,8 @@ targets:
       - path: Tests
         excludes: [Clipper.mjs]
       - ShareExtension/IncomingShare.swift
+      - ShareExtension/ShareDraft.swift
+      - ShareExtension/WebClipper.swift
     dependencies:
       - target: DatalithDuo
     settings:

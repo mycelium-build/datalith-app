@@ -149,7 +149,7 @@ private struct ShareForm: View {
       } label: { destination("Vault", selected.name) }
       Divider()
       Menu {
-        ForEach([""] + draft.folders, id: \.self) { path in
+        ForEach(draft.folders, id: \.self) { path in
           Button(path.isEmpty ? "/" : path) { draft.select(path) }
         }
       } label: { destination("Folder", draft.folder.isEmpty ? "/" : draft.folder) }

@@ -109,11 +109,11 @@ final class FolderProvider: DocumentProvider {
     }
   }
 
-  private func location(_ path: String) throws -> URL {
+  func location(_ path: String, hidden: Bool = false) throws -> URL {
     guard embedded == nil else { throw VaultError.ReadOnly }
     var url = root
     for part in path.split(separator: "/", omittingEmptySubsequences: false) {
-      guard !part.isEmpty, !part.hasPrefix("."), !part.contains("\\") else { throw VaultError.Unavailable }
+      guard !["", ".", ".."].contains(part), hidden || !part.hasPrefix("."), !part.contains("\\") else { throw VaultError.Unavailable }
       url.append(path: String(part))
       if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
         throw VaultError.Unavailable
@@ -309,7 +309,7 @@ final class FolderProvider: DocumentProvider {
   }
 
   /// A file provider can download the file during coordination.
-  private func coordinatedRead<T>(_ url: URL, options: NSFileCoordinator.ReadingOptions = [], _ access: (URL) throws -> T) throws -> T {
+  func coordinatedRead<T>(_ url: URL, options: NSFileCoordinator.ReadingOptions = [], _ access: (URL) throws -> T) throws -> T {
     var failure: NSError?
     var result: Result<T, Error> = .failure(VaultError.Unavailable)
     NSFileCoordinator().coordinate(readingItemAt: url, options: options, error: &failure) { url in

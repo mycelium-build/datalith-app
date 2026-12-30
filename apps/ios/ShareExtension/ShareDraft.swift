@@ -1,4 +1,7 @@
 import SwiftUI
+#if SHARE_TESTS
+@testable import DatalithDuo
+#endif
 
 @Observable @MainActor final class ShareDraft {
   let recent = SavedFolder.recent
@@ -6,13 +9,14 @@ import SwiftUI
   private(set) var saving = false
   private(set) var saved = false
   private(set) var failure: String?
-  private(set) var folders: [String] = []
+  private(set) var folders = [""]
   private(set) var destination: SavedFolder?
   private(set) var folder = ""
   private(set) var title = ""
   private(set) var caption = ""
   private var vault: MobileVault?
   private var editedTitle = false
+  private var choseFolder = false
   private(set) var readingPage = false
 
   var changed: Bool {
@@ -28,7 +32,7 @@ import SwiftUI
 
   func rename(_ name: String) { editedTitle = true; title = name }
   func describe(_ value: String) { caption = value }
-  func select(_ path: String) { folder = path }
+  func select(_ path: String) { choseFolder = true; folder = path }
 
   func load(_ items: [NSExtensionItem]) async {
     do {
@@ -39,13 +43,7 @@ import SwiftUI
         return
       }
       if case .load = clip.page { readingPage = true }
-      let last = UserDefaults.standard.dictionary(forKey: "lastShare") as? [String: String]
-      if let saved = recent.first(where: { $0.id == last?["vault"] }) {
-        await open(saved)
-        if destination == saved, let path = last?["folder"], folders.contains(path) { folder = path }
-      } else {
-        await open(first)
-      }
+      await open(recent.first { $0.id == last?["vault"] } ?? first)
       if case let .load(url) = clip.page {
         defer { readingPage = false }
         if let page = await WebClipper().load(url) {
@@ -57,6 +55,10 @@ import SwiftUI
     } catch { failure = "This item couldn’t be read. Files can be up to 20 MB." }
   }
 
+  private var last: [String: String]? {
+    UserDefaults.standard.dictionary(forKey: "lastShare") as? [String: String]
+  }
+
   private func display(_ clip: IncomingShare) {
     item = clip
     if !editedTitle { title = clip.title }
@@ -66,23 +68,35 @@ import SwiftUI
   func open(_ choice: SavedFolder) async {
     destination = choice
     folder = ""
-    folders = []
+    folders = [""]
+    choseFolder = false
     vault = nil
     failure = nil
     do {
-      let (next, paths) = try await Task.detached {
+      let (provider, next, paths) = try await Task.detached {
         let provider = try FolderProvider(root: choice.resolve())
         let vault = MobileVault(provider: provider, readOnly: false)
-        return (vault, try vault.entries().filter(\.folder).map(\.path))
+        return (provider, vault, try vault.entries().filter(\.folder).map(\.path))
       }.value
       guard destination == choice else { return }
       vault = next
-      folders = paths
+      folders = [""] + paths
+      let saved = last?["vault"] == choice.id ? last?["folder"] : nil
+      if !choseFolder, let saved, folders.contains(saved) { folder = saved }
+      // A provider can block this read, so the share never waits for it.
+      Task { await offerInboxes(provider, for: next, saved: saved) }
     } catch {
       guard destination == choice else { return }
       failure = SavedFolder.recovery(for: error)
         ?? "The share extension can’t access this folder. Reopen it in Datalith Duo or choose another vault."
     }
+  }
+
+  private func offerInboxes(_ provider: FolderProvider, for current: MobileVault, saved: String?) async {
+    let inboxes = await Task.detached { try? inboxFolders(source: provider) }.value ?? []
+    guard vault === current, let first = inboxes.first else { return }
+    folders = inboxes + folders.filter { !inboxes.contains($0) }
+    if !choseFolder && !saving { folder = inboxes.first { $0 == saved } ?? first }
   }
 
   func save(_ complete: () -> Void) async {
