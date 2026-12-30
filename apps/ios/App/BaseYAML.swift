@@ -129,13 +129,10 @@ struct BaseYAML: View {
 
   init(_ text: String, index: Int, properties: [String]) {
     self.text = text
-    self.properties = (properties + [
-      "file.name", "file.tags", "file.links", "file.backlinks", "file.mtime", "file.ctime", "file.size",
-    ]).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    self.properties = properties
     let issue = validateBase(source: text)
     self.issue = issue
-    let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
-    let line = issue.map { max(0, Int($0.line) - 1) } ?? YAMLLine.viewLine(index, in: lines)
+    let line = issue.map { max(0, Int($0.line) - 1) } ?? Int(baseYamlViewLine(source: text, index: UInt32(index)))
     start = NSMaxRange(Self.lineRange(line, in: text))
   }
 
@@ -144,15 +141,10 @@ struct BaseYAML: View {
     let raw = view.text as NSString
     let cursor = view.selectedRange.location
     current = raw.substring(to: cursor).filter(\.isNewline).count
-    guard view.selectedRange.length == 0, cursor == NSMaxRange(Self.lineRange(current, in: view.text)) else {
-      words = []
-      return
-    }
-    let lines = view.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { YAMLLine(String($0)) }
-    guard lines.indices.contains(current) else { words = []; return }
-    let line = lines[current]
-    prefix = (line.key == nil ? line.text : line.value).utf16.count
-    words = line.suggestions(in: lines, at: current, properties: properties)
+    guard view.selectedRange.length == 0 else { words = []; return }
+    let help = baseYamlHelp(source: view.text, cursor: UInt32(cursor), properties: properties)
+    prefix = Int(help.prefix)
+    words = help.words
   }
 
   func accept(_ word: String) {
@@ -161,11 +153,11 @@ struct BaseYAML: View {
     view.insertText(word)
   }
 
-  private func beforeCursor(_ view: UITextView) -> (Int, YAMLLine) {
+  private func beforeCursor(_ view: UITextView) -> (Int, String) {
     let source = view.text as NSString
     let cursor = view.selectedRange.location
     let start = source.lineRange(for: NSRange(location: cursor, length: 0)).location
-    return (start, YAMLLine(source.substring(with: NSRange(location: start, length: cursor - start))))
+    return (start, source.substring(with: NSRange(location: start, length: cursor - start)))
   }
 
   func punctuation(_ token: String) {
@@ -173,7 +165,7 @@ struct BaseYAML: View {
     if token == ":" { view.insertText(": "); return }
     let selection = view.selectedRange
     let (start, line) = beforeCursor(view)
-    let offset = start + line.indent.count
+    let offset = start + line.prefix(while: { $0 == " " }).count
     let remove = (view.text as NSString).substring(from: offset).hasPrefix("- ")
     view.selectedRange = NSRange(location: offset, length: remove ? 2 : 0)
     view.insertText(remove ? "" : "- ")
@@ -183,13 +175,13 @@ struct BaseYAML: View {
   func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText input: String) -> Bool {
     guard input == "\n", view.markedTextRange == nil else { return true }
     let (start, line) = beforeCursor(view)
-    if line.dash && line.text.isEmpty {
-      view.selectedRange = NSRange(location: start, length: NSMaxRange(range) - start)
-      view.insertText(String(line.indent.dropFirst(2)))
-    } else {
+    if let continuation = baseYamlContinuation(line: line) {
       let ending = text.contains("\r\n") ? "\r\n" : "\n"
-      guard !line.continuation.isEmpty || ending != "\n" else { return true }
-      view.insertText(ending + line.continuation)
+      guard !continuation.isEmpty || ending != "\n" else { return true }
+      view.insertText(ending + continuation)
+    } else {
+      view.selectedRange = NSRange(location: start, length: NSMaxRange(range) - start)
+      view.insertText(String(line.prefix(while: { $0 == " " }).dropFirst(2)))
     }
     return false
   }
@@ -295,111 +287,5 @@ private struct YAMLSource: UIViewRepresentable {
     view.textColor = UIColor(Colors.text)
     view.font = TypeStyle.code.uiFont(at: size)
     if view.markedTextRange == nil { draft.style(view) }
-  }
-}
-
-private struct YAMLLine {
-  let indent: String
-  let dash: Bool
-  let text: String
-  var key: String?
-  var value = ""
-  var depth: Int { indent.count + (dash ? 2 : 0) }
-  var blank: Bool { text.isEmpty || text.hasPrefix("#") }
-
-  init(_ line: String) {
-    indent = String(line.prefix(while: { $0 == " " }))
-    let rest = line.dropFirst(indent.count)
-    dash = rest.hasPrefix("- ") || rest == "-"
-    text = String(rest.dropFirst(dash ? 2 : 0))
-    if let pair = text.wholeMatch(of: /([^\s:'"#][^:'"#]*):(?=\s|$)\s*(.*)/) {
-      key = String(pair.1)
-      value = String(pair.2)
-    }
-  }
-
-  var continuation: String {
-    if let key, value.isEmpty {
-      let list = ["views", "order", "sort", "and", "or"].contains(key)
-      return String(repeating: " ", count: depth + 2) + (list ? "- " : "")
-    }
-    if dash && key == nil { return indent + "- " }
-    return String(repeating: " ", count: depth)
-  }
-
-  static func viewLine(_ index: Int, in lines: [String]) -> Int {
-    guard let root = lines.firstIndex(where: { $0.hasPrefix("views:") }) else { return 0 }
-    var remaining = index
-    var level: Int?
-    for i in lines.indices.dropFirst(root + 1) {
-      let line = YAMLLine(lines[i])
-      if line.blank { continue }
-      if !line.dash && line.indent.isEmpty { break }
-      if !line.dash { continue }
-      if level == nil { level = line.depth }
-      if line.depth == level {
-        if remaining == 0 { return i }
-        remaining -= 1
-      }
-    }
-    return 0
-  }
-
-  private static let keys = [
-    "root": "filters formulas summaries properties views",
-    "views": "type name filters limit order sort groupBy summaries markers indentProperties separators rowHeight image imageFit imageAspectRatio cardSize bodyHeight columnWidth display physics classes",
-    "sort": "property direction", "groupBy": "property direction", "properties": "displayName",
-    "filters": "and or not"
-  ]
-  private static let values = [
-    "type": ["table", "list", "cards", "kanban", "graph"], "direction": ["ASC", "DESC"],
-    "markers": ["bullets", "numbers", "none"], "rowHeight": ["short", "medium", "tall", "extra tall"],
-    "imageFit": ["cover", "contain"], "indentProperties": ["true", "false"], "image": ["cover"]
-  ]
-
-  private func container(_ lines: [YAMLLine], _ index: Int) -> String {
-    if depth == 0 { return "root" }
-    var level = depth
-    for line in lines.prefix(index).reversed() where line.depth < level {
-      guard let key = line.key, line.value.isEmpty || line.value.hasPrefix("#") else { continue }
-      if key == "order" || Self.keys[key] != nil { return key }
-      level = line.depth
-    }
-    return ""
-  }
-
-  private func usedKeys(_ lines: [YAMLLine], _ index: Int) -> Set<String> {
-    var used: Set<String> = []
-    for step in [-1, 1] {
-      if step < 0 && dash { continue }
-      var i = index + step
-      while lines.indices.contains(i) {
-        let line = lines[i]
-        i += step
-        if line.blank { continue }
-        if line.depth < depth || (step > 0 && line.dash && line.depth == depth) { break }
-        if line.depth != depth { continue }
-        if let key = line.key { used.insert(key) }
-        if line.dash { break }
-      }
-    }
-    return used
-  }
-
-  func suggestions(in lines: [YAMLLine], at index: Int, properties: [String]) -> [String] {
-    let parent = container(lines, index)
-    let choices: [String]
-    if let key {
-      guard text.contains(": "), parent != "properties" else { return [] }
-      choices = key == "property" ? properties : Self.values[key, default: []]
-    } else if parent == "order" {
-      choices = dash ? properties : []
-    } else {
-      let used = usedKeys(lines, index)
-      choices = Self.keys[parent, default: ""].split(separator: " ").map(String.init)
-        .filter { !used.contains($0) }.map { $0 + ": " }
-    }
-    let prefix = key == nil ? text : value
-    return Array(choices.filter { $0.lowercased().hasPrefix(prefix.lowercased()) && $0 != prefix }.prefix(12))
   }
 }
