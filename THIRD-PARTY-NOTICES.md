@@ -23460,14 +23460,14 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `zbus` 5.19.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus` 6.7.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus_macros` 5.19.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus_macros` 6.7.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus` 5.19.2 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus` 6.10.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus_macros` 5.19.2 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus_macros` 6.10.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_names` 4.3.5 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus_utils` 6.2.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus_utils` 6.2.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_xml` 5.2.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zvariant` 5.15.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zvariant` 5.15.2 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zvariant_derive` 5.15.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
 ```
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -23680,7 +23680,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `zruntime` 0.2.5 — `MIT` — <https://github.com/z-galaxy/zruntime>
+- `zruntime` 0.3.0 — `MIT` — <https://github.com/z-galaxy/zruntime>
 ```
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
 
@@ -23708,9 +23708,10 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
@@ -24859,7 +24860,7 @@ Used by:
 - `zbus-lockstep-macros` 0.5.2 — `MIT` — <https://github.com/luukvanderduim/zbus-lockstep>
 - `zbus-lockstep` 0.5.2 — `MIT` — <https://github.com/luukvanderduim/zbus-lockstep>
 - `zmij` 1.0.23 — `MIT` — <https://github.com/dtolnay/zmij>
-- `zvariant_utils` 4.2.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zvariant_utils` 4.2.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
 ```
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
