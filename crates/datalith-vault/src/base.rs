@@ -1,5 +1,7 @@
 //! Snapshot model and query pipeline for the Base viewer.
 
+pub mod sections;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

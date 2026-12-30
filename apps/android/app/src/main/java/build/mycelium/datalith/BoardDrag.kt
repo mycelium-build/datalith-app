@@ -17,7 +17,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.BaseRecord
-import build.mycelium.datalith.core.visibleBaseRows
+import build.mycelium.datalith.core.BaseGrouping
+import build.mycelium.datalith.core.BaseRowOptions
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -130,12 +131,19 @@ class BoardDrag(private val scroll: LazyListState) {
         return parent.localPositionOf(child, Offset.Zero)
     }
 
-    fun slotIndex(rows: List<BaseRecord>, options: BaseOptions): Int {
+    @Composable
+    fun slotIndex(rows: List<BaseRecord>, data: BaseData, options: BaseOptions): Int {
         val row = lift?.card?.row ?: return -1
         val existing = rows.indexOfFirst { it.path == row.path }
         if (existing >= 0) return existing
-        if (options.sort >= 0) return visibleBaseRows(rows + row, "", null, "", options.sort.toUInt(),
-            options.descending).indexOfFirst { it.path == row.path }
+        if (options.sort >= 0) {
+            val before = remember(data, row.path, options.sort, options.descending) {
+                val order = BaseRowOptions("", emptyMap(), options.sort.toUInt(), options.descending, BaseGrouping.Ungrouped)
+                data.request.sections(order).flatMap { it.indices }.asSequence()
+                    .map { data.rows[it.toInt()].path }.takeWhile { it != row.path }.toSet()
+            }
+            return rows.count { it.path in before }
+        }
         val index = rows.indexOfFirst { it.path.compareTo(row.path, ignoreCase = true) > 0 }
         return if (index < 0) rows.size else index
     }

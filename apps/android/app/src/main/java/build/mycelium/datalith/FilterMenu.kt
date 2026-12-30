@@ -119,9 +119,7 @@ fun BaseMenu(data: BaseData, options: BaseOptions, writable: Boolean, close: () 
 
 @Composable
 private fun BaseValues(data: BaseData, options: BaseOptions, index: Int) {
-    val values = remember(data, index) {
-        data.rows.flatMap { it.cells[index].filterValues() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
-    }
+    val values = remember(data, index) { data.request.filterChoices(index.toUInt()) }
     Choices(mapOf<String?, String>(null to "All") + values.associateWith { it.ifBlank { "Empty" } }, options.filters[index]) {
         if (it == null) options.filters.remove(index) else options.filters[index] = it
     }

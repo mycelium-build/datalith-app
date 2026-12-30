@@ -386,7 +386,7 @@ private fun RestoreCellOnError(edit: CellDraft, scroll: LazyListState, horizonta
 private fun BoardRows(actions: BaseActions, section: Section, options: BaseOptions,
     drag: BoardDrag, target: Boolean, scroll: LazyListState, bottom: Dp) {
     val rows = section.rows
-    val index = if (target) drag.slotIndex(rows, options) else -1
+    val index = if (target) drag.slotIndex(rows, actions.data, options) else -1
     val path = drag.movingPath
     val display = remember(rows, index, path) {
         if (index < 0 || rows.getOrNull(index)?.path == path) rows

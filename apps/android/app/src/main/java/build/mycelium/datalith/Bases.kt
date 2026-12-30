@@ -28,24 +28,19 @@ class BaseData(val request: BaseRequest, val info: BaseInfo) {
     }
 
     fun sections(options: BaseOptions, query: String): List<Section> {
-        val group = options.group
-        fun visible(items: List<BaseRecord>) = options.apply(items, query)
-        if (group >= 0) return visible(rows).groupBy { it.cells[group].text }.toSortedMap().map {
-            Section(it.key.ifBlank { "None" }, it.value, emptyList())
+        val grouping = when (val group = options.group) {
+            -1 -> BaseGrouping.File
+            -2 -> BaseGrouping.Ungrouped
+            else -> BaseGrouping.Column(group.toUInt())
         }
-        if (groups.isEmpty() || group == -2) return listOf(Section("", visible(rows), emptyList()))
-        return groups.mapIndexed { index, g ->
-            val start = g.offset.toInt()
-            val found = visible(rows.subList(start, start + g.count.toInt()))
-            Section(g.label.ifBlank { "None" }, found, g.summaries.takeIf { found.size == g.count.toInt() }.orEmpty(), index)
+        val selection = BaseRowOptions(query, options.filters.mapKeys { it.key.toUInt() },
+            options.sort.takeIf { it >= 0 }?.toUInt(), options.descending, grouping)
+        return request.sections(selection).map { part ->
+            val board = part.group?.toInt()
+            val summaries = if (part.summaries && board != null) groups[board].summaries else emptyList()
+            Section(part.label.orEmpty(), part.indices.map { rows[it.toInt()] }, summaries, board)
         }
     }
-}
-
-internal fun BaseCell.filterValues(): List<String> {
-    if (valueType != BaseValueType.LIST) return listOf(text)
-    val array = org.json.JSONArray(raw)
-    return List(array.length()) { array.optString(it) }.ifEmpty { listOf("") }
 }
 
 class BaseOptions(val name: String?, val source: String) {
@@ -59,15 +54,6 @@ class BaseOptions(val name: String?, val source: String) {
     val hidden = mutableStateSetOf<Int>()
     val collapsed = mutableStateSetOf<String>()
     val active get() = filters.isNotEmpty() || descending || sort >= 0 || group != -1 || hidden.isNotEmpty()
-
-    fun apply(rows: List<BaseRecord>, query: String): List<BaseRecord> {
-        val selected = if (filters.isEmpty()) rows else rows.filter { row ->
-            filters.all { (index, value) -> value in row.cells[index].filterValues() }
-        }
-        if (query.isEmpty() && sort < 0) return if (descending) selected.asReversed() else selected
-        return visibleBaseRows(if (sort < 0 && descending) selected.asReversed() else selected, query, null, "",
-            sort.takeIf { it >= 0 }?.toUInt(), descending)
-    }
 
     fun reset() {
         filters.clear()
