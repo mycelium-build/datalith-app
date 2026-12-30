@@ -31,3 +31,20 @@ private func row(_ top: CGFloat, height: CGFloat, width: CGFloat) -> ReadingLine
   line.moved(row(-52, height: 100, width: 942))
   #expect(line.correction() == ReadingPlace.paragraph(3, anchor: -52 / 500).position)
 }
+
+// Pulling the page down shows the search, and opens it wherever the finger leaves.
+@Test func aPullLastsUntilTheFingerLeaves() {
+  var touch = DocumentTouch()
+  touch.pulls(true)
+  #expect(!touch.tracking)
+  touch.scrolls(true)
+  touch.scrolls(false)
+  #expect(touch.tracking)
+  touch.pulls(false)
+  #expect(!touch.tracking)
+
+  // A sideways drag scrolls nothing and is not followed: the page alone says when it stops.
+  touch.scrolls(true)
+  touch.scrolls(false)
+  #expect(!touch.tracking)
+}

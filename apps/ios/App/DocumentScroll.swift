@@ -8,7 +8,7 @@ struct DocumentScroll: ViewModifier {
   let find: () -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var tracking = false
+  @State private var touch = DocumentTouch()
   @State private var drag = DocumentDrag()
   @State private var pull: CGFloat = 0
 
@@ -17,19 +17,24 @@ struct DocumentScroll: ViewModifier {
       .scrollDismissesKeyboard(.interactively)
       .onScrollPhaseChange { _, phase, context in
         let scroll = context.geometry
-        if !tracking && (phase == .tracking || phase == .interacting) {
+        let scrolling = phase == .tracking || phase == .interacting
+        if !touch.tracking && scrolling {
           drag = DocumentDrag(beganAtTop: scroll.contentOffset.y + scroll.contentInsets.top <= 1,
             canScroll: scroll.contentSize.height > scroll.containerSize.height)
         }
         if phase == .interacting { onDrag?() }
-        tracking = phase == .tracking || phase == .interacting
-        if !tracking && pull > 0 { release() }
+        touch.scrolls(scrolling)
+        if !touch.tracking && pull > 0 { release(open: pull > 110) }
       }
       .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { _, nearTop in
         if phone && nearTop { hideBars(false) }
       }
       .gesture(VerticalDrag { y in
-        if tracking { update(y) }
+        touch.pulls(true)
+        if touch.tracking { update(y) }
+      } ended: { lifted in
+        touch.pulls(false)
+        if pull > 0 { release(open: lifted && pull > 110) }
       })
       .overlay(alignment: .top) {
         if let searchTop, pull > 0 {
@@ -44,12 +49,25 @@ struct DocumentScroll: ViewModifier {
     if phone { drag.update(y, hideBars: hideBars) }
   }
 
-  private func release() {
-    let open = pull > 110
+  private func release(open: Bool) {
     withAnimation(open || reduceMotion ? nil : .easeOut(duration: 0.22)) {
       pull = 0
       if open { find() }
     }
+  }
+}
+
+/// The finger says when a drag ends. The first time the search shows under it, SwiftUI announces that the
+/// page is idle while it still follows the finger.
+struct DocumentTouch {
+  private(set) var tracking = false
+  private var pulling = false
+
+  mutating func scrolls(_ scrolling: Bool) { tracking = scrolling || tracking && pulling }
+
+  mutating func pulls(_ touching: Bool) {
+    pulling = touching
+    if !touching { tracking = false }
   }
 }
 
@@ -87,6 +105,8 @@ struct FindPreview: View {
 // Observe vertical travel without claiming the horizontal swipe used by the panels.
 private struct VerticalDrag: UIGestureRecognizerRepresentable {
   let update: (CGFloat) -> Void
+  /// Whether the finger left, or the system took the drag away.
+  let ended: (Bool) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -98,7 +118,12 @@ private struct VerticalDrag: UIGestureRecognizerRepresentable {
   }
 
   func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-    if pan.state == .began || pan.state == .changed { update(pan.translation(in: nil).y) }
+    switch pan.state {
+    case .began, .changed: update(pan.translation(in: nil).y)
+    case .ended: ended(true)
+    case .cancelled, .failed: ended(false)
+    default: break
+    }
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
