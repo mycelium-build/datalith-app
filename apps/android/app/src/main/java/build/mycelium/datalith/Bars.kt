@@ -146,9 +146,12 @@ val Entry.displayTitle: String
     get() = if (icon == "todo" || icon == "base") title.substringBeforeLast('.') else title
 
 @Composable
-fun FileTitle(entry: Entry, compact: Boolean = false) {
+fun FileTitle(
+    entry: Entry, compact: Boolean = false, maxLines: Int = Int.MAX_VALUE,
+    menuState: MutableState<Boolean> = remember { mutableStateOf(false) },
+) {
     val writer = LocalFiles.current.bases
-    var menu by remember { mutableStateOf(false) }
+    var menu by menuState
     Box {
         Box(Modifier.heightIn(min = Tokens.rowAndroid).clickable { writer.finishCell { menu = true } },
             contentAlignment = Alignment.CenterStart) {
@@ -156,7 +159,8 @@ fun FileTitle(entry: Entry, compact: Boolean = false) {
             val style = if (compact) styles.h1 else styles.noteTitle
             Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
                 Text(if (LocalItem.current == 0) highlighted(title) else title,
-                    Modifier.weight(1f, fill = false).semantics { heading() }, style = style)
+                    Modifier.weight(1f, fill = false).semantics { heading() }, style = style,
+                    maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Box(Modifier.height(with(LocalDensity.current) { style.lineHeight.toDp() }), Alignment.Center) {
                     PixelIcon("chevron-down", "File menu", colors.textMuted, small = true)
                 }

@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,8 +54,13 @@ fun Editor(folder: Folder, draft: Draft) {
     val ink = colors
     val insets = if (pad || returning) WindowInsets.systemBars.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else WindowInsets.safeDrawing
+    val size = LocalWindowInfo.current.containerSize
+    val inlineMenu = remember(draft) { mutableStateOf(false) }
+    val compact = with(density) {
+        size.width > 600.dp.roundToPx() && (inlineMenu.value || size.height - ime.getBottom(this) < 200.dp.roundToPx())
+    }
     Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
-        Box(Modifier.centeredWidth(Tokens.measure).padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
+        if (!compact) Box(Modifier.centeredWidth(Tokens.measure).padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
             FileTitle(draft.page.entry)
         }
         AndroidView(
@@ -67,7 +73,7 @@ fun Editor(folder: Folder, draft: Draft) {
             FindReplace(field, draft.source, keyboard)
         } else {
             Suggestions(folder, draft, field)
-            EditorBar(field, draft, pad, {
+            EditorBar(field, draft, pad, inlineMenu.takeIf { compact }, {
                 if (pad) keyboard() else {
                     val height = ime.getBottom(density) - navigation.getBottom(density)
                     padHeight = with(density) { height.coerceAtLeast(0).toDp() }
@@ -167,9 +173,15 @@ private fun Suggestions(folder: Folder, draft: Draft, field: SourceField) {
 }
 
 @Composable
-private fun EditorBar(field: SourceField, draft: Draft, pad: Boolean, toggle: () -> Unit, find: () -> Unit, done: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = Tokens.fib8),
+private fun EditorBar(
+    field: SourceField, draft: Draft, pad: Boolean, inlineMenu: MutableState<Boolean>?,
+    toggle: () -> Unit, find: () -> Unit, done: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (inlineMenu == null) Tokens.fib8 else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
+        if (inlineMenu != null) Box(Modifier.widthIn(max = 180.dp)) {
+            FileTitle(draft.page.entry, compact = true, maxLines = 1, menuState = inlineMenu)
+        }
         Surface(Modifier.weight(1f), shape = CircleShape, shadowElevation = Tokens.fib3,
             color = colors.surfaceControl, contentColor = colors.text) {
             Row {

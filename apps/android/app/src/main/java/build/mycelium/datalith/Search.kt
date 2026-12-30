@@ -75,7 +75,8 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
         }
         loading = false
     }
-    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar) {
+    ModalBottomSheet(close, sheetState = expandedSheet(), containerColor = colors.surfaceBar,
+        dragHandle = { if (!shortWindow || !WindowInsets.isImeVisible) BottomSheetDefaults.DragHandle() }) {
         Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(height)) {
             val state = remember(displayed) { LazyListState() }
             ListWithControls(Modifier.weight(1f).fillMaxWidth(), controls = {
@@ -83,7 +84,8 @@ fun Search(folder: Folder, close: () -> Unit, show: (Entry, Passage?) -> Unit) {
                     query = it
                     folder.ui.lastSearch = it.text
                     if (it.text.isNotEmpty()) raised = true
-                }, Modifier.padding(horizontal = Tokens.fib13, vertical = Tokens.fib8).centeredWidth().focusRequester(focus),
+                }, Modifier.background(colors.surfaceBar).padding(horizontal = Tokens.fib13, vertical = Tokens.fib8)
+                    .centeredWidth().focusRequester(focus),
                     keyboardOptions = searchKeyboard,
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (term == displayed) rows.firstOrNull()?.let(::open) }),
                     singleLine = true, placeholder = { Text("Search the Vault") }, colors = findColors(),
