@@ -5,7 +5,6 @@ pub(super) fn date(word: &str) -> Option<&str> {
 }
 
 /// Replace only the authored due token. Retain the indentation, other extensions and line ending.
-#[uniffi::export]
 #[must_use]
 pub fn set_task_due(source: &str, line: u64, due: &str) -> Option<String> {
     if !due.is_empty() && !valid_date(due) {
