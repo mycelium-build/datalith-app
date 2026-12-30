@@ -1,6 +1,53 @@
 //! Source-level Markdown edits. Offsets in this module are UTF-8 bytes.
 use std::ops::Range;
 
+mod panel;
+pub use panel::{NoteAction, active_note_actions, apply_note_action, continue_list_in_context};
+
+/// Edited Markdown with the selection in the new source.
+pub struct EditorChange {
+    pub source: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Replace a source range and select a span relative to the inserted text.
+#[must_use]
+pub fn replace(
+    mut source: String,
+    range: Range<usize>,
+    value: &str,
+    inner: Range<usize>,
+) -> Option<EditorChange> {
+    source.get(range.clone())?;
+    value.get(..inner.start)?;
+    value.get(..inner.end)?;
+    let start = range.start.checked_add(inner.start)?;
+    let end = range.start.checked_add(inner.end)?;
+    source.replace_range(range, value);
+    Some(EditorChange { source, start, end })
+}
+
+/// Revalidate against parser events, so literal examples in code cannot be edited.
+#[must_use]
+pub fn toggle_checkbox(mut source: String, offset: usize) -> Option<String> {
+    if !super::positioned_note(&source)
+        .positions
+        .markers
+        .contains(&Some(offset))
+    {
+        return None;
+    }
+    let pos = offset.checked_add(1)?;
+    let replacement = match source.as_bytes().get(pos)? {
+        b'x' | b'X' => " ",
+        b' ' => "x",
+        _ => return None,
+    };
+    source.replace_range(pos..pos.checked_add(1)?, replacement);
+    Some(source)
+}
+
 /// The text replacing `selected`, and the range of its inner text.
 #[must_use]
 pub fn toggle_wrap(selected: &str, open: &str, close: &str) -> (String, std::ops::Range<usize>) {
