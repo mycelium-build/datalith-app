@@ -19,6 +19,7 @@ time.workspace = true
 notify.workspace = true
 yaml_serde.workspace = true
 rand.workspace = true
+percent-encoding.workspace = true
 pollster.workspace = true
 turso.workspace = true
 rayon.workspace = true
