@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.DpOffset
 import build.mycelium.datalith.core.datalithLink
+import build.mycelium.datalith.core.Footnote
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,6 +78,11 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
             val result = layout ?: return@awaitEachGesture
             if ((up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
                 up.consume()
+                val mark = result.nearestFootnote(runs, up.position, Tokens.fib13.toPx(), Tokens.fib3.toPx())
+                if (mark != null) {
+                    reader.followFootnote(mark)
+                    return@awaitEachGesture
+                }
                 val offset = result.getOffsetForPosition(up.position)
                 reader.edit(runs, offset.coerceAtMost(text.length - 1).coerceAtLeast(0))
             }
@@ -123,6 +129,25 @@ private fun TextLayoutResult.linkAt(runs: List<Inline>, point: Offset): Inline? 
     return null
 }
 
+private fun TextLayoutResult.nearestFootnote(runs: List<Inline>, point: Offset, dx: Float, dy: Float): Footnote? {
+    var start = 0
+    var best: Footnote? = null
+    var distance = Float.MAX_VALUE
+    for (run in runs) {
+        val end = start + run.value.length
+        if (run.footnote != null) for (index in start until end) {
+            val rect = getBoundingBox(index)
+            val gap = kotlin.math.abs(point.x - rect.center.x)
+            if (gap <= rect.width / 2 + dx && gap < distance && point.y in rect.top - dy..rect.bottom + dy) {
+                best = run.footnote
+                distance = gap
+            }
+        }
+        start = end
+    }
+    return best
+}
+
 private suspend fun AwaitPointerEventScope.held(down: PointerInputChange): Boolean {
     return withTimeoutOrNull(400) {
         while (true) {
@@ -163,7 +188,15 @@ private fun LinkMenu(reader: Reader, run: Inline, offset: DpOffset, close: () ->
 private fun AnnotatedString.Builder.appendRun(reader: Reader, run: Inline, links: TextLinkStyles, muted: Color) {
     val link = run.link
     val path = run.path
+    val mark = run.footnote
     when {
+        mark != null -> {
+            val label = if (mark.definition) "Back to reference ${mark.number}" else "Footnote ${mark.number}"
+            val style = TextLinkStyles(links.style?.copy(textDecoration = TextDecoration.None))
+            val start = length
+            withLink(LinkAnnotation.Clickable(label, style) { reader.followFootnote(mark) }) { append(run.value) }
+            addTtsAnnotation(VerbatimTtsAnnotation(label), start, length)
+        }
         link == null -> append(run.value)
         run.destination is build.mycelium.datalith.core.Destination.Loading ->
             withLink(LinkAnnotation.Clickable(link, links) { reader.missing(run) }) { append(run.value) }

@@ -16,13 +16,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
+import kotlinx.coroutines.launch
 
-class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, Visit) -> Unit, private val readOnly: () -> Unit) {
+class Reader(
+    val folder: Folder, val page: Page, private val navigate: (Entry, Visit) -> Unit,
+    private val readOnly: () -> Unit, val followFootnote: (Footnote) -> Unit,
+) {
     fun edit(runs: List<Inline>, offset: Int) {
         var local = offset
         for (run in runs) {
             if (local < run.value.length) {
-                if (run.link != null) return
+                if (run.link != null || run.footnote != null) return
                 if (!folder.writable) readOnly()
                 else if (run.start != null) folder.ui.editing.begin(page, run.start + local)
                 return
@@ -57,14 +61,24 @@ class Reader(val folder: Folder, val page: Page, private val navigate: (Entry, V
 @Composable
 fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Entry, Visit) -> Unit) {
     val files = LocalFiles.current
-    val reader = remember(page) { Reader(folder, page, navigate, files::readOnly) }
     val note = page.note
+    val scope = rememberCoroutineScope()
+    val reader = remember(page, scroll) {
+        val links by lazy { FootnoteLinks(note?.paragraphs.orEmpty()) }
+        Reader(folder, page, navigate, files::readOnly) { mark ->
+            val from = ReadingPlace(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
+            val inset = (scroll.layoutInfo.viewportSize.height * .35f).toInt()
+            links.follow(mark, from, inset)?.let { target ->
+                scope.launch { scroll.animateScrollToItem(target.item, target.offset) }
+            }
+        }
+    }
     val tab = folder.ui.tabs.current
     val toolbar = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.barAndroid.roundToPx() }
     val returnInset = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.roundToPx() }
     LaunchedEffect(page, tab.readingOffset) {
         val offset = tab.readingOffset ?: return@LaunchedEffect
-        val index = note?.paragraphs?.indexOfLast { it.start <= offset } ?: -1
+        val index = note?.paragraphs?.paragraphAt(offset) ?: -1
         if (index <= 0) scroll.scrollToItem(0)
         else scroll.scrollToItem(index + 1, -returnInset)
         tab.readingOffset = null

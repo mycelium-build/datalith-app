@@ -5,6 +5,7 @@ import build.mycelium.datalith.core.*
 data class Inline(
     val value: String, val destination: Destination? = null, val target: String? = null,
     val styles: List<InlineStyle> = emptyList(), val start: Int? = null, val media: Boolean = false,
+    val footnote: Footnote? = null,
 ) {
     val strong get() = InlineStyle.STRONG in styles
     val code get() = InlineStyle.CODE in styles
@@ -14,7 +15,7 @@ data class Inline(
     val image get() = if (media) target.orEmpty() else null
 }
 
-private fun NoteSpan.inline() = Inline(value, media ?: link, target, styles, sourceStart.toInt(), media != null)
+private fun NoteSpan.inline() = Inline(value, media ?: link, target, styles, sourceStart.toInt(), media != null, footnote)
 private fun NoteValue.inline() = when (this) {
     is NoteValue.Text -> Inline(value)
     is NoteValue.Numeric -> Inline(value)
@@ -35,6 +36,42 @@ class NoteLayout(model: ReaderModel) {
     val properties = model.properties.map { Field(it.name, it.values.map(NoteValue::inline)) }
     val propertyError = model.propertyError
     val paragraphs = lines(model.blocks)
+}
+
+internal fun List<Line>.paragraphAt(offset: Int): Int? {
+    val started = indices.filter { this[it].start <= offset }
+    return started.filter { offset < this[it].end }.maxByOrNull { this[it].start }
+        ?: started.maxWithOrNull(compareBy<Int> { this[it].end }.thenByDescending { this[it].start })
+}
+
+internal data class ReadingPlace(val item: Int, val offset: Int)
+
+internal class FootnoteLinks(paragraphs: List<Line>) {
+    private val definitions = mutableMapOf<UInt, Int>()
+    private val firstCalls = mutableMapOf<UInt, Int>()
+    private val returns = mutableMapOf<UInt, ReadingPlace>()
+
+    init {
+        paragraphs.forEachIndexed { index, line ->
+            fun collect(runs: List<Inline>) {
+                for (run in runs) {
+                    val mark = run.footnote ?: continue
+                    val items = if (mark.definition) definitions else firstCalls
+                    items.putIfAbsent(mark.number, index + 1)
+                }
+            }
+            collect(line.runs)
+            line.table.forEach { row -> row.forEach(::collect) }
+        }
+    }
+
+    fun follow(mark: Footnote, from: ReadingPlace, inset: Int): ReadingPlace? {
+        val number = mark.number
+        if (mark.definition) return returns[number] ?: firstCalls[number]?.let { ReadingPlace(it, -inset) }
+        val destination = definitions[number] ?: return null
+        returns[number] = from
+        return ReadingPlace(destination, -inset)
+    }
 }
 
 private class ListLevel(var number: ULong?) {
