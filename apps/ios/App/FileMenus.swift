@@ -141,11 +141,10 @@ struct CreateMenu: View {
       Menu {
         CreationItems(parent: "", includeFolder: includeFolder)
       } label: {
-        if compactMenu {
-          Label { Text("Create") } icon: { Icon.plus.image() }
-        } else {
-          PixelIcon(.plus)
+        Label { Text("Create") } icon: {
+          if compactMenu { Icon.plus.image() } else { PixelIcon(.plus) }
         }
+        .labelStyle(.iconOnly)
       }
       .menuStyle(.button)
       .buttonStyle(RoundControl(tabletBar ? .tabletBar : .floating, prominent: true))

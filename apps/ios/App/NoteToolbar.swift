@@ -30,17 +30,20 @@ struct NoteToolbar: ToolbarContent {
     return open.value == .outline ? max(0, layout.width(.outline) + gap - systemTrailingSpace) : 0
   }
 
+  // A Live Activity can shorten the vertical bar of the Duo. The panels leave first, then the
+  // search, then the open notes.
   @ToolbarContentBuilder private var phone: some ToolbarContent {
     let column = layout.column
     if layout.split {
       ToolbarItem(placement: .topBarLeading) {
         toggle(.files, "Files", .panelLeft, .panelLeftFilled)
-      }
-      if column { outlineToggle(.topBarLeading) }
+      }.visibilityPriority(.low)
+      if column { outlineToggle(.topBarLeading).visibilityPriority(.low) }
       if column { ToolbarSpacer(.fixed, placement: .topBarLeading) }
     }
     if !layout.duoBar {
       ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) { history }
+        .visibilityPriority(.high)
     }
     if !editing { editTools }
     if layout.duoBar {
@@ -58,10 +61,10 @@ struct NoteToolbar: ToolbarContent {
     if !layout.duoBar {
       if #available(iOS 27.1, *) {
         tabCount.axisBehavior(.verticalPreferred)
-        create(.bottomBar).axisBehavior(.verticalPreferred)
+        create(.bottomBar).axisBehavior(.verticalPreferred).visibilityPriority(.high)
       } else {
         tabCount
-        create(.bottomBar)
+        create(.bottomBar).visibilityPriority(.high)
       }
     }
   }
@@ -78,6 +81,7 @@ struct NoteToolbar: ToolbarContent {
     if layout.phone { ToolbarSpacer(.flexible, placement: .bottomBar) }
     if hasNote {
       ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) { pen }
+        .visibilityPriority(.high)
     }
   }
 
@@ -137,12 +141,17 @@ struct NoteToolbar: ToolbarContent {
       .accessibilityLabel("Search the Vault")
   }
 
-  private var tabCount: some ToolbarContent {
-    ToolbarItemGroup(placement: .bottomBar) { tabButtons }
+  @ToolbarContentBuilder private var tabCount: some ToolbarContent {
+    ToolbarItem(placement: .bottomBar) { magnifier }.visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .low))
+    ToolbarItem(placement: .bottomBar) { openNotes }
   }
 
   @ViewBuilder fileprivate var tabButtons: some View {
     magnifier
+    openNotes
+  }
+
+  private var openNotes: some View {
     Button(action: showTabs) {
       if layout.duoBar { countLabel }
       else { Label { Text("Open Notes") } icon: { countIcon } }
@@ -163,7 +172,7 @@ struct NoteToolbar: ToolbarContent {
   private var countIcon: Image {
     let renderer = ImageRenderer(content: countLabel)
     renderer.scale = scale
-    return Image(uiImage: renderer.uiImage ?? UIImage()).renderingMode(.template)
+    return Image(uiImage: (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate))
   }
 
   fileprivate func toggle(_ side: Panel, _ name: LocalizedStringKey, _ icon: Icon, _ active: Icon) -> some View {
@@ -220,6 +229,7 @@ extension View {
     return self.toolbar {
       if !layout.titlesAboveBar {
         ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) { controls }
+          .visibilityPriority(layout.column ? .high : .automatic)
       }
       if let toolbar { toolbar.tablet { controls } }
     }
