@@ -79,7 +79,7 @@ impl MobileCatalog {
 
     // Only clear a same-tick risk after the bytes were checked outside the
     // timestamp window. Losing this optimization just repeats that check.
-    pub(super) fn finish_verification(&self) {
+    pub(in crate::catalog) fn finish_verification(&self) {
         let root = self.index.root();
         let Ok(_lock) = super::cache_lock(&root, super::Duration::ZERO) else {
             return;
