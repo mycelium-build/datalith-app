@@ -13,7 +13,7 @@ struct FileOperations: ViewModifier {
   let complete: (FileChange.Result, [NoteTabs.Closed]) -> Void
 
   private enum Prompt: Identifiable {
-    case name(String, TextKey, Entry?)
+    case name(String, TextKey)
     case move(Entry)
     case share(URL)
     var id: String {
@@ -28,6 +28,8 @@ struct FileOperations: ViewModifier {
   @State private var commands = FileCommands()
   @State private var prompt: Prompt?
   @State private var refusal: String?
+  @State private var renaming: Entry?
+  @State private var newName = ""
   @State private var removing: Entry?
   @State private var busy = false
   @State private var checks: [String: String] = [:]
@@ -55,6 +57,19 @@ struct FileOperations: ViewModifier {
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
       .sheet(item: $prompt, onDismiss: { refusal = nil }, content: dialog)
+      .alert("Rename", isPresented: Binding(
+        get: { renaming != nil }, set: { if !$0 { renaming = nil } }
+      ), presenting: renaming) { entry in
+        TextField("Name", text: $newName).autocorrectionDisabled()
+        Button("Cancel", role: .cancel) {}
+        Button("Rename") {
+          if newName != entry.title { execute(.rename(entry, newName)) }
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(invalidNameText(name: newName) != nil)
+      } message: { _ in
+        if let reason = invalidNameText(name: newName) { Text(reason) }
+      }
       .alert("Delete “\(removing?.title ?? "")”?", isPresented: Binding(
         get: { removing != nil }, set: { if !$0 { removing = nil } }
       ), presenting: removing) { entry in
@@ -80,10 +95,9 @@ struct FileOperations: ViewModifier {
 
   @ViewBuilder private func dialog(_ item: Prompt) -> some View {
     switch item {
-    case .name(let parent, let kind, let entry):
-      let form = NamePrompt(kind: kind, entry: entry, waiting: busy, refusal: $refusal) { name in
-        if let entry { execute(.rename(entry, name)) }
-        else { execute(.create(parent, kind, name)) }
+    case .name(let parent, let kind):
+      let form = NamePrompt(kind: kind, waiting: busy, refusal: $refusal) { name in
+        execute(.create(parent, kind, name))
       }
       .presentationBackground(Colors.surface)
       if layout.tablet {
@@ -135,8 +149,10 @@ struct FileOperations: ViewModifier {
 
   private func run(_ command: FileCommand) {
     switch command {
-    case .create(let parent, let kind): prompt = .name(parent, kind, nil)
-    case .rename(let entry): prompt = .name(entry.parent, .rename, entry)
+    case .create(let parent, let kind): prompt = .name(parent, kind)
+    case .rename(let entry):
+      newName = entry.title
+      renaming = entry
     case .move(let entry): prompt = .move(entry)
     case .duplicate(let entry): execute(.duplicate(entry))
     case .newTab(let entry): newTab(entry)
@@ -252,7 +268,6 @@ struct FileOperations: ViewModifier {
 
 private struct NamePrompt: View {
   let kind: TextKey
-  let entry: Entry?
   let waiting: Bool
   @Binding var refusal: String?
   let submit: (String) -> Void
@@ -266,7 +281,7 @@ private struct NamePrompt: View {
     case .newNote: "New Note"
     case .newBase: "New Base"
     case .newTasks: "New Todo"
-    default: "Rename"
+    default: "New File"
     }
   }
 
@@ -295,10 +310,7 @@ private struct NamePrompt: View {
     }
     .padding(Tokens.marginIos)
     .onChange(of: name) { refusal = nil }
-    .onAppear {
-      name = entry?.title ?? ""
-      focused = true
-    }
+    .onAppear { focused = true }
   }
 
   private func confirm() {
