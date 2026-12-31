@@ -122,10 +122,10 @@ final class FolderProvider: DocumentProvider {
     return url
   }
 
-  private func change(
-    _ path: String, options: NSFileCoordinator.WritingOptions, apply: (URL) throws -> Void
+  func change(
+    _ path: String, hidden: Bool = false, options: NSFileCoordinator.WritingOptions, apply: (URL) throws -> Void
   ) throws {
-    let url = try location(path)
+    let url = try location(path, hidden: hidden)
     try coordinate { error, result in
       NSFileCoordinator().coordinate(writingItemAt: url, options: options, error: &error) { file in
         result = Result { try apply(file) }

@@ -55,7 +55,7 @@ private struct ShareForm: View {
     if tablet {
       form
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          if !draft.saved { tabletSave }
+          if !draft.saved { saveActions.padding(10) }
         }
         .ignoresSafeArea(.container, edges: .bottom)
     } else {
@@ -98,8 +98,7 @@ private struct ShareForm: View {
       .background(Colors.surface)
       .safeAreaInset(edge: .bottom) {
         if !tablet && !draft.saved {
-          SheetSave(saving: draft.saving) { Task { await draft.save(save) } }
-            .disabled(!draft.ready)
+          saveActions.padding(.leading, Tokens.marginIos)
         }
       }
       .navigationTitle("New Note")
@@ -167,6 +166,28 @@ private struct ShareForm: View {
     .frame(minHeight: Tokens.rowIos)
   }
 
+  private var saveActions: some View {
+    HStack(spacing: Tokens.fib8) {
+      if let vault = draft.inboxVault {
+        Button { Task { await draft.save(inbox: true, save) } } label: {
+          VStack(spacing: Tokens.fib2) {
+            Label("Inbox", systemImage: "tray.and.arrow.down").textStyle(.uiStrong)
+            if vault != draft.destination { Text(vault.name).textStyle(.caption).lineLimit(1) }
+          }
+          .frame(minHeight: Tokens.rowIos)
+        }
+        .buttonStyle(.glass)
+        .disabled(!draft.inboxReady)
+        .accessibilityHint("Save to the inbox in \(vault.name)")
+      }
+      Group {
+        if tablet { tabletSave }
+        else { SheetSave(saving: draft.saving) { Task { await draft.save(save) } } }
+      }
+      .disabled(!draft.ready)
+    }
+  }
+
   private var tabletSave: some View {
     Button { Task { await draft.save(save) } } label: {
       HStack {
@@ -179,7 +200,5 @@ private struct ShareForm: View {
       .contentShape(.capsule)
     }
     .buttonStyle(.plain)
-    .disabled(!draft.ready)
-    .padding(10)
   }
 }

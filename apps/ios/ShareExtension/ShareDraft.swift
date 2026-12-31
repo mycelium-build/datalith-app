@@ -4,7 +4,15 @@ import SwiftUI
 #endif
 
 @Observable @MainActor final class ShareDraft {
-  let recent = SavedFolder.recent
+  let recent: [SavedFolder]
+  private let defaults: UserDefaults
+
+  init(recent: [SavedFolder] = SavedFolder.recent, defaults: UserDefaults = .standard) {
+    self.recent = recent
+    self.defaults = defaults
+  }
+
+  var inboxVault: SavedFolder? { recent.first { $0.id == last?["vault"] } ?? recent.first }
   private(set) var item: IncomingShare?
   private(set) var saving = false
   private(set) var saved = false
@@ -26,9 +34,9 @@ import SwiftUI
 
   var problem: String? { invalidNameText(name: title) }
 
-  var ready: Bool {
-    item != nil && vault != nil && !readingPage && !saving && problem == nil
-  }
+  private var contentReady: Bool { item != nil && !readingPage && !saving && problem == nil }
+  var ready: Bool { contentReady && vault != nil }
+  var inboxReady: Bool { contentReady && inboxVault != nil }
 
   func rename(_ name: String) { editedTitle = true; title = name }
   func describe(_ value: String) { caption = value }
@@ -38,12 +46,12 @@ import SwiftUI
     do {
       let clip = try await IncomingShare.read(items)
       display(clip)
-      guard let first = recent.first else {
+      guard let first = inboxVault else {
         failure = "Open a folder in Datalith Duo before sharing a note."
         return
       }
       if case .load = clip.page { readingPage = true }
-      await open(recent.first { $0.id == last?["vault"] } ?? first)
+      await open(first)
       if case let .load(url) = clip.page {
         defer { readingPage = false }
         if let page = await WebClipper().load(url) {
@@ -56,7 +64,7 @@ import SwiftUI
   }
 
   private var last: [String: String]? {
-    UserDefaults.standard.dictionary(forKey: "lastShare") as? [String: String]
+    defaults.dictionary(forKey: "lastShare") as? [String: String]
   }
 
   private func display(_ clip: IncomingShare) {
@@ -99,20 +107,30 @@ import SwiftUI
     if !choseFolder && !saving { folder = inboxes.first { $0 == saved } ?? first }
   }
 
-  func save(_ complete: () -> Void) async {
-    guard ready, let vault, let item, let destination else { return }
+  func save(inbox: Bool = false, _ complete: () -> Void) async {
+    guard inbox ? inboxReady : ready, let item, let target = inbox ? inboxVault : destination else { return }
     saving = true
     failure = nil
+    let preferred = last?["vault"] == target.id ? last?["folder"] : nil
     do {
-      try await Task.detached { [title, folder, caption] in
+      let path = try await Task.detached { [title, folder, caption, vault] in
+        if inbox {
+          let provider = try FolderProvider(root: target.resolve())
+          let path = try provider.quickInbox(preferred: preferred)
+          try item.save(in: MobileVault(provider: provider, readOnly: false), folder: path, title: title, caption: caption)
+          return path
+        }
+        guard let vault else { throw VaultError.Unavailable }
         try item.save(in: vault, folder: folder, title: title, caption: caption)
+        return folder
       }.value
-      UserDefaults.standard.set(["vault": destination.id, "folder": folder], forKey: "lastShare")
+      defaults.set(["vault": target.id, "folder": path], forKey: "lastShare")
       saved = true
       try? await Task.sleep(for: .milliseconds(1300))
       complete()
     } catch {
-      failure = "Couldn’t save this note. Check its name and folder."
+      failure = inbox ? "Couldn’t save to Inbox. Check the vault and its .datalith/folders.toml rules."
+        : "Couldn’t save this note. Check its name and folder."
       saving = false
     }
   }

@@ -184,3 +184,78 @@ func browserTitleDoesNotCancelPageLoading(attributed: Bool) async throws {
   }
   #expect(body == "> Fresh bread\n> Just baked\n\nArticle")
 }
+
+@MainActor @Test(arguments: [nil, "[[purpose]]\npath='Archive'\ntext='Past'\n[[purpose]]\npath='Inbox'\ntext='Review'\nexclude=true"])
+func quickInboxCreatesAndRegistersTheFolderBeforeSaving(rules: String?) async throws {
+  let vault = try ShareVault(folders: ["Archive"], rules: rules)
+  defer { vault.remove() }
+  if rules == nil { try FileManager.default.removeItem(at: vault.rules.deletingLastPathComponent()) }
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let draft = ShareDraft(recent: [try vault.saved()], defaults: defaults)
+  let item = NSExtensionItem()
+  item.attributedContentText = NSAttributedString(string: "Water the garden")
+  await draft.load([item])
+  draft.select("Archive")
+  draft.rename("Garden")
+  var completed = false
+  await draft.save(inbox: true) { completed = true }
+  try #require(completed && draft.saved, "\(draft.failure ?? "not saved")")
+  let provider = try FolderProvider(root: vault.root)
+  #expect(try inboxFolders(source: provider) == ["Inbox"])
+  #expect(try String(contentsOf: vault.root.appending(path: "Inbox/Garden.md"), encoding: .utf8).hasSuffix("Water the garden"))
+  #expect(defaults.dictionary(forKey: "lastShare")?["folder"] as? String == "Inbox")
+  if rules != nil {
+    let written = try String(contentsOf: vault.rules, encoding: .utf8)
+    #expect(written.contains("Archive") && written.contains("Past"))
+    #expect(written.contains("Review") && written.contains("exclude = true"))
+  }
+}
+
+@MainActor @Test func quickInboxUsesTheLastVaultAndDoesNotRewriteItsRules() async throws {
+  let rules = "# Keep this comment\n" + ShareVault.inboxes("Clips", "Later")
+  let last = try ShareVault(folders: ["Clips", "Later"], rules: rules)
+  let other = try ShareVault(folders: ["Archive"], rules: nil)
+  defer { last.remove(); other.remove() }
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let saved = try last.saved()
+  defaults.set(["vault": saved.id, "folder": "Later"], forKey: "lastShare")
+  let draft = ShareDraft(recent: [try other.saved(), saved], defaults: defaults)
+  let item = NSExtensionItem()
+  item.attributedContentText = NSAttributedString(string: "A new clipping")
+  await draft.load([item])
+  try await draft.open(other.saved())
+  draft.rename("Clipping")
+  await draft.save(inbox: true) {}
+  try #require(draft.saved)
+  #expect(try String(contentsOf: last.rules, encoding: .utf8) == rules)
+  #expect(try String(contentsOf: last.root.appending(path: "Later/Clipping.md"), encoding: .utf8).hasSuffix("A new clipping"))
+  #expect(!FileManager.default.fileExists(atPath: other.rules.path))
+}
+
+@Test func quickInboxNeverReplacesBrokenRulesOrFollowsASymlink() throws {
+  let vault = try ShareVault(folders: [], rules: "[[purpose]")
+  let outside = try ShareVault(folders: [], rules: nil)
+  defer { vault.remove(); outside.remove() }
+  let provider = try FolderProvider(root: vault.root)
+  #expect(throws: InboxError.Invalid) { try provider.quickInbox(preferred: nil) }
+  #expect(try String(contentsOf: vault.rules, encoding: .utf8) == "[[purpose]")
+  let inbox = vault.root.appending(path: "Inbox")
+  try FileManager.default.createSymbolicLink(at: inbox, withDestinationURL: outside.root)
+  try FileManager.default.removeItem(at: vault.rules)
+  #expect(throws: VaultError.self) { try provider.quickInbox(preferred: nil) }
+  #expect(!FileManager.default.fileExists(atPath: vault.rules.path))
+}
+
+@Test func quickInboxRestoresAMissingDeclaredDirectoryWithoutAddingAnotherRule() throws {
+  let rules = ShareVault.inboxes("Clips/New")
+  let vault = try ShareVault(folders: [], rules: rules)
+  defer { vault.remove() }
+  let provider = try FolderProvider(root: vault.root)
+  #expect(try provider.quickInbox(preferred: nil) == "Clips/New")
+  #expect(try inboxFolders(source: provider) == ["Clips/New"])
+  #expect(try String(contentsOf: vault.rules, encoding: .utf8) == rules)
+}
