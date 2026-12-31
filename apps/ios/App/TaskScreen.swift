@@ -5,7 +5,7 @@ struct TaskScreen: View {
   let source: String
   let folder: OpenFolder
   let layout: PanelLayout
-  let tabletToolbar: NoteToolbar?
+  let toolbar: NoteToolbar?
   let top: CGFloat
   let hideBars: (Bool) -> Void
   let updated: (OpenDocument) -> Void
@@ -72,7 +72,7 @@ struct TaskScreen: View {
     .contentMargins(.top, top, for: .scrollContent)
     .modifier(DocumentScroll(phone: layout.phone, searchTop: !finding ? top : nil, hideBars: hideBars) { finding = true })
     .safeAreaBar(edge: .bottom, spacing: 0) { bottom }
-    .documentTools(layout, tabletToolbar) { tools(list) }
+    .documentTools(layout, toolbar, count: folder.readOnly ? 1 : 2) { tools(list) }
     .preference(key: FileEditorBusy.self, value: filtering || writes.pending != nil)
     .preference(key: TaskComposerPresented.self, value: draft != nil)
     .onChange(of: failure) { if failure != nil { Feedback.reject() } }

@@ -56,7 +56,6 @@ struct FolderContents: View {
         } else {
           NavigationStack {
             GeometryReader { inner in workspace(PanelLayout(proxy: inner), windowInsets: layout.insets) }
-              .columnBar(layout.column && preview == nil ? toolbar(layout) : nil)
               .navigationBarTitleDisplayMode(.inline)
               .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
           }
@@ -258,10 +257,10 @@ struct FolderContents: View {
       }
     }
     .toolbar {
-      if !layout.tablet || !hasViewTools { toolbar(layout) }
+      if !hasViewTools(layout) { toolbar(layout) }
     }
     .toolbarVisibility(barVisibility(layout), for: .navigationBar)
-    .toolbarVisibility(draft != nil || cell != nil || composingTask ? .hidden : barVisibility(layout), for: .bottomBar)
+    .toolbarVisibility(barVisibility(layout, bottom: true), for: .bottomBar)
   }
 
   private func loadRequested(_ layout: PanelLayout) async {
@@ -277,7 +276,8 @@ struct FolderContents: View {
     }
   }
 
-  private var hasViewTools: Bool {
+  private func hasViewTools(_ layout: PanelLayout) -> Bool {
+    guard layout.tablet || layout.column else { return false }
     if case .text = displayedTabs.current.document?.content { return true }
     return false
   }
@@ -322,8 +322,9 @@ struct FolderContents: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  private func barVisibility(_ layout: PanelLayout) -> Visibility {
-    if preview != nil || layout.column { return .hidden }
+  private func barVisibility(_ layout: PanelLayout, bottom: Bool = false) -> Visibility {
+    if bottom && !layout.column && (draft != nil || cell != nil || composingTask) { return .hidden }
+    if preview != nil { return .hidden }
     if draft != nil && layout.phone { return .hidden }
     if composingTask && layout.phone && layout.fullWidth > layout.fullHeight { return .hidden }
     return layout.phone && navigation.barsHidden ? .hidden : .automatic
@@ -441,16 +442,16 @@ struct FolderContents: View {
       }
     } else if case .text(let source) = document.content {
       let top = layout.insets.top + (layout.phone ? 0 : Tokens.fib13) + layout.tabRowHeight
-      let trailing = layout.tablet ? toolbar(layout) : nil
+      let shared = layout.tablet || layout.column ? toolbar(layout) : nil
       if document.entry.icon == "base", let downloads = folder.downloads, downloads.incomplete {
         DownloadProgress(downloads: downloads)
-          .documentTools(layout, trailing) { EmptyView() }
+          .documentTools(layout, shared, count: 0) { EmptyView() }
       } else if document.entry.icon == "todo" {
-        TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
+        TaskScreen(entry: document.entry, source: source, folder: folder, layout: layout, toolbar: shared,
           top: top, hideBars: navigation.hideBars, updated: navigation.update,
           filters: taskFilters, setFilters: { taskFilters = $0 })
       } else {
-        BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
+        BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, toolbar: shared,
           top: top, opened: navigation.tabs.opened, place: navigation.tabs.current.base, hideBars: navigation.hideBars,
           cell: cell, setCell: { cell = $0 }, finishCell: { finishCell($0) },
           open: { path in

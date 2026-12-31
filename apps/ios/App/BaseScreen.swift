@@ -6,7 +6,7 @@ struct BaseScreen: View {
   let source: String
   let folder: OpenFolder
   let layout: PanelLayout
-  let tabletToolbar: NoteToolbar?
+  let toolbar: NoteToolbar?
   let top: CGFloat
   let opened: Set<String>
   let place: BasePlace
@@ -46,7 +46,7 @@ struct BaseScreen: View {
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { cloudNotice }
     .foregroundStyle(Colors.text)
-    .documentTools(layout, tabletToolbar) { tools }
+    .documentTools(layout, toolbar, count: data.map { $0.graph == nil ? 1 : 2 } ?? 0) { tools }
     .task(id: Request(source: source, name: place.name, revision: folder.listingFinished ? folder.revision : nil)) { await load() }
     .onChange(of: place.options.group) { place.settings.wrappedValue.collapsed.removeAll() }
     .onAppear {

@@ -88,7 +88,7 @@ import Testing
   for tools in 0...2 {
     for panels in [true, false] {
       for slots in (tools + 2)...12 {
-        let height = CGFloat(slots) * (Tokens.barIos + Tokens.fib8) + 2 * Tokens.fib13
+        let height = 240 + CGFloat(slots) * (Tokens.barIos + Tokens.fib8)
         let budget = ColumnBudget(height: height, panels: panels, documentTools: tools)
         let menu = budget.hasMenu
         let visible = tools + 1 + (menu ? 1 : 0) + (panels && !budget.panelsInMenu ? 2 : 0)
@@ -102,12 +102,30 @@ import Testing
   }
 }
 
-@Test func coursesToolbarKeepsFilterAddTaskAndCreateAtEveryHeight() {
-  func courses(_ height: CGFloat) -> ColumnBudget {
-    ColumnBudget(height: height, panels: true, documentTools: 2)
+@Test func duoLandscapeFitsSevenNativeItemsBelowStatus() {
+  let landscape = PanelLayout(insets: EdgeInsets(), size: CGSize(width: 951, height: 669))
+  let portrait = PanelLayout(insets: EdgeInsets(), size: CGSize(width: 669, height: 951))
+  #expect(landscape.column && !landscape.duoBar)
+  #expect(portrait.duoBar && !portrait.column)
+
+  let empty = ColumnBudget(height: landscape.fullHeight, panels: landscape.split, documentTools: 0)
+  #expect(!empty.hasMenu && !empty.historyInMenu)
+  let note = ColumnBudget(height: landscape.fullHeight, panels: landscape.split, documentTools: 1)
+  #expect(note.panelsInMenu && !note.tabsInMenu && !note.historyInMenu)
+  let courses = ColumnBudget(height: landscape.fullHeight, panels: landscape.split, documentTools: 2)
+  #expect(courses.panelsInMenu && courses.tabsInMenu && !courses.historyInMenu)
+}
+
+@Test func compactLandscapeKeepsOnlyDocumentToolsAndCreateBesideOverflow() {
+  for height: CGFloat in [390, 393, 430] {
+    let size = CGSize(width: 812, height: height)
+    let phone = PanelLayout(insets: EdgeInsets(), size: size)
+    #expect(phone.phone && !phone.column)
+    let column = PanelLayout(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 64), size: size)
+    #expect(column.column && !column.split)
+    for tools in 0...2 {
+      let budget = ColumnBudget(height: column.fullHeight, panels: column.split, documentTools: tools)
+      #expect(!budget.panelsInMenu && budget.tabsInMenu && budget.historyInMenu)
+    }
   }
-  #expect(!courses(669).panelsInMenu)
-  #expect(courses(500).panelsInMenu && !courses(500).tabsInMenu)
-  #expect(courses(400).tabsInMenu && !courses(400).historyInMenu)
-  #expect(courses(320).historyInMenu)
 }
