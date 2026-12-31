@@ -506,9 +506,6 @@ impl VectorStore {
                 }
             }
         }
-        if detected_dims == 0 {
-            return Ok(0);
-        }
         let now = now_ns();
         self.db
             .write(async |connection| {

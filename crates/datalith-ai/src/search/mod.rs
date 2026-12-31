@@ -133,6 +133,8 @@ pub fn search_vault_with_embedder(
 
 /// Incrementally synchronize the vector DB for `model` against `catalog`.
 ///
+/// Pass `retry: false` when a user waits for the result.
+///
 /// # Errors
 ///
 /// Returns an error when client setup, embedding calls, or DB writes fail.
@@ -140,6 +142,7 @@ pub fn sync_vault_vectors<P>(
     catalog: &VaultCatalog,
     model: &ResolvedModel,
     default_config: VectorStoreConfig,
+    retry: bool,
     cancel: &AtomicBool,
     on_progress: P,
 ) -> Result<SyncStats>
@@ -152,7 +155,13 @@ where
         &model.provider_name,
         &model.model_id,
         default_config,
-        |inputs, dims| client.embed_batch(inputs, dims),
+        |inputs, dims| {
+            if retry {
+                client.embed_batch_with_retries(inputs, dims, cancel)
+            } else {
+                client.embed_batch(inputs, dims)
+            }
+        },
         cancel,
         on_progress,
     )
@@ -179,7 +188,7 @@ where
         &model.provider_name,
         &model.model_id,
         store_config,
-        |inputs, dims| client.embed_batch(inputs, dims),
+        |inputs, dims| client.embed_batch_with_retries(inputs, dims, cancel),
         cancel,
         on_progress,
     )

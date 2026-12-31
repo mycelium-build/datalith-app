@@ -34,6 +34,12 @@ Each embedding model gets its own embedded Turso database under `<vault>/.datali
 - **Regenerate on config change:** Chunk size and overlap belong to each vector database. Editing them in **Configure** atomically rebuilds the database into a temporary file and swaps it when done so search stays usable during regeneration.
 - **Auto-update:** In `Debounced` mode (default), Datalith checks file size and modification time on startup and re-embeds only added or edited notes after the configured delay (`60s` default). Deleted notes are pruned immediately.
 
+## When indexing stops or skips notes
+
+- **Temporary failures:** Background updates and regenerations retry for about 30 seconds. The CLI update before a search does not retry.
+- **Rejected notes:** Datalith skips a note that the provider rejects and removes its old results. Edit the note or regenerate the database to try again.
+- **Failed regeneration:** The previous database stays in place. If a first build fails, Datalith keeps the notes already indexed. The next automatic update adds the rest. In `Manual` mode, regenerate the database.
+
 # Settings
 
 Configured in **Settings → Search** (providers and models live in **Settings → AI**), saved to `[search]` in `<app_data>/<channel>/ai.toml`, and shared with the CLI.

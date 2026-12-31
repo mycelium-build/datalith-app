@@ -181,6 +181,7 @@ pub fn run(args: SearchArgs) -> Result<ExitCode> {
                 &catalog,
                 resolved,
                 default_store_config(&config.settings),
+                false,
                 &cancel,
                 |_| {},
             ) && !json
