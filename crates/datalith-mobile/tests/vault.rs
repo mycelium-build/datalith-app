@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 struct ReadProbe {
+    listings: std::sync::atomic::AtomicUsize,
     weak: bool,
     dates: bool,
     paths: std::sync::Mutex<Vec<String>>,
@@ -44,18 +45,9 @@ fn unavailable(_: std::io::Error) -> VaultError {
     VaultError::Unavailable
 }
 
-impl DocumentProvider for Directory {
-    fn list(&self) -> Result<Vec<DocumentInfo>, VaultError> {
-        self.pause();
-        if let Some(barrier) = self
-            .probe
-            .as_ref()
-            .and_then(|p| p.list_hold.lock().unwrap().take())
-        {
-            barrier.wait();
-            barrier.wait();
-        }
-        let mut pending = vec![self.root.clone()];
+impl Directory {
+    fn documents(&self, parent: &str, recursive: bool) -> Result<Vec<DocumentInfo>, VaultError> {
+        let mut pending = vec![self.root.join(parent)];
         let mut items = Vec::new();
         while let Some(dir) = pending.pop() {
             for item in fs::read_dir(dir).map_err(unavailable)? {
@@ -100,7 +92,7 @@ impl DocumentProvider for Directory {
                         .into_owned(),
                     folder,
                 });
-                if folder {
+                if folder && recursive {
                     pending.push(item);
                 }
             }
@@ -115,6 +107,30 @@ impl DocumentProvider for Directory {
             }
         }
         Ok(items)
+    }
+}
+
+impl DocumentProvider for Directory {
+    fn list(&self) -> Result<Vec<DocumentInfo>, VaultError> {
+        self.pause();
+        if let Some(probe) = &self.probe {
+            probe
+                .listings
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(barrier) = self
+            .probe
+            .as_ref()
+            .and_then(|p| p.list_hold.lock().unwrap().take())
+        {
+            barrier.wait();
+            barrier.wait();
+        }
+        self.documents("", true)
+    }
+
+    fn list_children(&self, parent: String) -> Result<Vec<DocumentInfo>, VaultError> {
+        self.documents(&parent, false)
     }
 
     fn read(&self, path: String) -> Result<Vec<u8>, VaultError> {
@@ -460,6 +476,7 @@ fn check_ranked_search(catalog: &MobileCatalog, dir: &Path) {
 }
 
 fn check_operations(dir: &Path) {
+    check_operation_listings();
     let vault = Arc::new(open(dir, false));
     let folder = vault.create_item("", TextKey::NewFolder, "Work").unwrap();
     let note = vault.create_item(&folder, TextKey::NewNote, "One").unwrap();
@@ -4478,5 +4495,75 @@ fn check_reuse_when_opening() {
     drop(open(false, false));
     drop(open(false, false));
     assert_eq!(reads.load(Relaxed), 2);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_operation_listings() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let dir = scratch("listings");
+    fs::create_dir(dir.join("Harbor")).unwrap();
+    let probe = Arc::new(ReadProbe::default());
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe.clone()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Empty);
+    let count = || probe.listings.swap(0, Relaxed);
+    count();
+    let note = vault.create_item("", TextKey::NewNote, "A").unwrap();
+    let create = count();
+    let renamed = catalog.rename_item(&note, "B").unwrap();
+    let rename = count();
+    let moved = catalog.move_item(&renamed.path, "Harbor").unwrap();
+    let transfer = count();
+    let id = catalog.delete_item(&moved.path).unwrap();
+    let delete = count();
+    assert_eq!(catalog.undo_delete_by_id(&id).unwrap(), "Harbor/B.md");
+    let undo = count();
+    assert_eq!(fs::read(dir.join("Harbor/B.md")).unwrap(), b"");
+    let totals = [create, rename, transfer, delete, undo];
+    eprintln!("full listings (create, rename, move, delete, undo) {totals:?}");
+    assert_eq!(totals, [0; 5]);
+
+    fs::create_dir(dir.join("Other")).unwrap();
+    fs::write(dir.join("Other/b.md"), "external").unwrap();
+    assert!(matches!(
+        catalog.move_item("Harbor/B.md", "Other"),
+        Err(VaultError::Conflict)
+    ));
+    assert_eq!(
+        fs::read_to_string(dir.join("Other/b.md")).unwrap(),
+        "external"
+    );
+    fs::create_dir(dir.join("Other/Nested")).unwrap();
+    fs::write(dir.join("Other/Nested/Leaf.md"), "leaf").unwrap();
+    let folder = catalog.move_item("Other", "Harbor").unwrap();
+    assert_eq!(folder.path, "Harbor/Other");
+    assert_eq!(
+        fs::read_to_string(dir.join("Harbor/Other/Nested/Leaf.md")).unwrap(),
+        "leaf"
+    );
+    assert_eq!(count(), 0);
+
+    fs::write(dir.join("Source.md"), "[[Leaf]]").unwrap();
+    catalog.refresh().unwrap();
+    count();
+    fs::create_dir(dir.join("Outside")).unwrap();
+    fs::write(dir.join("Outside/Leaf.md"), "other").unwrap();
+    let renamed = catalog
+        .rename_item("Harbor/Other/Nested/Leaf.md", "Branch")
+        .unwrap();
+    assert_eq!(renamed.failed, ["Source.md"]);
+    assert_eq!(
+        fs::read_to_string(dir.join("Source.md")).unwrap(),
+        "[[Leaf]]"
+    );
+    assert_eq!(count(), 1);
+    drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

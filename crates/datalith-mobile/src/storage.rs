@@ -82,6 +82,9 @@ pub trait DocumentProvider: Send + Sync {
     /// Fails for an incomplete or ambiguous listing.
     fn list(&self) -> Result<Vec<DocumentInfo>, VaultError>;
     /// # Errors
+    /// The same guarantees as list, for direct children only. Empty parent means root.
+    fn list_children(&self, parent: String) -> Result<Vec<DocumentInfo>, VaultError>;
+    /// # Errors
     /// Fails if the document cannot be read in full.
     fn read(&self, path: String) -> Result<Vec<u8>, VaultError>;
     /// # Errors
@@ -96,6 +99,10 @@ pub trait DocumentProvider: Send + Sync {
     /// # Errors
     /// Remove only the expected file or, for None, an empty directory.
     fn delete(&self, path: String, expected: Option<Vec<u8>>) -> Result<(), VaultError>;
+}
+
+pub fn parent_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(parent, _)| parent)
 }
 
 pub fn validate(path: &str) -> Result<(), VaultError> {
@@ -123,6 +130,50 @@ impl MobileVault {
         deleting: Option<&str>,
     ) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
         Self::listed_entries(self.provider.list()?, deleting)
+    }
+
+    pub(crate) fn children_of(&self, parent: &str) -> Result<Vec<DocumentInfo>, VaultError> {
+        if !parent.is_empty() {
+            validate(parent)?;
+        }
+        let children = self.provider.list_children(parent.to_owned())?;
+        if children
+            .iter()
+            .any(|child| parent_of(&child.path) != parent || child.path.is_empty())
+        {
+            return Err(VaultError::Unavailable);
+        }
+        Ok(children)
+    }
+
+    pub(crate) fn siblings(&self, path: &str) -> Result<Vec<Entry>, VaultError> {
+        Ok(Self::listed_entries(self.children_of(parent_of(path))?, None)?.0)
+    }
+
+    pub(crate) fn operation_listing(
+        &self,
+        path: &str,
+        destination: Option<&str>,
+        deleting: bool,
+    ) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
+        validate(path)?;
+        let mut items = self.children_of(parent_of(path))?;
+        let mut pending = Vec::new();
+        if items.iter().any(|e| e.path == path && e.folder) {
+            pending.push(path.to_owned());
+        }
+        while let Some(dir) = pending.pop() {
+            for item in self.children_of(&dir)? {
+                if item.folder && item.available && validate(&item.path).is_ok() {
+                    pending.push(item.path.clone());
+                }
+                items.push(item);
+            }
+        }
+        if let Some(parent) = destination.filter(|p| *p != parent_of(path)) {
+            items.extend(self.children_of(parent)?);
+        }
+        Self::listed_entries(items, deleting.then_some(path))
     }
 
     pub(crate) fn listed_entries(
@@ -262,7 +313,7 @@ impl MobileVault {
             format!("{parent}/{child}")
         };
         validate(&path)?;
-        crate::files::check_destination(&self.entries()?, &path)?;
+        crate::files::check_destination(&self.siblings(&path)?, &path)?;
         let content = if kind == TextKey::NewBase {
             datalith_vault::file_ops::NEW_BASE_CONTENT
         } else {

@@ -69,9 +69,9 @@ enum FileChange {
       result.reveal = path
       if entry.folder { result.expand = path } else { result.open = path }
     case let .delete(entry):
-      try catalog.deleteItem(path: entry.path)
+      let id = try catalog.deleteItem(path: entry.path)
       result.removed = entry.path
-      result.undo = try catalog.undoOptions().first { $0.path == entry.path }
+      result.undo = UndoOption(id: id, path: entry.path, occupiedPath: nil, missingParent: nil)
     case let .undo(option):
       let path = try catalog.undoDeleteById(id: option.id)
       result.reveal = path
