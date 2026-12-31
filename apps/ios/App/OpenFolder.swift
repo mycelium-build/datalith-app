@@ -298,6 +298,7 @@ final class FolderIndex {
       repeat {
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
       } while busy()
+      guard await current.changed(watcher.reported()) else { continue }
       refresh(navigation, excluding: draft(), watching: true)
       await refreshing?.value
     }
@@ -362,18 +363,46 @@ private final class FolderWatcher: NSObject, NSFilePresenter {
   let presentedItemURL: URL?
   let presentedItemOperationQueue = OperationQueue()
   let changes = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  private let files = Mutex<Set<URL>?>([])
 
   init(root: URL) {
     presentedItemURL = root
     presentedItemOperationQueue.maxConcurrentOperationCount = 1
   }
 
-  func presentedItemDidChange() { changes.continuation.yield() }
-  func presentedSubitemDidAppear(at url: URL) { changes.continuation.yield() }
-  func presentedSubitemDidChange(at url: URL) { changes.continuation.yield() }
-  func presentedSubitem(at oldURL: URL, didMoveTo newURL: URL) { changes.continuation.yield() }
+  /// The files reported as changed since the last call, or nil after any other event.
+  func reported() -> Set<URL>? {
+    files.withLock { value in defer { value = [] }; return value }
+  }
+
+  private func report(_ file: URL? = nil) {
+    files.withLock { if let file { $0?.insert(file) } else { $0 = nil } }
+    changes.continuation.yield()
+  }
+
+  func presentedItemDidChange() { report() }
+  func presentedSubitemDidAppear(at url: URL) { report() }
+  func presentedSubitemDidChange(at url: URL) { report(url) }
+  func presentedSubitem(at oldURL: URL, didMoveTo newURL: URL) { report() }
   func accommodatePresentedSubitemDeletion(at url: URL, completionHandler: @escaping @Sendable (Error?) -> Void) {
     completionHandler(nil)
-    changes.continuation.yield()
+    report()
+  }
+}
+
+extension OpenFolder {
+  /// iPadOS marks each file copied to the device, one by one, without changing its contents.
+  /// Reading the whole vault for each mark kept it busy for minutes. Any doubt counts as a change.
+  @concurrent func changed(_ files: Set<URL>?) async -> Bool {
+    guard let files else { return true }
+    // Events and the picked folder can disagree on the /private prefix.
+    let roots = [root.path, root.resolvingSymlinksInPath().path].map { $0 + "/" }
+    return !files.allSatisfy { file in
+      guard let root = roots.first(where: file.path.hasPrefix),
+        let values = try? file.resourceValues(forKeys: FolderProvider.listedKeys),
+        values.isDirectory == false, values.isSymbolicLink == false else { return false }
+      let path = String(file.path.dropFirst(root.count))
+      return catalog.isUnchanged(document: provider.fileInfo(file, path: path, values))
+    }
   }
 }

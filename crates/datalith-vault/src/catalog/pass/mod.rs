@@ -130,6 +130,17 @@ impl<T> Inventory<T> {
         self.tracked.insert(path.into(), revision).is_none()
     }
 
+    /// Whether the last complete pass saw this exact version. Without a source version
+    /// there is no proof, since a replacement can keep the size and the date.
+    #[must_use]
+    pub fn is_current(&self, path: &str, size: u64, modified: i64, token: &str) -> bool {
+        matches!(
+            self.tracked.get(Path::new(path)),
+            Some(Some(Revision(old_size, old_time, Some(old), _, _)))
+                if *old_size == size && *old_time == modified && old == token
+        )
+    }
+
     fn reads_for(&mut self, previous: &Versions, files: &mut Snapshot) -> BTreeSet<PathBuf> {
         let mut waiting = BTreeSet::new();
         for (path, revision) in &mut self.tracked {

@@ -143,30 +143,20 @@ final class FolderProvider: DocumentProvider {
   }
 
   private func documents(in directory: URL, prefix: String, publish: (@Sendable ([DocumentInfo]) throws -> Void)?, recursive: Bool = true) throws -> [DocumentInfo] {
-    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
     var found: [DocumentInfo] = []
     var nested: [(Int, URL)] = []
-    for child in try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: Array(keys), options: [])
-    {
+    for child in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(Self.listedKeys)) {
       try Task.checkCancellation()
       let path = prefix + child.lastPathComponent
       do {
-        let values = try child.resourceValues(forKeys: keys)
+        let values = try child.resourceValues(forKeys: Self.listedKeys)
         if values.isSymbolicLink == true || child.lastPathComponent.hasPrefix(".") {
           found.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
         } else if values.isDirectory == true {
           if recursive { nested.append((found.count, child)) }
           found.append(DocumentInfo(path: path, folder: true))
         } else {
-          let nanos = { (date: Date) in Int64(exactly: (date.timeIntervalSince1970 * 1_000_000_000).rounded()) }
-          let modified = values.contentModificationDate.flatMap(nanos)
-          let available = (try? listedLocally(child, values)) == true
-          let size = values.fileSize.flatMap { UInt64(exactly: $0) }
-          let generation = available ? (try? child.resourceValues(forKeys: [.generationIdentifierKey]).generationIdentifier as? Data) : nil
-          found.append(DocumentInfo(path: path, folder: false, sizeBytes: size, modifiedNs: modified,
-            revision: generation?.base64EncodedString(), available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0,
-            createdNs: values.creationDate.flatMap(nanos)))
+          found.append(fileInfo(child, path: path, values))
         }
       } catch {
         try Task.checkCancellation()
@@ -183,6 +173,16 @@ final class FolderProvider: DocumentProvider {
     return found
   }
 
+  static let listedKeys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
+  func fileInfo(_ file: URL, path: String, _ values: URLResourceValues) -> DocumentInfo {
+    let nanos = { (date: Date) in Int64(exactly: (date.timeIntervalSince1970 * 1_000_000_000).rounded()) }
+    let modified = values.contentModificationDate.flatMap(nanos)
+    let available = (try? listedLocally(file, values)) == true
+    let size = values.fileSize.flatMap { UInt64(exactly: $0) }
+    let generation = available ? (try? file.resourceValues(forKeys: [.generationIdentifierKey]).generationIdentifier as? Data) : nil
+    return DocumentInfo(path: path, folder: false, sizeBytes: size, modifiedNs: modified, revision: generation?.base64EncodedString(),
+      available: available, weakMetadata: available && size != nil && (modified ?? 0) > 0, createdNs: values.creationDate.flatMap(nanos))
+  }
   private func listedLocally(_ file: URL, _ values: URLResourceValues) throws -> Bool {
     if external {
       var info = stat()

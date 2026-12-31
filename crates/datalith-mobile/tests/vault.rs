@@ -1231,6 +1231,28 @@ fn check_deferred() {
         .unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
     assert_eq!(catalog.search("plum", None).unwrap().len(), 1);
+    let listed = || {
+        let provider = Directory {
+            root: dir.clone(),
+            revisions: true,
+            ..Directory::default()
+        };
+        provider.list().unwrap().remove(0)
+    };
+    assert!(catalog.is_unchanged(&listed()));
+    let changes: [fn(&mut DocumentInfo); 6] = [
+        |d| d.size_bytes = Some(5),
+        |d| d.modified_ns = d.modified_ns.map(|t| t.saturating_add(1)),
+        |d| d.revision = Some("other".into()),
+        |d| d.revision = None,
+        |d| d.available = false,
+        |d| d.path = "Unknown.md".into(),
+    ];
+    for change in changes {
+        let mut document = listed();
+        change(&mut document);
+        assert!(!catalog.is_unchanged(&document), "{}", document.path);
+    }
     deferred.store(true, Ordering::Relaxed);
     reads.store(0, Ordering::Relaxed);
     catalog.refresh().unwrap();
@@ -1238,8 +1260,10 @@ fn check_deferred() {
     assert_eq!(catalog.skipped_files(), ["Cloud.md"]);
     assert_eq!(catalog.scan_tree().unwrap().len(), 1);
     assert!(catalog.search("plum", None).unwrap().is_empty());
+    assert!(!catalog.is_unchanged(&listed()));
     deferred.store(false, Ordering::Relaxed);
     catalog.refresh().unwrap();
+    assert!(catalog.is_unchanged(&listed()));
     assert_eq!(reads.load(Ordering::Relaxed), 1);
     assert_eq!(catalog.skipped_files(), Vec::<String>::new());
     assert_eq!(catalog.search("plum", None).unwrap().len(), 1);

@@ -1,6 +1,6 @@
 //! Provider paths are logical keys below an app-private root.
 use crate::documentation::{DATA_DIR, DOCUMENTATION};
-use crate::{Entry, file_tree, storage::validate};
+use crate::{DocumentInfo, Entry, file_tree, storage::validate};
 use crate::{MobileVault, VaultError};
 use datalith_core::file_types::{FileKind, registered_file_types};
 use datalith_vault::{
@@ -499,6 +499,27 @@ impl MobileCatalog {
     /// for the live tree after structural changes.
     pub fn scan_tree(&self) -> Option<Vec<Entry>> {
         self.pass.inventory.lock().ok()?.tree.clone()
+    }
+
+    /// True only for a file whose size, date and version match the last complete pass,
+    /// so a notification about it needs no new pass. Any doubt gives false.
+    #[must_use]
+    pub fn is_unchanged(&self, document: &DocumentInfo) -> bool {
+        let (Some(size), Some(modified), Some(token)) = (
+            document.size_bytes,
+            document.modified_ns,
+            document.revision.as_deref(),
+        ) else {
+            return false;
+        };
+        !document.folder
+            && document.available
+            && self.state() == IndexState::Ready
+            && self
+                .pass
+                .inventory
+                .lock()
+                .is_ok_and(|i| i.is_current(&document.path, size, modified, token))
     }
 
     #[must_use]

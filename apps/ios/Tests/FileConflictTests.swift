@@ -193,3 +193,41 @@ import Testing
   _ = try apply(.rename(entry("Other/D.md"), "Dawn"))
   #expect(linkPath(files: Array(folder.files.keys), current: "Guide.md", target: "Dawn") == "Other/Dawn.md")
 }
+
+@MainActor @Test func aFileMarkedByTheSystemDoesNotRereadTheVault() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let file = root.appending(path: "Été.md")
+  let date = Date(timeIntervalSince1970: 1_700_000_000)
+  @Sendable func write(_ text: String) throws {
+    try Data(text.utf8).write(to: file)
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+  }
+  try write("Birch")
+  let folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+  while folder.catalog.state() == .loading { try await Task.sleep(for: .milliseconds(20)) }
+  let directory = FolderIndex(folder)
+  let observer = Task { await directory.observe(ReaderNavigation()) { nil } }
+  defer { observer.cancel() }
+  try await Task.sleep(for: .milliseconds(200))
+  func passes(_ change: @escaping @Sendable () throws -> Void) async throws -> Bool {
+    let before = folder.catalog.searchRevision()
+    try await Task.detached {
+      var failure: NSError?
+      var result = Result<Void, Error> {}
+      NSFileCoordinator().coordinate(writingItemAt: file, options: [], error: &failure) { _ in result = Result { try change() } }
+      if let failure { throw failure }
+      try result.get()
+    }.value
+    try await Task.sleep(for: .seconds(2))
+    return folder.catalog.searchRevision() != before
+  }
+  // Marking a file changes its status date only.
+  #expect(try await !passes { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) })
+  // Another app can keep both the size and the date.
+  #expect(try await passes { try write("Maple") })
+  #expect(try folder.catalog.search(query: "Maple").count == 1)
+  #expect(try await passes { try FileManager.default.removeItem(at: file) })
+  #expect(directory.current.files.isEmpty)
+}
