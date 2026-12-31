@@ -1,4 +1,4 @@
-//! Share extensions only need the channel's folder rules and a directory check.
+//! Share extensions only need the stable folder rules and a directory check.
 use datalith_vault::{incoming::safe_relative, purposes};
 use std::path::Path;
 
@@ -27,7 +27,7 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for InboxError {
 
 #[uniffi::export(callback_interface)]
 pub trait InboxSource: Send + Sync {
-    /// Read only the supplied channel's folders.toml within the grant, without
+    /// Read only the supplied .datalith/folders.toml within the grant, without
     /// following symlinks. Return None only when the file is absent.
     /// # Errors
     /// Report unavailable or incomplete reads.
@@ -49,7 +49,8 @@ pub trait InboxSource: Send + Sync {
     reason = "UniFFI passes an owned callback interface for the duration of this call"
 )]
 pub fn inbox_folders(source: Box<dyn InboxSource>) -> Result<Vec<String>, InboxError> {
-    let path = purposes::file(Path::new(""));
+    // The share extension can run before start() installs the vault environment.
+    let path = Path::new(datalith_vault::DATALITH_DIR_NAME).join(purposes::PURPOSES_FILE);
     let Some(bytes) = source.read_folders_toml(path.to_string_lossy().into_owned())? else {
         return Ok(Vec::new());
     };

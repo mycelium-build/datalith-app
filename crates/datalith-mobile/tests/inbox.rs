@@ -9,7 +9,7 @@ struct Grant(PathBuf);
 impl InboxSource for Grant {
     fn read_folders_toml(&self, path: String) -> Result<Option<Vec<u8>>, InboxError> {
         let file = self.0.join(path);
-        if file != datalith_vault::purposes::file(&self.0) {
+        if file != self.0.join(".datalith/folders.toml") {
             return Err(InboxError::Unavailable);
         }
         match fs::read(file) {
@@ -32,13 +32,21 @@ fn destinations(root: &Path) -> Result<Vec<String>, InboxError> {
 }
 
 #[test]
-fn inbox_destinations_follow_the_current_channel_and_existing_folders() {
+fn inbox_destinations_use_stable_rules_and_existing_folders() {
     let root = std::env::temp_dir().join(format!("mobile-inbox-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    let rules = datalith_vault::purposes::file(&root);
+    let rules = root.join(".datalith/folders.toml");
+    for channel in ["dev", "preview"] {
+        let directory = root.join(".datalith").join(channel);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("folders.toml"),
+            "[[purpose]]\npath='.'\ninbox=true",
+        )
+        .unwrap();
+    }
     assert_eq!(destinations(&root).unwrap(), Vec::<String>::new());
     assert!(!rules.exists());
-    fs::create_dir_all(rules.parent().unwrap()).unwrap();
     fs::create_dir_all(root.join("Notes/À trier")).unwrap();
     fs::create_dir(root.join("Archive")).unwrap();
     fs::write(root.join("File.md"), "note").unwrap();
@@ -76,7 +84,7 @@ fn inbox_destinations_follow_the_current_channel_and_existing_folders() {
 #[test]
 fn inbox_errors_distinguish_bad_rules_from_unavailable_storage() {
     let root = std::env::temp_dir().join(format!("mobile-bad-inbox-{}", std::process::id()));
-    let rules = datalith_vault::purposes::file(&root);
+    let rules = root.join(".datalith/folders.toml");
     fs::create_dir_all(&rules).unwrap();
     assert_eq!(destinations(&root), Err(InboxError::Unavailable));
     fs::remove_dir(&rules).unwrap();
