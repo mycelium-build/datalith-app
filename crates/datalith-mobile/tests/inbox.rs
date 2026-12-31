@@ -1,6 +1,6 @@
 #![allow(clippy::tests_outside_test_module, clippy::unwrap_used)]
 
-use datalith_mobile::{InboxError, InboxSource, inbox_folders};
+use datalith_mobile::{InboxError, InboxSource, ensure_inbox_folders_toml, inbox_folders};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -98,4 +98,42 @@ fn inbox_errors_distinguish_bad_rules_from_unavailable_storage() {
         assert_eq!(destinations(&root), Err(InboxError::Invalid));
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn register_inbox_from_missing_empty_and_populated_rules() {
+    for existing in [None, Some(Vec::new())] {
+        let result = ensure_inbox_folders_toml(existing, "Inbox").unwrap();
+        let content = String::from_utf8(result).unwrap();
+        let entries = datalith_vault::purposes::parse(&content, Path::new(".")).unwrap();
+        assert!(entries.get("Inbox").unwrap().inbox);
+    }
+    let rules = b"[[purpose]]\npath='Archive'\ntext='Old'\n[[purpose]]\npath='Inbox'\ntext='New'\nexclude=true";
+    let result = ensure_inbox_folders_toml(Some(rules.to_vec()), "Inbox").unwrap();
+    let content = String::from_utf8(result).unwrap();
+    let entries = datalith_vault::purposes::parse(&content, Path::new(".")).unwrap();
+    let incoming = entries.get("Inbox").unwrap();
+    assert!(incoming.inbox && incoming.exclude);
+    assert_eq!(incoming.text, "New");
+    assert_eq!(entries.get("Archive").unwrap().text, "Old");
+}
+
+#[test]
+fn register_inbox_rejects_invalid_bytes_rules_and_paths() {
+    for bytes in [
+        vec![0xff],
+        b"[[purpose]".to_vec(),
+        b"[[purpose]]\npath='/outside'".to_vec(),
+    ] {
+        assert_eq!(
+            ensure_inbox_folders_toml(Some(bytes), "Inbox"),
+            Err(InboxError::Invalid)
+        );
+    }
+    for folder in ["", ".hidden", "../outside", "A/.private"] {
+        assert_eq!(
+            ensure_inbox_folders_toml(None, folder),
+            Err(InboxError::Invalid)
+        );
+    }
 }

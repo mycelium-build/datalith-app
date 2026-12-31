@@ -101,3 +101,90 @@ pub fn inbox_folders(entries: &BTreeMap<String, PurposeEntry>) -> Vec<&str> {
         .map(|entry| entry.path.as_str())
         .collect()
 }
+
+/// Register a visible inbox in a mobile vault without pruning, reordering or
+/// trimming the authored rules as the sorter's lookup map would.
+///
+/// # Errors
+/// Rejects invalid rules and folders outside the visible vault.
+pub fn ensure_inbox(content: &str, folder: &str) -> Result<String> {
+    anyhow::ensure!(crate::incoming::safe_relative(folder), "Invalid inbox path");
+    let mut rules: PurposesFile = toml::from_str(content)?;
+    let mut matching = None;
+    for entry in &mut rules.purpose {
+        let path = crate::path::path_to_vault_relative(&entry.path, ".")?;
+        if path.as_deref() == Some(folder) && (matching.is_none() || !entry.is_empty()) {
+            matching = Some(entry);
+        }
+    }
+    if let Some(entry) = matching {
+        entry.inbox = true;
+    } else {
+        rules.purpose.push(PurposeEntry {
+            path: folder.to_owned(),
+            inbox: true,
+            ..PurposeEntry::default()
+        });
+    }
+    Ok(toml::to_string(&rules)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn register_inbox_round_trips_without_pruning_rules() {
+        let mut content = String::new();
+        for folder in ["Inbox", "Notes/À trier", "Inbox"] {
+            content = ensure_inbox(&content, folder).unwrap();
+        }
+        let entries = parse(&content, Path::new(".")).unwrap();
+        assert_eq!(inbox_folders(&entries), ["Inbox", "Notes/À trier"]);
+        assert_eq!(
+            toml::from_str::<PurposesFile>(&content)
+                .unwrap()
+                .purpose
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn register_only_changes_the_effective_inbox_flag() {
+        let original = r"
+            [[purpose]]
+            path='Archive'
+            text=' Previous years '
+            [[purpose]]
+            path='Inbox'
+            text='old'
+            [[purpose]]
+            path='./Inbox'
+            text=' Incoming '
+            exclude=true
+            [[purpose]]
+            path='Inbox'
+        ";
+        let mut expected = toml::from_str::<PurposesFile>(original).unwrap();
+        expected.purpose[2].inbox = true;
+        let result = ensure_inbox(original, "Inbox").unwrap();
+        assert_eq!(
+            toml::from_str::<PurposesFile>(&result).unwrap().purpose,
+            expected.purpose
+        );
+        let entries = parse(&result, Path::new(".")).unwrap();
+        assert_eq!(entries["Inbox"].text, "Incoming");
+        assert!(entries["Inbox"].exclude && entries["Inbox"].inbox);
+    }
+
+    #[test]
+    fn register_rejects_bad_rules_and_invisible_destinations() {
+        for rules in ["[[purpose]", "[[purpose]]", "[[purpose]]\npath='../bad'"] {
+            assert!(ensure_inbox(rules, "Inbox").is_err());
+        }
+        for folder in ["", ".", "../Inbox", "Notes/.hidden", "/outside", "C:/bad"] {
+            assert!(ensure_inbox("", folder).is_err());
+        }
+    }
+}

@@ -66,4 +66,4 @@ mod incoming;
 pub use incoming::*;
 
 mod inbox;
-pub use inbox::{InboxError, InboxSource, inbox_folders};
+pub use inbox::{InboxError, InboxSource, ensure_inbox_folders_toml, inbox_folders};

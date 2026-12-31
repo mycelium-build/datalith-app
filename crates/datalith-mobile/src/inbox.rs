@@ -66,3 +66,19 @@ pub fn inbox_folders(source: Box<dyn InboxSource>) -> Result<Vec<String>, InboxE
     }
     Ok(folders)
 }
+
+/// Return updated stable folder rules. Supply None only for a missing file.
+///
+/// # Errors
+/// Returns Invalid for invalid UTF-8, malformed rules or an unsafe folder.
+#[uniffi::export]
+pub fn ensure_inbox_folders_toml(
+    existing: Option<Vec<u8>>,
+    folder: &str,
+) -> Result<Vec<u8>, InboxError> {
+    let content =
+        String::from_utf8(existing.unwrap_or_default()).map_err(|_| InboxError::Invalid)?;
+    purposes::ensure_inbox(&content, folder)
+        .map(String::into_bytes)
+        .map_err(|_| InboxError::Invalid)
+}
