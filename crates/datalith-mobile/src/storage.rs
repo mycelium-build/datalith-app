@@ -66,6 +66,9 @@ pub struct DocumentInfo {
     /// preserving both fields is discovered when opened. False forces a read.
     #[uniffi(default = false)]
     pub weak_metadata: bool,
+    /// Creation time in nanoseconds since the Unix epoch, if the provider reports it.
+    #[uniffi(default = None)]
+    pub created_ns: Option<i64>,
 }
 
 /// Paths are relative to one grant. Implementations must reject occupied destinations,

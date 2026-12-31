@@ -21,6 +21,7 @@ struct Directory {
     probe: Option<Arc<ReadProbe>>,
     root: PathBuf,
     revisions: bool,
+    creation: Option<fn(&Path) -> Option<i64>>,
     offline: Option<String>,
     placeholder: Option<String>,
     deferred: Arc<std::sync::atomic::AtomicBool>,
@@ -81,6 +82,7 @@ impl DocumentProvider for Directory {
                     weak_metadata: weak,
                     size_bytes: metadata.as_ref().map(fs::Metadata::len),
                     modified_ns: modified,
+                    created_ns: self.creation.and_then(|date| date(&item)),
                     #[cfg(unix)]
                     revision: metadata.as_ref().filter(|_| self.revisions).map(|m| {
                         use std::os::unix::fs::MetadataExt;
@@ -2160,6 +2162,97 @@ fn check_scan_parallelism() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn check_creation_dates() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let dir = scratch("creation");
+    for name in ["A.md", "B.md", "C.md"] {
+        fs::write(dir.join(name), name).unwrap();
+    }
+    let reads = Arc::default();
+    let reopen = |creation| {
+        let vault = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                revisions: true,
+                reads: Arc::clone(&reads),
+                creation,
+                ..Directory::default()
+            }),
+            false,
+        ));
+        let catalog = vault.clone().open_catalog("creation").unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        (vault, catalog)
+    };
+    let dates = |catalog: &Arc<MobileCatalog>, filter: &str| {
+        let source = format!(
+            "{filter}\nviews: [{{type: table, name: Dates, order: [file.name, file.ctime], sort: [{{property: file.ctime, direction: DESC}}]}}]"
+        );
+        base(catalog, &source, None, BaseState::Ready).rows(0, 3)
+    };
+    // A previous cache represented every missing creation time with zero.
+    let old = reopen(Some(|_| Some(0)));
+    assert_eq!(
+        dates(&old.1, "")
+            .first()
+            .unwrap()
+            .cells
+            .get(1)
+            .unwrap()
+            .text,
+        "1970-01-01 00:00:00"
+    );
+    drop(old);
+    reads.store(0, Relaxed);
+    let (vault, catalog) = reopen(Some(|path| {
+        if path.ends_with("B.md") {
+            Some(1_704_067_200_000_000_000)
+        } else if path.ends_with("A.md") {
+            Some(1_672_531_200_000_000_000)
+        } else {
+            None
+        }
+    }));
+    assert_eq!(reads.load(Relaxed), 0);
+    let rows = dates(&catalog, "");
+    assert_eq!(rows.first().unwrap().path, "B.md");
+    assert_eq!(
+        rows.first().unwrap().cells.get(1).unwrap().text,
+        "2024-01-01 00:00:00"
+    );
+    assert_eq!(
+        rows.get(1).unwrap().cells.get(1).unwrap().text,
+        "2023-01-01 00:00:00"
+    );
+    let empty = &rows.last().unwrap().cells.get(1).unwrap();
+    assert_eq!(empty.value_type, datalith_mobile::BaseValueType::Empty);
+    assert!(empty.raw.is_empty() && empty.text.is_empty());
+    assert_eq!(
+        dates(&catalog, "filters: 'file.ctime == null'")
+            .first()
+            .unwrap()
+            .path,
+        "C.md"
+    );
+    assert_eq!(
+        dates(&catalog, "filters: 'file.ctime < \"2024-01-01\"'").len(),
+        1
+    );
+    vault.save("B.md".into(), "B.md".into(), "edit").unwrap();
+    assert_eq!(
+        dates(&catalog, "")
+            .first()
+            .unwrap()
+            .cells
+            .get(1)
+            .unwrap()
+            .text,
+        "2024-01-01 00:00:00"
+    );
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn check_provider_dates() {
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::{Duration, UNIX_EPOCH};
@@ -2709,6 +2802,7 @@ fn check_base_window(catalog: &Arc<MobileCatalog>) {
 
 fn check_bases() {
     use datalith_mobile::{BaseKind, BaseValueType, Destination};
+    check_creation_dates();
     check_provider_dates();
     let dir = scratch("bases");
     fs::write(

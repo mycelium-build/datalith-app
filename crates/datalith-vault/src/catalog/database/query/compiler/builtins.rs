@@ -4,7 +4,7 @@ use turso::Value;
 use datalith_core::expr::{Expr, FileField, PropertyRef};
 
 use super::{BaseQueryCompiler, Precedence, Sql, truthy};
-use crate::catalog::database::{FILE_NAME_SQL, escape_like_pattern};
+use crate::catalog::database::{FILE_NAME_SQL, UNKNOWN_CREATION, escape_like_pattern};
 
 const TOKENS: &[(&str, &str)] = &[
     ("YYYY", "%Y"),
@@ -207,7 +207,10 @@ impl BaseQueryCompiler {
                 FileField::Folder => "folder".into(),
                 FileField::Size => "size_bytes".into(),
                 FileField::Mtime => "datetime(modified_ns / 1000000000, 'unixepoch')".into(),
-                FileField::Ctime => "datetime(created_ns / 1000000000, 'unixepoch')".into(),
+                FileField::Ctime => {
+                    let unknown = self.bind(Value::Integer(UNKNOWN_CREATION));
+                    format!("datetime(nullif(created_ns, {unknown}) / 1000000000, 'unixepoch')")
+                }
                 FileField::Links => "(SELECT group_concat(target_path, ', ') FROM wiki_links \
                      WHERE source_path = documents.path \
                      AND target_path IS NOT NULL AND is_embed = 0)"

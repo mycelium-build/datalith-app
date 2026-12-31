@@ -12,6 +12,10 @@ mod query;
 mod schema;
 mod suggest;
 
+// The v6 column is NOT NULL. Reserve a value outside the filesystem clock's
+// nonnegative range so an actual Unix epoch still sorts as a date.
+pub(super) const UNKNOWN_CREATION: i64 = i64::MIN;
+
 pub(super) const FILE_NAME_SQL: &str = "substr(path, \
     CASE WHEN folder = '' THEN 1 ELSE length(folder) + 2 END, \
     length(path) - CASE WHEN folder = '' THEN 1 ELSE length(folder) + 2 END - length(extension))";

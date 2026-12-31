@@ -39,11 +39,12 @@ struct StoredMeta {
 }
 
 impl TrackedDocument {
-    pub(super) fn read(
+    fn read(
         root: &Path,
         path: &Path,
         file_types: &RegisteredFileTypes,
         snapshot: Option<&source::Snapshot>,
+        stored: &HashMap<String, StoredMeta>,
     ) -> Option<Self> {
         let capabilities = file_types.capabilities(path)?;
         let relative = path.strip_prefix(root).ok()?.to_path_buf();
@@ -109,7 +110,6 @@ impl TrackedDocument {
             (None, None) => return None,
         };
         Some(Self {
-            path: relative,
             extension,
             folder,
             size_bytes: provider
@@ -118,7 +118,13 @@ impl TrackedDocument {
             modified_ns: provider
                 .and_then(|file| file.modified_ns)
                 .unwrap_or(modified_ns),
-            created_ns,
+            // Saves and deferred verification have bytes but no new listing.
+            created_ns: provider.map_or(created_ns, |file| {
+                file.created_ns
+                    .or_else(|| stored.get(&path_text(&relative)).map(|old| old.created_ns))
+                    .unwrap_or(super::UNKNOWN_CREATION)
+            }),
+            path: relative,
             metadata: document_metadata,
             links: document_links,
         })
@@ -155,6 +161,35 @@ fn frontmatter_metadata(content: &str) -> Option<serde_json::Value> {
 }
 
 impl CatalogDatabase {
+    pub(crate) async fn provider_dates(&self) -> Result<Vec<(PathBuf, i64)>> {
+        self.db
+            .read(async |connection| {
+                let mut rows = connection
+                    .query("SELECT path, created_ns FROM documents", ())
+                    .await?;
+                let mut dates = Vec::new();
+                while let Some(row) = rows.next().await? {
+                    dates.push((PathBuf::from(row.get::<String>(0)?), row.get::<i64>(1)?));
+                }
+                Ok(dates)
+            })
+            .await
+    }
+
+    pub(crate) async fn update_dates(&self, changes: Vec<(PathBuf, i64)>) -> Result<()> {
+        self.db
+            .write(async |connection| {
+                let mut update = connection
+                    .prepare("UPDATE documents SET created_ns = ? WHERE path = ?")
+                    .await?;
+                for (path, date) in changes {
+                    update.execute((date, path_text(&path))).await?;
+                }
+                Ok(())
+            })
+            .await
+    }
+
     pub(crate) async fn stored_paths(&self) -> Result<Vec<PathBuf>> {
         self.db
             .read(async |connection| {
@@ -230,7 +265,9 @@ impl CatalogDatabase {
                 // read full content for truly changed files
                 let mut documents: Vec<TrackedDocument> = truly_changed
                     .par_iter()
-                    .filter_map(|path| TrackedDocument::read(root, path, file_types, snapshot))
+                    .filter_map(|path| {
+                        TrackedDocument::read(root, path, file_types, snapshot, &stored_meta)
+                    })
                     .collect();
                 let changed_document_count = documents.len();
 

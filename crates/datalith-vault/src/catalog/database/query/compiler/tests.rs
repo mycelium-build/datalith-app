@@ -12,6 +12,49 @@ fn source(text: &str) -> String {
 }
 
 #[test]
+fn desktop_creation_dates_keep_the_filesystem_clock_and_unix_epoch() {
+    pollster::block_on(async {
+        let (database, root) = catalog_with(&[("Dates/Creation.md", "file creation time")]).await;
+        let connection = database.connection().await.unwrap();
+        for epoch in [false, true] {
+            if epoch {
+                connection
+                    .execute("UPDATE documents SET created_ns = 0", ())
+                    .await
+                    .unwrap();
+            }
+            let expected = connection
+                .query(
+                    "SELECT datetime(created_ns / 1000000000, 'unixepoch') FROM documents",
+                    (),
+                )
+                .await
+                .unwrap()
+                .next()
+                .await
+                .unwrap()
+                .unwrap()
+                .get::<String>(0)
+                .unwrap();
+            let query = BaseQuery {
+                filters: Filter::MatchAll,
+                formulas: BTreeMap::new(),
+                projections: vec![source("file.ctime")],
+                sort: vec![(source("file.ctime"), SortDirection::Asc)],
+                group_by: None,
+                summaries: Vec::new(),
+                classes: Vec::new(),
+                limit: None,
+            };
+            let selection = database.query_base(query).await.unwrap();
+            let row = selection.documents.first().unwrap();
+            assert_eq!(row.values.first().unwrap(), &expected);
+        }
+        let _ = std::fs::remove_dir_all(root);
+    });
+}
+
+#[test]
 fn file_predicates_compile_and_match() {
     pollster::block_on(async {
         let (database, root) = catalog_with(&[

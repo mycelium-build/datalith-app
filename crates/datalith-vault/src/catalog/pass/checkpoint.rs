@@ -1,6 +1,7 @@
 //! A provider update commits SQL before Tantivy. Keep the affected paths until
 //! both have committed and versions.json names that exact search commit.
 use super::{CACHE_VERSION, Path, PathBuf, Snapshot, VaultCatalog, Versions, fs};
+use crate::catalog::provider::CreationDates;
 use crate::file_ops::write_atomic;
 use anyhow::Result;
 
@@ -19,7 +20,7 @@ impl VaultCatalog {
         write_atomic(&path.with_extension("pending"), &bytes)
     }
 
-    pub(super) fn resume_scan(&self, path: &Path) -> Result<Option<Versions>> {
+    pub(super) fn resume_scan(&self, path: &Path) -> Result<Option<(Versions, CreationDates)>> {
         let marker = path.with_extension("pending");
         let Some((version, stamp, mut stored)) = load(path) else {
             return Ok(None);
@@ -49,11 +50,9 @@ impl VaultCatalog {
         } else if current != stamp {
             return Ok(None);
         }
-        let root = self.root();
-        let paths = stored.keys().map(|p| root.join(p)).collect();
-        if !self.resume_provider(current, &paths).unwrap_or(false) {
+        let Ok(Some(dates)) = self.resume_provider(current, &stored) else {
             return Ok(None);
-        }
+        };
         if version == 4 {
             for (path, revision) in &mut stored {
                 if !self.is_searchable(path) {
@@ -64,7 +63,7 @@ impl VaultCatalog {
         if current != stamp || version != CACHE_VERSION {
             self.checkpoint(path, &stored)?;
         }
-        Ok(Some(stored))
+        Ok(Some((stored, dates)))
     }
 
     pub(super) fn checkpoint(&self, path: &Path, versions: &Versions) -> Result<()> {

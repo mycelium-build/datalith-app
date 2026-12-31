@@ -36,7 +36,7 @@ const CACHE_VERSION: u8 = 5;
 // Retain the risk of a same-tick edit across interruptions, even if a later
 // batch commits well after this file was read. Older caches lack the last flag.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Revision(
+pub(super) struct Revision(
     u64,
     i64,
     Option<String>,
@@ -54,7 +54,7 @@ pub fn now_ns() -> Option<i64> {
 fn racy(time: i64) -> bool {
     now_ns().is_none_or(|now| now.saturating_sub(time) <= 2_000_000_000)
 }
-type Versions = HashMap<PathBuf, Option<Revision>>;
+pub(super) type Versions = HashMap<PathBuf, Option<Revision>>;
 
 #[derive(Default)]
 pub struct Inventory<T> {
@@ -103,7 +103,7 @@ impl<T> Inventory<T> {
     pub fn track(
         &mut self,
         path: &str,
-        file: ProviderFile,
+        mut file: ProviderFile,
         token: Option<String>,
         weak: bool,
     ) -> bool {
@@ -123,6 +123,9 @@ impl<T> Inventory<T> {
             }
             _ => None,
         };
+        // An explicit listing supersedes the last date, even if it is now missing.
+        file.created_ns
+            .get_or_insert(super::database::UNKNOWN_CREATION);
         self.files.insert(path.into(), file);
         self.tracked.insert(path.into(), revision).is_none()
     }
@@ -241,7 +244,7 @@ impl<T: Default + Send + 'static> Pass<T> {
         } else {
             self.revision.fetch_add(1, Ordering::Release);
         }
-        let versions = previous.unwrap_or_default();
+        let (versions, dates) = previous.unwrap_or_default();
         let mut seen = Inventory::default();
         let tree = list(&mut seen)?;
         self.publish_inventory(Inventory {
@@ -280,6 +283,10 @@ impl<T: Default + Send + 'static> Pass<T> {
             self.revision.fetch_add(1, Ordering::Release);
             Ok(())
         })?;
+        // Only files reused without a body read remain in the listing.
+        index
+            .refresh_dates(dates, &seen.files)
+            .map_err(PassError::from)?;
         seen.files = Snapshot::new();
         self.publish_inventory(seen)?;
         Ok(())
@@ -456,6 +463,7 @@ impl<T: Default + Send + 'static> Pass<T> {
                 body: body.map(std::borrow::Cow::into_owned),
                 size_bytes: Some(size),
                 modified_ns: Some(time),
+                created_ns: None,
             };
             let change = Snapshot::from([(path.to_owned(), file)]);
             self.apply(index, Vec::new(), change, verified)?;
