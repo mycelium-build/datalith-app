@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use conv::{ConvUtil, UnwrapOrSaturate};
 use tantivy::{
-    DocAddress, Index, IndexWriter, TantivyDocument, Term, doc,
+    DocAddress, Index, IndexWriter, TantivyDocument, Term,
+    directory::{Directory, META_LOCK, MmapDirectory},
+    doc,
     schema::{Field, STORED, STRING, Schema, TEXT, Value},
 };
 
@@ -109,12 +111,16 @@ impl Indexer {
         let fingerprint_field = schema_builder.add_text_field("fingerprint", STRING | STORED);
         let schema = schema_builder.build();
 
-        let index = if index_path.exists() {
-            Index::open_in_dir(&index_path).context("Failed to open existing index")?
+        fs::create_dir_all(&index_path)
+            .with_context(|| format!("Failed to create index dir: {}", index_path.display()))?;
+        let directory = MmapDirectory::open(&index_path)?;
+        let index = if Index::exists(&directory)? {
+            Index::open(directory).context("Failed to open existing index")?
         } else {
-            fs::create_dir_all(&index_path)
-                .with_context(|| format!("Failed to create index dir: {}", index_path.display()))?;
-            Index::create_in_dir(&index_path, schema).context("Failed to create index")?
+            // A crash can leave .managed.json without meta.json. Serialize creators
+            // and let Tantivy check again in case another process published first.
+            let _lock = directory.acquire_lock(&META_LOCK)?;
+            Index::open_or_create(directory, schema).context("Failed to initialize index")?
         };
 
         Ok(Self {
