@@ -22,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTre
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
@@ -172,7 +173,13 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
     var title by rememberSaveable { mutableStateOf(item.title) }
     val titleIssue = invalidNameText(title)
     val previous = remember { recent.lastShare }
-    var tree by rememberSaveable { mutableStateOf(previous?.first ?: recent.last ?: recent.all.firstOrNull()?.uri) }
+    // Opening another destination reorders recents, but must not redirect the shortcut.
+    var inboxTree by rememberSaveable {
+        val known = recent.all.map(Recent::uri)
+        mutableStateOf(previous?.first?.takeIf { it in known } ?: recent.last?.takeIf { it in known } ?: known.firstOrNull())
+    }
+    val inboxVault = recent.all.firstOrNull { it.uri == inboxTree }
+    var tree by rememberSaveable { mutableStateOf(inboxTree) }
     var choice by rememberSaveable(tree) { mutableStateOf<String?>(null) }
     var folders by remember(tree) { mutableStateOf(emptyList<String>()) }
     var inbox by remember(tree) { mutableStateOf(emptyList<String>()) }
@@ -204,6 +211,7 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
                 MobileVault(provider, true).use { listOf("") + it.entries().filter(Entry::folder).map(Entry::path) }
             }
             recent.remember(selected, provider.name)
+            if (inboxTree == null) inboxTree = selected
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -227,35 +235,55 @@ private fun ColumnScope.ShareForm(item: SharedContent, saving: Boolean, busy: (B
         RejectFeedback(problem)
         problem?.let { Text(it, color = colors.danger.readableOn(colors.surface)) }
     }
-    Button({
-        val selected = tree ?: return@Button
-        val destination = parent
+    fun save(selected: Uri, toInbox: Boolean) {
         val name = title.trim()
+        val preferred = previous?.takeIf { it.first == selected }?.second
+        problem = null
         busy(true)
         scope.launch {
             try {
                 withContext(Dispatchers.IO + NonCancellable) {
                     val provider = SafProvider(context, selected)
                     check(provider.writable)
+                    val destination = if (toInbox) provider.quickInbox(preferred) else parent
                     MobileVault(provider, false).use { item.save(it, destination, name) }
                     recent.lastShare = selected to destination
                 }
                 close()
             } catch (_: Exception) {
-                problem = "Couldn’t save this item. Check the folder and title."
+                problem = if (toInbox) "Couldn’t save to Inbox. Check the vault and its .datalith/folders.toml rules."
+                    else "Couldn’t save this item. Check the folder and title."
             } finally {
                 busy(false)
             }
         }
-    }, Modifier.fillMaxWidth().padding(bottom = Tokens.marginAndroid).heightIn(min = Tokens.barAndroid),
-        enabled = !saving && folders.isNotEmpty() && titleIssue == null) {
-        PixelIcon("check")
-        Spacer(Modifier.width(Tokens.fib8))
-        Text(when {
-            saving -> "Saving…"
-            item.linkOnly -> "Save Link"
-            else -> "Save"
-        })
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom = Tokens.marginAndroid),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
+        val ready = !saving && titleIssue == null
+        val action = Modifier.weight(1f).heightIn(min = Tokens.barAndroid)
+        if (inboxVault != null) {
+            FilledTonalButton({ save(inboxVault.uri, toInbox = true) }, action, enabled = ready) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PixelIcon("inbox")
+                        Spacer(Modifier.width(Tokens.fib8))
+                        Text("Inbox")
+                    }
+                    if (inboxVault.uri != tree) Text(inboxVault.name, style = styles.caption,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Button({ tree?.let { save(it, toInbox = false) } }, action, enabled = ready && folders.isNotEmpty()) {
+            PixelIcon("check")
+            Spacer(Modifier.width(Tokens.fib8))
+            Text(when {
+                saving -> "Saving…"
+                item.linkOnly -> "Save Link"
+                else -> "Save"
+            })
+        }
     }
 }
 

@@ -7,11 +7,11 @@ plugins {
 
 // scripts/mobile/build-core.sh builds the core and writes its Kotlin bindings and .so here.
 val workspace = rootDir.resolve("../..")
-val desktopVersion = providers.exec {
+val cargoMetadata = providers.exec {
     workingDir(workspace)
     commandLine("cargo", "metadata", "--no-deps", "--format-version", "1", "--locked")
-}.standardOutput.asText.map { json ->
-    val metadata = JsonSlurper().parseText(json) as Map<*, *>
+}.standardOutput.asText.map { JsonSlurper().parseText(it) as Map<*, *> }
+val desktopVersion = cargoMetadata.map { metadata ->
     val packages = (metadata["packages"] as List<*>).filterIsInstance<Map<*, *>>()
     packages.single { it["name"] == "datalith-mobile" }["version"] as String
 }
@@ -79,12 +79,25 @@ tasks.named("preBuild") { dependsOn(bundleBrand) }
 
 kotlin { compilerOptions { allWarningsAsErrors = true } }
 
+// JVM tests call the same UniFFI bindings as the app, using the host library.
+val buildTestCore by tasks.registering(Exec::class) {
+    workingDir(workspace)
+    commandLine("cargo", "rustc", "--locked", "-p", "datalith-mobile", "--lib", "--crate-type", "cdylib")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(buildTestCore)
+    val host = file(cargoMetadata.get()["target_directory"] as String).resolve("debug")
+    inputs.file(host.resolve(System.mapLibraryName("datalith_mobile")))
+    systemProperty("jna.library.path", host.path)
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     testImplementation("junit:junit:4.13.2")
+    testRuntimeOnly("net.java.dev.jna:jna:5.19.1@jar")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("junit:junit:4.13.2")
 }

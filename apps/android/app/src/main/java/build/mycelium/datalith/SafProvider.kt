@@ -228,6 +228,15 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
 
     internal fun shareInboxes() = inboxFolders(SafInbox(rootId, { children(it, "") }, { bytes(document(it)) }))
 
+    internal fun quickInbox(preferred: String?) = mutating {
+        // The normal vault listing skips hidden descendants. Keep their exact SAF handles
+        // for the journaled create/write, which rechecks the name and original bytes.
+        val source = SafInbox(rootId, { children(it, "") }, { bytes(document(it)) }) { path, id ->
+            children[path] = document(id)
+        }
+        source.quickInbox(preferred, ::create, ::write)
+    }
+
     fun hasChildren(path: String) = synchronized(lock) { siblings(uri(path)).isNotEmpty() }
 
     internal fun listed(path: String) = synchronized(lock) { path in children }
