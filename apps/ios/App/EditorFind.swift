@@ -5,16 +5,8 @@ struct TextMatches: Equatable {
   var current = 0
 
   init(_ query: String = "", in source: String = "", options: NSString.CompareOptions = .caseInsensitive) {
-    guard !query.isEmpty else { return }
-    let text = source as NSString
-    var next = 0
-    while next < text.length {
-      let range = text.range(of: query, options: options,
-        range: NSRange(location: next, length: text.length - next))
-      guard range.location != NSNotFound, range.length > 0 else { break }
-      ranges.append(range)
-      next = NSMaxRange(range)
-    }
+    ranges = literalMatches(source: source, query: query, ignoreAccents: options.contains(.diacriticInsensitive))
+      .map { NSRange(location: Int($0.start), length: Int($0.end - $0.start)) }
   }
 
   var selected: NSRange? { ranges.indices.contains(current) ? ranges[current] : nil }
@@ -92,13 +84,13 @@ struct EditorFind: View {
 
   private func replace() {
     guard let range = matches.selected else { return }
-    controls.replaceAll([range], with: replacement)
+    controls.replaceMatch(range, with: replacement)
     update(from: range.location + replacement.utf16.count)
   }
 
   private func replaceAll() {
     let count = matches.ranges.count
-    controls.replaceAll(matches.ranges, with: replacement)
+    controls.replaceAll(query, with: replacement, matches: matches.ranges)
     commands?.perform(.notice(count == 1 ? "1 replacement" : "\(count) replacements"))
     update()
   }

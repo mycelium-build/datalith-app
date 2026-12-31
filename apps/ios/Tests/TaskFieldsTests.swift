@@ -125,3 +125,20 @@ import Testing
   #expect(writes.pending == nil)
   #expect(try String(contentsOf: file, encoding: .utf8) == both)
 }
+
+@Test func typedPriorityAndTagsWinForTasksAndChildren() throws {
+  var draft = NewTask()
+  draft.text = "(A) Appeler +Été rec:1w"
+  draft.project = "+Autre"
+  draft.priority = "B"
+  draft.context = "@" + taskTagSlug(query: " @ Café  du coin ")
+  draft.due = "2027-03-01"
+  let body = "Appeler +Été rec:1w @Café-du-coin due:2027-03-01"
+  #expect(draft.input == "(A) \(TaskDate.today) \(body)")
+  let source = "Parent\r\n  Child\r\n    Grandchild"
+  draft.target = .init(line: 0, original: source, parent: "Parent")
+  let change = try #require(draft.childInsertion(in: source, today: "2027-02-28"))
+  #expect(change.line == 3)
+  #expect(change.source == source + "\r\n  (A) 2027-02-28 \(body)")
+  #expect(draft.childInsertion(in: "Changed", today: "2027-02-28") == nil)
+}

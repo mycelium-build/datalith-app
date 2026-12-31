@@ -293,9 +293,7 @@ struct TaskComposer: View {
     return choice(label, selected: day == draft.due) { draft.due = day }
   }
 
-  private var slug: String {
-    query.split(whereSeparator: \.isWhitespace).joined(separator: "-").drop { $0 == "+" || $0 == "@" }.description
-  }
+  private var slug: String { taskTagSlug(query: query) }
 
   private func tagField(_ item: Option) -> Binding<String> {
     item == .project ? $draft.project : $draft.context

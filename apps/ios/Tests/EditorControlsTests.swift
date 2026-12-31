@@ -19,7 +19,7 @@ import UIKit
   editor.selectedRange = cursor
   let controls = EditorControls(path: "Fruit.md", catalog: try documentationCatalog())
   controls.connect(editor)
-  controls.replaceAll(TextMatches("pear", in: original).ranges, with: "plum")
+  controls.replaceAll("pear", with: "plum", matches: TextMatches("pear", in: original).ranges)
   #expect(editor.text == "A plum and a plum. 🍐")
   controls.history(redo: false)
   #expect(editor.text == original)
@@ -89,4 +89,18 @@ import UIKit
   let entries = columns.flatMap(\.children)
   #expect(entries.count == 2)
   #expect(entries.allSatisfy { $0 is UIDeferredMenuElement })
+}
+
+@MainActor @Test func literalFindKeepsOriginalUTF16RangesAndReplacesOnlyEditorHits() throws {
+  let editor = UITextView()
+  let source = "🍎Été e\u{301}té ete 👋"
+  editor.text = source
+  let controls = EditorControls(path: "Find.md", catalog: try documentationCatalog())
+  controls.connect(editor)
+  let hits = TextMatches("ÉTÉ", in: source)
+  #expect(hits.ranges == [NSRange(location: 2, length: 3), NSRange(location: 6, length: 4)])
+  #expect(TextMatches("ete", in: source, options: [.caseInsensitive, .diacriticInsensitive]).ranges.count == 3)
+  controls.replaceAll("ÉTÉ", with: "🌻", matches: hits.ranges)
+  #expect(editor.text == "🍎🌻 🌻 ete 👋")
+  #expect(editor.selectedRange == NSRange(location: 4, length: 0))
 }

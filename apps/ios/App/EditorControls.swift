@@ -211,31 +211,31 @@ final class EditorControls {
     }
   }
 
-  func replaceAll(_ ranges: [NSRange], with text: String) {
-    guard let first = ranges.first else { return }
+  func replaceAll(_ query: String, with text: String, matches: [NSRange]) {
+    guard let editor, let first = matches.first, let last = matches.last else { return }
+    let source = editor.textStorage.string as NSString
+    let span = NSUnionRange(first, last)
+    guard NSMaxRange(span) <= source.length else { return }
+    let replacement = replaceAllLiterals(source: source.substring(with: span), query: query, replacement: text)
+    replaceMatch(span, with: replacement, cursor: first.location + text.utf16.count)
+  }
+
+  func replaceMatch(_ range: NSRange, with text: String, cursor: Int? = nil) {
     command { editor in
-      replaceMatches(ranges.map { ($0, text) }, in: editor)
-      editor.selectedRange = NSRange(location: first.location + text.utf16.count, length: 0)
+      replaceStorage(range, with: text, in: editor)
+      editor.selectedRange = NSRange(location: cursor ?? range.location + text.utf16.count, length: 0)
     }
   }
 
   // UITextInput can apply keyboard substitutions outside a match when Find has focus.
-  private func replaceMatches(_ edits: [(NSRange, String)], in editor: UITextView) {
+  private func replaceStorage(_ range: NSRange, with text: String, in editor: UITextView) {
     let storage = editor.textStorage
-    let original = storage.string as NSString
-    var delta = 0
-    var inverse: [(NSRange, String)] = []
-    for (range, text) in edits {
-      let inserted = NSRange(location: range.location + delta, length: text.utf16.count)
-      inverse.append((inserted, original.substring(with: range)))
-      delta += inserted.length - range.length
-    }
+    let original = (storage.string as NSString).substring(with: range)
+    let inserted = NSRange(location: range.location, length: text.utf16.count)
     editor.undoManager?.registerUndo(withTarget: self) { controls in
-      if let editor = controls.editor { controls.replaceMatches(inverse, in: editor) }
+      if let editor = controls.editor { controls.replaceStorage(inserted, with: original, in: editor) }
     }
-    storage.beginEditing()
-    for (range, text) in edits.reversed() { storage.replaceCharacters(in: range, with: text) }
-    storage.endEditing()
+    storage.replaceCharacters(in: range, with: text)
     editor.delegate?.textViewDidChange?(editor)
   }
 

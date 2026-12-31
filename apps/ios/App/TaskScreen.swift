@@ -312,15 +312,16 @@ struct TaskScreen: View {
       finish()
     } else if let target = draft.target {
       let today = TaskDate.today
-      guard let next = draft.addingChild(to: current, today: today),
+      guard let change = draft.childInsertion(in: current, today: today),
         let line = target.fields()?.line(in: current) else { taskChanged(); return }
+      let next = change.source
       persist(next) { draft.addingChild(to: $0, today: today) }
       if more {
         var child = NewTask()
         child.target = .init(line: line, original: next, parent: target.parent)
         self.draft = child
       } else { finish() }
-      inserted = deleteTask(source: next, line: line)?.removed.last.map(writes.id)
+      inserted = writes.id(for: change.line)
     } else if let input = draft.input {
       add(input, more: more)
     }
