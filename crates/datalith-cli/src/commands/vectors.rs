@@ -182,22 +182,17 @@ fn run_regen(
     let search_config = SearchConfig::load(Some(&vault_root), &SearchOverrides::default())?;
     let (model, existing_info) = resolve_target_model(&vault_root, id, &search_config)?;
 
-    if let Some(info) = &existing_info
-        && dims.is_some()
-    {
-        bail!(
-            "vector dimensions are fixed after creation ({}); delete the database first with `datalith vectors delete {}` and rebuild",
-            info.store_id,
-            info.store_id
-        );
+    let requested_dims = dims.map(parse_dims_flag).transpose()?;
+    if let (Some(info), Some(requested)) = (&existing_info, requested_dims) {
+        ensure_same_dims(info, requested)?;
     }
 
     let mut store_config = existing_info.map_or_else(
         || default_store_config(&search_config.settings),
         |info| info.config(),
     );
-    if let Some(raw_dims) = dims {
-        store_config.requested_dimensions = parse_dims_flag(raw_dims)?;
+    if let Some(requested) = requested_dims {
+        store_config.requested_dimensions = requested;
     }
     if let Some(size) = chunk_size {
         store_config.chunk_size = size;
@@ -224,14 +219,20 @@ fn run_regen(
             "chunk_size": store_config.chunk_size,
             "chunk_overlap": store_config.chunk_overlap,
             "indexed": stats.indexed,
+            "rejected": stats.rejected,
             "chunks": stats.chunks,
             "cancelled": stats.cancelled,
         });
         println!("{}", serde_json::to_string_pretty(&payload)?);
     } else {
         println!(
-            "regenerated {} ({} notes, {} chunks, dims={}, chunk={})",
-            stats.store_id, stats.indexed, stats.chunks, stats.dimensions, store_config.chunk_size
+            "regenerated {} ({} notes, {} rejected, {} chunks, dims={}, chunk={})",
+            stats.store_id,
+            stats.indexed,
+            stats.rejected,
+            stats.chunks,
+            stats.dimensions,
+            store_config.chunk_size
         );
     }
     Ok(ExitCode::SUCCESS)
@@ -326,6 +327,16 @@ fn resolve_target_model(
     Ok((model, Some(info)))
 }
 
+fn ensure_same_dims(info: &VectorStoreInfo, requested: Option<usize>) -> Result<()> {
+    ensure!(
+        requested == info.requested_dimensions,
+        "vector dimensions are fixed after creation ({}); delete the database first with `datalith vectors delete {}` and rebuild",
+        info.store_id,
+        info.store_id
+    );
+    Ok(())
+}
+
 fn parse_dims_flag(raw: &str) -> Result<Option<usize>> {
     let trimmed = raw.trim();
     if trimmed.eq_ignore_ascii_case("auto") {
@@ -374,6 +385,27 @@ mod tests {
     struct Harness {
         #[command(flatten)]
         args: VectorsArgs,
+    }
+
+    #[test]
+    fn a_regeneration_accepts_only_the_dimensions_of_the_database() {
+        let info = VectorStoreInfo {
+            store_id: "example".into(),
+            provider: "local".into(),
+            model_id: "example".into(),
+            requested_dimensions: Some(512),
+            dimensions: 512,
+            chunk_size: 1500,
+            chunk_overlap: 0,
+            document_count: 0,
+            chunk_count: 0,
+            size_bytes: 0,
+            created_ns: 0,
+            updated_ns: 0,
+        };
+        assert!(ensure_same_dims(&info, Some(512)).is_ok());
+        assert!(ensure_same_dims(&info, Some(256)).is_err());
+        assert!(ensure_same_dims(&info, None).is_err());
     }
 
     #[test]

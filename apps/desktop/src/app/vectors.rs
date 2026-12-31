@@ -380,7 +380,7 @@ fn start_vector_job(
                 let _ = progress_tx.send(p);
             })
         } else {
-            sync_vault_vectors(&catalog, &model, store_config, &cancel_worker, |p| {
+            sync_vault_vectors(&catalog, &model, store_config, true, &cancel_worker, |p| {
                 let _ = progress_tx.send(p);
             })
         }
@@ -521,6 +521,12 @@ fn finish_vector_job(
         }
         Ok(stats) => {
             should_resync = std::mem::take(&mut view.vector_sync_dirty);
+            if stats.rejected > 0 {
+                notifications::push_window_notification(
+                    cx,
+                    notifications::vector_notes_rejected(stats.rejected),
+                );
+            }
             if notify_when_empty || stats.indexed > 0 {
                 notifications::push_window_notification(
                     cx,

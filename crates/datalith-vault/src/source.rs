@@ -3,6 +3,7 @@
 //! Embedded paths are logical keys in a reserved namespace, never extraction destinations.
 //! Callers keep path-shaped document identities while all content access is routed here.
 
+use crate::path::visible_relative_path;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io;
@@ -104,17 +105,13 @@ impl VaultSource {
                 let mut files = Vec::new();
                 let mut pending = vec![root.clone()];
                 while let Some(directory) = pending.pop() {
-                    let entries = match std::fs::read_dir(&directory) {
+                    let entries = match visible_entries(&directory) {
                         Ok(entries) => entries,
                         Err(error) if directory == *root => return Err(error),
                         // Preserve discovery of accessible files in a personal vault.
                         Err(_) => continue,
                     };
-                    for entry in entries.flatten() {
-                        if entry.file_name() == crate::DATALITH_DIR_NAME {
-                            continue;
-                        }
-                        let path = entry.path();
+                    for path in entries.flatten() {
                         if path.is_dir() {
                             pending.push(path);
                         } else if path.is_file() {
@@ -245,14 +242,7 @@ pub fn exists(path: &Path) -> bool {
     is_file(path) || is_dir(path)
 }
 
-/// Returns `true` when `path`'s file name starts with `.` (dotfile or hidden directory).
-#[must_use]
-pub fn is_hidden(path: &Path) -> bool {
-    path.file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-}
-
-/// Lists immediate child identities, equally for disk directories and embedded resource folders.
+/// Lists visible children of a visible folder, equally for disk directories and embedded resource folders.
 ///
 /// # Errors
 /// Returns an I/O error if the directory cannot be read.
@@ -282,10 +272,19 @@ pub fn read_dir(path: &Path) -> io::Result<Vec<PathBuf>> {
             .collect::<BTreeSet<_>>();
         Ok(children.into_iter().collect())
     } else {
-        std::fs::read_dir(path)?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect()
+        visible_entries(path)?.collect()
     }
+}
+
+fn visible_entries(dir: &Path) -> io::Result<impl Iterator<Item = io::Result<PathBuf>>> {
+    Ok(std::fs::read_dir(dir)?.filter_map(move |entry| {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => return Some(Err(error)),
+        };
+        visible_relative_path(dir, &path).ok()?;
+        Some(Ok(path))
+    }))
 }
 
 #[cfg(test)]

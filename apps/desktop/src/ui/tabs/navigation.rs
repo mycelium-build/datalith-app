@@ -109,7 +109,11 @@ impl DatalithView {
     }
 
     fn is_openable(&self, path: &Path) -> bool {
-        datalith_vault::source::is_file(path) && self.registry.is_supported(path)
+        self.root_path
+            .as_deref()
+            .is_some_and(|root| datalith_vault::path::visible_relative_path(root, path).is_ok())
+            && self.registry.is_supported(path)
+            && datalith_vault::source::is_file(path)
     }
 
     pub(crate) fn open_file(
@@ -146,10 +150,7 @@ impl DatalithView {
         self.tabs.clear();
         for tab in tabs {
             match tab.path {
-                Some(path)
-                    if datalith_vault::source::is_file(&path)
-                        && self.registry.is_supported(&path) =>
-                {
+                Some(path) => {
                     self.open_file_with_mode(
                         path,
                         &OpenMode::Restore {
@@ -160,7 +161,6 @@ impl DatalithView {
                         cx,
                     );
                 }
-                Some(_) => {}
                 None => self.new_empty_tab_with_id(tab.id, tab.mode, cx),
             }
         }
@@ -179,7 +179,7 @@ impl DatalithView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.registry.is_supported(&path) || !datalith_vault::source::is_file(&path) {
+        if !self.is_openable(&path) {
             return;
         }
 
@@ -223,7 +223,8 @@ impl DatalithView {
             }
         };
 
-        let dependencies = ViewerDependencies::new(self.vault_catalog.clone());
+        let dependencies =
+            ViewerDependencies::new(self.root_path.clone(), self.vault_catalog.clone());
         let handler = cx.new(|cx| {
             self.registry
                 .create_handler(&path, &dependencies, window, cx)

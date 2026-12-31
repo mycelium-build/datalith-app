@@ -4,7 +4,7 @@
 //! and are dispatched to the UI through a queue polled on the main executor.
 
 use std::collections::VecDeque;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -88,16 +88,7 @@ fn parse(url: &str) -> Option<DeepLink> {
 /// Resolves a vault-relative note path inside `root`, rejecting anything that escapes the vault.
 fn resolve_in_vault(root: &Path, relative: &str) -> Option<PathBuf> {
     let candidate = PathBuf::from(relative.replace('\\', "/"));
-    if candidate.is_absolute()
-        || candidate.components().any(|component| {
-            matches!(
-                component,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        return None;
-    }
+    datalith_vault::path::visible_relative_path(Path::new(""), &candidate).ok()?;
     Some(root.join(candidate))
 }
 
@@ -174,6 +165,7 @@ mod tests {
         );
         assert_eq!(resolve_in_vault(root, "/etc/passwd"), None);
         assert_eq!(resolve_in_vault(root, "../outside.md"), None);
+        assert_eq!(resolve_in_vault(root, "docs/.private/Note.md"), None);
         assert_eq!(resolve_in_vault(root, "a/../../b.md"), None);
     }
 }

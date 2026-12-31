@@ -418,8 +418,8 @@ pub fn rename_completed_partial(updated: usize, total: usize) -> Notification {
     .autohide(false)
 }
 
-pub fn rename_failed() -> Notification {
-    Notification::error("Rename failed").autohide(false)
+pub fn rename_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Rename failed: {error}")).autohide(false)
 }
 
 pub fn settings_save_failed(action: &str, error: &anyhow::Error) -> Notification {
@@ -618,13 +618,21 @@ pub fn vector_sync_completed(store_id: &str, indexed: usize, chunks: usize) -> N
     ))
 }
 
+pub fn vector_notes_rejected(count: usize) -> Notification {
+    Notification::warning(format!(
+        "The embedding provider rejected {count} note(s). Edit them or regenerate to try again."
+    ))
+}
+
 pub fn vector_sync_cancelled(store_id: &str) -> Notification {
     Notification::info(format!("Vector DB \"{store_id}\" indexing cancelled"))
 }
 
 pub fn vector_sync_failed(store_id: &str, error: &anyhow::Error) -> Notification {
-    Notification::error(format!("Vector DB \"{store_id}\" indexing failed: {error}"))
-        .autohide(false)
+    Notification::error(format!(
+        "Vector DB \"{store_id}\" indexing failed: {error:#}"
+    ))
+    .autohide(false)
 }
 
 pub fn vector_store_deleted(store_id: &str) -> Notification {

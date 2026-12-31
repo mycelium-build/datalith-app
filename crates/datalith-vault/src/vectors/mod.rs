@@ -15,7 +15,7 @@ pub use store::{
     find_store, find_store_by_id, has_ready_store, list_stores, prune_store_paths, store_db_path,
     store_id, vectors_dir,
 };
-pub use sync::{SyncProgress, SyncStats, regen_store, sync_incremental};
+pub use sync::{RejectedInput, SyncProgress, SyncStats, regen_store, sync_incremental};
 
 #[cfg(test)]
 mod tests {
@@ -164,6 +164,178 @@ mod tests {
         assert_eq!(info.dimensions, 4);
         assert_eq!(info.requested_dimensions, None);
 
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn hidden_notes_are_never_embedded() {
+        let temp = temp_vault("hidden");
+        let hidden_root = temp.join(".vault");
+        for path in [".trash/a.md", "dir/.obsidian/b.md", "dir/.c.md", "dir/d.md"] {
+            let path = hidden_root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let text = if path.ends_with("d.md") {
+                "Rust"
+            } else {
+                "private"
+            };
+            fs::write(path, text).unwrap();
+        }
+        let catalog = VaultCatalog::open(&hidden_root, markdown_types()).unwrap();
+        catalog.wait_until_ready(Duration::from_secs(5));
+
+        let stats = sync_incremental(
+            &catalog,
+            "local",
+            "example",
+            VectorStoreConfig::default(),
+            |inputs, dims| {
+                assert!(inputs.iter().all(|text| !text.contains("private")));
+                fake_embed(inputs, dims)
+            },
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        let query = fake_embed(&["rust"], None).unwrap().pop().unwrap();
+        let hits = catalog.search_semantic(&stats.store_id, &query, 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].path.ends_with("dir/d.md"));
+
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    fn sync_or_regen(
+        catalog: &VaultCatalog,
+        regen: bool,
+        embed: impl Fn(&[&str], Option<usize>) -> anyhow::Result<Vec<Vec<f32>>> + Send,
+    ) -> anyhow::Result<SyncStats> {
+        let config = VectorStoreConfig::default();
+        let cancel = AtomicBool::new(false);
+        if regen {
+            regen_store(catalog, "local", "example", config, embed, &cancel, |_| {})
+        } else {
+            sync_incremental(catalog, "local", "example", config, embed, &cancel, |_| {})
+        }
+    }
+
+    fn catalog_of(root: &std::path::Path, count: usize) -> VaultCatalog {
+        for index in 0..count {
+            fs::write(root.join(format!("{index:02}.md")), "original").unwrap();
+        }
+        let catalog = VaultCatalog::open(root, markdown_types()).unwrap();
+        catalog.wait_until_ready(Duration::from_secs(5));
+        catalog
+    }
+
+    fn edit(catalog: &VaultCatalog, name: &str, text: &str) {
+        let path = catalog.root().join(name);
+        fs::write(&path, text).unwrap();
+        catalog.refresh_paths(vec![path]);
+    }
+
+    fn rejecting(
+        word: &str,
+    ) -> impl Fn(&[&str], Option<usize>) -> anyhow::Result<Vec<Vec<f32>>> + Send {
+        move |inputs, dims| {
+            if inputs.iter().any(|text| text.contains(word)) {
+                return Err(anyhow::anyhow!("HTTP 400").context(RejectedInput));
+            }
+            fake_embed(inputs, dims)
+        }
+    }
+
+    #[test]
+    fn a_rejected_note_loses_its_results_and_is_skipped_until_it_changes() {
+        let root = temp_vault("rejected");
+        let catalog = catalog_of(&root, 3);
+        let id = sync_or_regen(&catalog, false, fake_embed).unwrap().store_id;
+        let query = fake_embed(&["query"], None).unwrap().pop().unwrap();
+        let hits = || catalog.search_semantic(&id, &query, 5).unwrap().len();
+        assert_eq!(hits(), 3);
+
+        edit(&catalog, "00.md", "edited");
+        edit(&catalog, "01.md", "refused");
+        let stats = sync_or_regen(&catalog, false, rejecting("refused")).unwrap();
+        assert_eq!((stats.indexed, stats.rejected), (1, 1));
+        assert_eq!(hits(), 2);
+
+        let stats = sync_or_regen(&catalog, false, rejecting("refused")).unwrap();
+        assert_eq!((stats.rejected, stats.skipped), (0, 3));
+
+        edit(&catalog, "01.md", "accepted now");
+        let stats = sync_or_regen(&catalog, false, rejecting("refused")).unwrap();
+        assert_eq!((stats.indexed, stats.rejected), (1, 0));
+        assert_eq!(hits(), 3);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_provider_that_rejects_most_notes_keeps_the_existing_results() {
+        let root = temp_vault("provider-wide");
+        let catalog = catalog_of(&root, 3);
+        sync_or_regen(&catalog, false, fake_embed).unwrap();
+        edit(&catalog, "00.md", "edited");
+        let chunks = || catalog.vector_stores().unwrap()[0].chunk_count;
+
+        let reject_every_request = rejecting("");
+        assert!(sync_or_regen(&catalog, false, reject_every_request).is_err());
+        assert_eq!(chunks(), 3);
+        let reject_two_of_three = rejecting("original");
+        assert!(sync_or_regen(&catalog, true, reject_two_of_three).is_err());
+        assert_eq!(chunks(), 3);
+        let reject_one_of_three = rejecting("edited");
+        assert!(sync_or_regen(&catalog, true, reject_one_of_three).is_ok());
+        assert_eq!(chunks(), 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_failed_first_build_resumes_with_the_next_sync() {
+        let root = temp_vault("resume");
+        let catalog = catalog_of(&root, 40);
+        let calls = AtomicUsize::new(0);
+        let failed = sync_or_regen(&catalog, true, |inputs, dims| {
+            if calls.fetch_add(1, Ordering::Relaxed) > 0 {
+                bail!("provider unreachable");
+            }
+            fake_embed(inputs, dims)
+        });
+        assert!(failed.is_err());
+
+        let stats = sync_or_regen(&catalog, false, fake_embed).unwrap();
+        assert_eq!((stats.skipped, stats.indexed), (32, 8));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_regeneration_waits_for_the_cancelled_one_to_clean_up() {
+        let root = temp_vault("restart");
+        let catalog = catalog_of(&root, 1);
+        let config = VectorStoreConfig::default();
+        let cancel = AtomicBool::new(false);
+        let first_answered = AtomicBool::new(false);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                let embed = |inputs: &[&str], dims| {
+                    started_tx.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                    first_answered.store(true, Ordering::Relaxed);
+                    fake_embed(inputs, dims)
+                };
+                regen_store(&catalog, "local", "example", config, embed, &cancel, |_| {})
+            });
+            started_rx.recv().unwrap();
+            cancel.store(true, Ordering::Relaxed);
+            let second = sync_or_regen(&catalog, true, |inputs, dims| {
+                assert!(first_answered.load(Ordering::Relaxed));
+                fake_embed(inputs, dims)
+            });
+            assert!(first.join().unwrap().unwrap().cancelled);
+            assert_eq!(second.unwrap().indexed, 1);
+        });
+        assert!(catalog.has_ready_vector_store("local", "example"));
         let _ = fs::remove_dir_all(root);
     }
 

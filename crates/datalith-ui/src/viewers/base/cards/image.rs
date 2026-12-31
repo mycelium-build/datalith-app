@@ -127,11 +127,12 @@ pub(in crate::viewers::base) fn resolve_card_image(
     match card_image_target(source, row, projection_index)? {
         CardImageTarget::External(url) => Some(CardImage::External(url)),
         CardImageTarget::Local(target) => {
-            let relative_candidate = row.path.parent().map_or_else(
-                || root.join(&target),
-                |parent| root.join(parent).join(&target),
-            );
-            if datalith_vault::source::is_file(&relative_candidate) {
+            if let Some(relative_candidate) = datalith_vault::path::resolve_local_image(
+                &root.join(&row.path),
+                &target,
+                Some(root),
+            ) && datalith_vault::source::is_file(&relative_candidate)
+            {
                 return Some(CardImage::Local(relative_candidate));
             }
             resolved

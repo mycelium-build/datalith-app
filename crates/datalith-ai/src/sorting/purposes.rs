@@ -89,9 +89,12 @@ impl Purposes {
         self.entries.get(folder)
     }
 
-    /// All configured folder entries, sorted by vault-relative path.
+    /// Configured visible folders, sorted by vault-relative path.
     pub fn entries(&self) -> impl Iterator<Item = &PurposeEntry> {
-        self.entries.values()
+        self.entries.values().filter(|entry| {
+            datalith_vault::path::visible_relative_path(Path::new(""), Path::new(&entry.path))
+                .is_ok()
+        })
     }
 
     /// The purpose text of one folder, by its vault-relative key.
@@ -129,8 +132,7 @@ impl Purposes {
     /// Vault-relative paths of all folders marked as inbox folders.
     #[must_use]
     pub fn inbox_folders(&self) -> Vec<&str> {
-        self.entries
-            .values()
+        self.entries()
             .filter(|entry| entry.inbox)
             .map(|entry| entry.path.as_str())
             .collect()
@@ -139,8 +141,7 @@ impl Purposes {
     /// Vault-relative paths of all folders marked as excluded.
     #[must_use]
     pub fn excluded_folders(&self) -> Vec<&str> {
-        self.entries
-            .values()
+        self.entries()
             .filter(|entry| entry.exclude)
             .map(|entry| entry.path.as_str())
             .collect()
@@ -438,6 +439,18 @@ mod tests {
 
         assert!(store.entries.is_empty());
         assert_eq!(store.text("projects"), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn hidden_inboxes_are_not_listed_but_survive_other_edits() {
+        let root = vault("hidden");
+        Purposes::set_inbox(&root, "notes/.inbox", true).unwrap();
+        Purposes::set(&root, "notes", "Visible").unwrap();
+        let store = Purposes::load(&root).unwrap();
+        assert_eq!(store.inbox_folders(), Vec::<&str>::new());
+        assert_eq!(store.entries().count(), 1);
+        assert!(store.entries.contains_key("notes/.inbox"));
         fs::remove_dir_all(root).unwrap();
     }
 

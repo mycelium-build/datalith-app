@@ -4,8 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Error, Result, ensure};
 
 use crate::catalog::VaultCatalog;
 use crate::db::{remove_db_files, remove_sidecars, run_scoped};
@@ -22,6 +23,19 @@ use super::store::{
 /// Matches `AiClient::MAX_EMBED_BATCH_SIZE` so multi-note vaults batch cleanly.
 const EMBED_BATCH_CHUNKS: usize = 32;
 
+static TEMP_DB_LOCK: Mutex<()> = Mutex::new(());
+
+/// Attached by the embedding callback when the provider refuses the input itself.
+/// Sync then skips the refused notes. Any other error stops the job.
+#[derive(Debug)]
+pub struct RejectedInput;
+
+impl std::fmt::Display for RejectedInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The embedding provider rejected the input")
+    }
+}
+
 /// Progress snapshot reported during incremental sync or regeneration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SyncProgress {
@@ -35,6 +49,8 @@ pub struct SyncStats {
     pub store_id: String,
     pub indexed: usize,
     pub skipped: usize,
+    /// Notes the provider refused. Sync leaves them out of search until they change.
+    pub rejected: usize,
     pub pruned: usize,
     pub chunks: usize,
     pub dimensions: usize,
@@ -72,7 +88,7 @@ where
 {
     let root = catalog.root();
     let id = store_id(provider, model_id);
-    let searchable = collect_searchable_docs(catalog);
+    let searchable = collect_searchable_docs(catalog)?;
 
     run_scoped("vectors-sync", move || {
         let store = catalog.vector_stores_cache().open_or_create(&root, &id)?;
@@ -142,6 +158,7 @@ where
 /// Writes into `<store_id>.db.tmp` over a single open connection, checkpoints WAL,
 /// and renames over `<store_id>.db`.
 /// On error or cancellation the temporary database is removed and the live DB stays untouched.
+/// If no live DB exists, an error publishes the finished batches and the next sync adds the rest.
 ///
 /// # Errors
 ///
@@ -159,6 +176,7 @@ where
     F: Fn(&[&str], Option<usize>) -> Result<Vec<Vec<f32>>> + Send,
     P: FnMut(SyncProgress) + Send,
 {
+    let _guard = TEMP_DB_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let config = config.normalized();
     let root = catalog.root();
     let id = store_id(provider, model_id);
@@ -166,12 +184,13 @@ where
     let tmp_path = temp_db_path(&final_path);
     remove_db_files(&tmp_path)?;
 
-    let searchable = collect_searchable_docs(catalog);
+    let searchable = collect_searchable_docs(catalog)?;
     let (pending, _) = collect_dirty_documents(&root, &searchable, &HashMap::new(), config);
 
+    let is_first_build = !final_path.exists();
     let tmp_for_worker = tmp_path.clone();
     let id_for_worker = id.clone();
-    let build_result: Result<SyncStats> = run_scoped("vectors-regen", move || {
+    let build_result: Result<_> = run_scoped("vectors-regen", move || {
         let store = pollster::block_on(VectorStore::open_or_create(&tmp_for_worker))?;
         let init = StoreInit {
             store_id: &id_for_worker,
@@ -183,29 +202,39 @@ where
             store_id: id_for_worker.clone(),
             ..SyncStats::default()
         };
+        let mut interrupted = None;
         if pending.is_empty() {
             on_progress(SyncProgress { done: 0, total: 0 });
             pollster::block_on(store.ensure_meta(&init, 0))?;
             stats.dimensions = pollster::block_on(store.read_meta())?.map_or(0, |m| m.dimensions);
-        } else {
-            embed_and_write_batches(
-                &store,
-                &init,
-                pending,
-                &embed,
-                cancel,
-                &mut on_progress,
-                &mut stats,
-            )?;
+        } else if let Err(error) = embed_and_write_batches(
+            &store,
+            &init,
+            pending,
+            &embed,
+            cancel,
+            &mut on_progress,
+            &mut stats,
+        ) {
+            if !is_first_build || stats.indexed == 0 {
+                return Err(error);
+            }
+            interrupted = Some(error);
         }
         if !stats.cancelled {
+            ensure!(
+                stats.rejected <= stats.indexed || (is_first_build && stats.indexed > 0),
+                "The provider rejected {} note(s) and accepted {}. Reduce the chunk size or check the embedding model",
+                stats.rejected,
+                stats.indexed
+            );
             pollster::block_on(store.checkpoint())?;
         }
-        Ok(stats)
+        Ok((stats, interrupted))
     })?;
 
-    let stats = match build_result {
-        Ok(stats) => stats,
+    let (stats, interrupted) = match build_result {
+        Ok(built) => built,
         Err(error) => {
             let _ = remove_db_files(&tmp_path);
             return Err(error);
@@ -231,7 +260,7 @@ where
     // Remove stale WAL/SHM sidecars from the replaced DB only after the rename succeeds.
     remove_sidecars(&final_path);
     catalog.evict_vector_store(&id);
-    Ok(stats)
+    interrupted.map_or(Ok(stats), Err)
 }
 
 fn collect_dirty_documents(
@@ -311,51 +340,95 @@ where
             }
         }
 
-        let inputs: Vec<&str> = batch
-            .iter()
-            .flat_map(|doc| doc.chunks.iter().map(|chunk| chunk.embed_text.as_str()))
-            .collect();
-        let vectors = embed(&inputs, init.config.requested_dimensions)?;
-        ensure!(
-            vectors.len() == inputs.len(),
-            "Embedder returned {} vectors for {} chunks",
-            vectors.len(),
-            inputs.len()
-        );
-
-        let mut vec_iter = vectors.into_iter();
-        let mut to_write = Vec::with_capacity(batch.len());
-        for doc in &batch {
-            let mut pairs = Vec::with_capacity(doc.chunks.len());
-            for chunk in &doc.chunks {
-                let vector = vec_iter
-                    .next()
-                    .ok_or_else(|| anyhow!("Missing embedding vector for {}", doc.relative_path))?;
-                pairs.push((chunk.clone(), vector));
-            }
-            to_write.push(EmbeddedDocument {
-                relative_path: doc.relative_path.as_str(),
-                meta: doc.meta,
-                chunks: pairs,
-            });
+        let mut embedded = embed_documents(&batch, init, embed);
+        if embedded.as_ref().is_err_and(Error::is::<RejectedInput>) {
+            embedded = embed_one_by_one(&batch, init, embed);
         }
+        if cancel.load(Ordering::Relaxed) {
+            stats.cancelled = true;
+            break;
+        }
+        let to_write = embedded?;
 
         let dims = pollster::block_on(store.upsert_documents(init, &to_write))?;
-        let batch_docs = batch.len();
-        stats.indexed = stats.indexed.saturating_add(batch_docs);
-        stats.chunks = stats.chunks.saturating_add(batch_chunks);
+        for doc in &to_write {
+            if doc.chunks.is_empty() {
+                stats.rejected = stats.rejected.saturating_add(1);
+            } else {
+                stats.indexed = stats.indexed.saturating_add(1);
+            }
+            stats.chunks = stats.chunks.saturating_add(doc.chunks.len());
+        }
         if dims > 0 {
             stats.dimensions = dims;
         }
-        done = done.saturating_add(batch_docs);
+        done = done.saturating_add(batch.len());
         on_progress(SyncProgress { done, total });
     }
     Ok(())
 }
 
-fn collect_searchable_docs(catalog: &VaultCatalog) -> Vec<(PathBuf, StoredDocMeta)> {
-    catalog
-        .document_stats()
+fn embed_documents<'a, F>(
+    docs: &'a [PendingDocument],
+    init: &StoreInit<'_>,
+    embed: &F,
+) -> Result<Vec<EmbeddedDocument<'a>>>
+where
+    F: Fn(&[&str], Option<usize>) -> Result<Vec<Vec<f32>>>,
+{
+    let inputs: Vec<&str> = docs
+        .iter()
+        .flat_map(|doc| doc.chunks.iter().map(|chunk| chunk.embed_text.as_str()))
+        .collect();
+    let vectors = embed(&inputs, init.config.requested_dimensions)?;
+    ensure!(
+        vectors.len() == inputs.len(),
+        "Embedder returned {} vectors for {} chunks",
+        vectors.len(),
+        inputs.len()
+    );
+    let mut vectors = vectors.into_iter();
+    Ok(docs
+        .iter()
+        .map(|doc| EmbeddedDocument {
+            relative_path: &doc.relative_path,
+            meta: doc.meta,
+            chunks: doc.chunks.iter().cloned().zip(&mut vectors).collect(),
+        })
+        .collect())
+}
+
+fn embed_one_by_one<'a, F>(
+    docs: &'a [PendingDocument],
+    init: &StoreInit<'_>,
+    embed: &F,
+) -> Result<Vec<EmbeddedDocument<'a>>>
+where
+    F: Fn(&[&str], Option<usize>) -> Result<Vec<Vec<f32>>>,
+{
+    embed(&["test"], init.config.requested_dimensions)
+        .context("Could not embed a test input. Check the embedding model and its dimensions")?;
+    let mut embedded = Vec::with_capacity(docs.len());
+    for doc in docs {
+        match embed_documents(std::slice::from_ref(doc), init, embed) {
+            Ok(accepted) => embedded.extend(accepted),
+            Err(error) if error.is::<RejectedInput>() => {
+                eprintln!("Skipping note {}: {error:#}", doc.relative_path);
+                embedded.push(EmbeddedDocument {
+                    relative_path: &doc.relative_path,
+                    meta: doc.meta,
+                    chunks: Vec::new(),
+                });
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(embedded)
+}
+
+fn collect_searchable_docs(catalog: &VaultCatalog) -> Result<Vec<(PathBuf, StoredDocMeta)>> {
+    Ok(catalog
+        .document_stats()?
         .into_iter()
         .filter(|(path, _, _)| catalog.is_searchable(path))
         .map(|(path, size_bytes, modified_ns)| {
@@ -367,7 +440,7 @@ fn collect_searchable_docs(catalog: &VaultCatalog) -> Vec<(PathBuf, StoredDocMet
                 },
             )
         })
-        .collect()
+        .collect())
 }
 
 fn relative_path_text(root: &Path, path: &Path) -> Option<String> {

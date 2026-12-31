@@ -8,9 +8,11 @@
 mod openai;
 mod systemone;
 
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Error, Result, bail, ensure};
+use datalith_vault::vectors::RejectedInput;
 
 use crate::common::config::{ApiKind, ResolvedModel};
 use crate::common::decision::{Choice, DecisionModel, Question};
@@ -24,6 +26,8 @@ pub const EMBEDDING_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Maximum number of text inputs sent in a single `/embeddings` request.
 const MAX_EMBED_BATCH_SIZE: usize = 32;
+
+const RETRY_DELAYS_SECS: [u64; 5] = [1, 2, 4, 8, 16];
 
 /// Endpoint path for `OpenAI`-compatible embedding requests.
 const EMBEDDING_PATH: &str = "/embeddings";
@@ -76,6 +80,33 @@ impl AiClient {
             ApiKind::SystemOne => systemone::decision_request(&self.model, question),
             ApiKind::OpenAi => openai::decision_request(&self.model, question),
         }
+    }
+
+    pub(crate) fn embed_batch_with_retries(
+        &self,
+        inputs: &[&str],
+        dimensions: Option<usize>,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<Vec<f32>>> {
+        let mut vectors = Vec::with_capacity(inputs.len());
+        for request in inputs.chunks(MAX_EMBED_BATCH_SIZE) {
+            let mut delays = RETRY_DELAYS_SECS.into_iter().map(Duration::from_secs);
+            vectors.extend(loop {
+                ensure!(!cancel.load(Ordering::Relaxed), "Embedding cancelled");
+                let result = self.embed_batch(request, dimensions);
+                if !result.as_ref().is_err_and(should_retry) {
+                    break result?;
+                }
+                let Some(delay) = delays.next() else {
+                    break result?;
+                };
+                let start = Instant::now();
+                while start.elapsed() < delay && !cancel.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            });
+        }
+        Ok(vectors)
     }
 
     /// Send a JSON `POST` request to `path` under the provider's base URL and parse the JSON body.
@@ -135,7 +166,12 @@ impl EmbeddingModel for AiClient {
         let mut expected_dims = dimensions;
         for chunk in inputs.chunks(MAX_EMBED_BATCH_SIZE) {
             let body = openai::embedding_request(&self.model, chunk, dimensions)?;
-            let response = self.post_json(EMBEDDING_PATH, body)?;
+            let response = self.post_json(EMBEDDING_PATH, body).map_err(|error| {
+                match error.downcast_ref() {
+                    Some(ureq::Error::StatusCode(400 | 413 | 422)) => error.context(RejectedInput),
+                    _ => error,
+                }
+            })?;
             let vectors = openai::embedding_vectors(response, chunk.len(), expected_dims)?;
             if expected_dims.is_none()
                 && let Some(first) = vectors.first()
@@ -147,3 +183,18 @@ impl EmbeddingModel for AiClient {
         Ok(all_vectors)
     }
 }
+
+fn should_retry(error: &Error) -> bool {
+    match error.downcast_ref() {
+        Some(ureq::Error::StatusCode(code)) => matches!(code, 408 | 429 | 500..=599),
+        Some(ureq::Error::Io(error)) => error.kind() != std::io::ErrorKind::ConnectionRefused,
+        // ureq reports a timeout while it reads the body as `Other`.
+        Some(ureq::Error::Json(error)) => error
+            .io_error_kind()
+            .is_some_and(|kind| kind != std::io::ErrorKind::Other),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests;
