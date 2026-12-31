@@ -32,3 +32,4 @@ pub mod vectors;
 pub const DATALITH_DIR_NAME: &str = ".datalith";
 
 pub use catalog::{BaseDocument, BaseQuery, CatalogEvent, CatalogState, SummaryRef, VaultCatalog};
+pub use db::is_database_in_use;

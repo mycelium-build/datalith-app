@@ -386,6 +386,22 @@ pub fn push_window_notification(cx: &mut App, notification: Notification) {
     });
 }
 
+pub(super) fn vault_in_use_until_dropped(window: &mut Window, cx: &mut App) -> Entity<()> {
+    cx.new(|cx| {
+        let id = ("vault-in-use", cx.entity_id());
+        window.push_notification(
+            Notification::info("Vault in use. Waiting for the other process to finish.")
+                .id1::<()>(id)
+                .autohide(false),
+            cx,
+        );
+        cx.on_release_in(window, move |(), window, cx| {
+            window.remove_notification1::<()>(id, cx);
+        })
+        .detach();
+    })
+}
+
 pub fn vault_db_ready() -> Notification {
     Notification::info("Vault DB ready")
 }
