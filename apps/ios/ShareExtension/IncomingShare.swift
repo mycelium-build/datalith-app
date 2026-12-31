@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import UniformTypeIdentifiers
 import UIKit
 #if SHARE_TESTS
@@ -44,11 +45,11 @@ struct IncomingShare {
     let suggested = items.compactMap { $0.attributedTitle?.string }.first ?? ""
     let attributed = items.compactMap { $0.attributedContentText?.string }.first ?? ""
     let text = await sharedText(attributed, providers)
-    if let page = await webPage(providers, suggested: suggested) {
+    if let page = try await webPage(providers, suggested: suggested) {
       guard case .load = page.page, !text.isEmpty, webAddress(text) == nil,
         text != suggested, text != page.title else { return page }
       let content = text.contains(page.text) ? text : text + "\n\n" + page.text
-      return Self(title: page.title, text: content)
+      return Self(title: page.title, text: content, page: page.page)
     }
     if let address = webAddress(text) {
       return link(address, suggested: suggested)
@@ -63,6 +64,17 @@ struct IncomingShare {
     return IncomingShare(title: sharedNoteTitle(title: suggested, content: text), text: text)
   }
 
+  // Until the page loads, a browser title and a selected passage look identical.
+  func includingSelection(from pending: Self) -> Self {
+    guard case let .load(url) = pending.page, case let .captured(properties, content) = page else { return self }
+    let selection = pending.text.replacingOccurrences(of: url.absoluteString, with: "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !selection.isEmpty, selection != properties["title"],
+      sharedNoteTitle(title: selection, content: "") != title else { return self }
+    let quote = selection.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
+    return Self(title: title, text: text, page: .captured(properties: properties, content: quote + "\n\n" + content))
+  }
+
   private static func sharedText(_ attributed: String, _ providers: [NSItemProvider]) async -> String {
     var text = attributed
     for provider in providers {
@@ -73,10 +85,16 @@ struct IncomingShare {
     return text.lowercased().hasPrefix("file:") ? "" : text
   }
 
-  private static func webPage(_ providers: [NSItemProvider], suggested: String) async -> Self? {
+  private static func webPage(_ providers: [NSItemProvider], suggested: String) async throws -> Self? {
+    var failure: Error?
     for provider in providers {
-      if let result = try? await provider.page(), let page = processed(result, suggested: suggested) {
-        return page
+      do {
+        if let result = try await provider.page(), let page = processed(result, suggested: suggested) {
+          return page
+        }
+      } catch {
+        Logger().error("Safari preprocessing failed: \(error.localizedDescription)")
+        failure = error
       }
     }
     for provider in providers {
@@ -85,6 +103,7 @@ struct IncomingShare {
         return Self.link(address, suggested: title)
       }
     }
+    if let failure { throw failure }
     return nil
   }
 
@@ -108,23 +127,35 @@ struct IncomingShare {
   }
 }
 
-private extension NSItemProvider {
+// Safari still vends an NSSecureCoding dictionary. NSDictionary does not
+// conform to NSItemProviderReading, so loadObject cannot request this item.
+private protocol SafariPreprocessing {
+  func hasItemConformingToTypeIdentifier(_ type: String) -> Bool
+  func loadItem(forTypeIdentifier type: String, options: [AnyHashable: Any]?) async throws -> NSSecureCoding
+}
+
+extension NSItemProvider: SafariPreprocessing {}
+
+private extension SafariPreprocessing {
   func page() async throws -> [String: Any]? {
     let type = UTType.propertyList.identifier
     guard hasItemConformingToTypeIdentifier(type) else { return nil }
-    let bytes: Data = try await withCheckedThrowingContinuation { continuation in
-      _ = loadDataRepresentation(for: .propertyList) { data, error in
-        if let data { continuation.resume(returning: data) }
-        else { continuation.resume(throwing: error ?? VaultError.Unavailable) }
+    let item = try await loadItem(forTypeIdentifier: type, options: nil)
+    var info: Any = item
+    if let bytes = item as? Data {
+      info = try PropertyListSerialization.propertyList(from: bytes, format: nil)
+      if (info as? NSDictionary)?["$archiver"] as? String == "NSKeyedArchiver" {
+        info = try NSKeyedUnarchiver.unarchivedObject(
+          ofClasses: [NSDictionary.self, NSString.self], from: bytes
+        ) as Any
       }
     }
-    // Safari sends the preprocessing result as an archived dictionary.
-    let info = try NSKeyedUnarchiver.unarchivedObject(
-      ofClasses: [NSDictionary.self, NSString.self], from: bytes
-    ) as? [String: Any]
-    return info?[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any]
+    guard let dictionary = info as? NSDictionary else { throw VaultError.Unavailable }
+    return dictionary[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: Any]
   }
+}
 
+private extension NSItemProvider {
   func link() async throws -> URL? {
     try await object(NSURL.self) as URL?
   }

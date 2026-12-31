@@ -47,7 +47,7 @@ import SwiftUI
       if case let .load(url) = clip.page {
         defer { readingPage = false }
         if let page = await WebClipper().load(url) {
-          display(page)
+          display(page.includingSelection(from: clip))
         } else {
           item?.page = .linkOnly
         }

@@ -1,13 +1,15 @@
 import Foundation
 import Testing
+import UIKit
+import UniformTypeIdentifiers
 @testable import DatalithDuo
 
 private struct ShareVault {
   let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  var rules: URL { root.appending(path: ".datalith/dev/folders.toml") }
+  var rules: URL { root.appending(path: ".datalith/folders.toml") }
 
   init(folders: [String], rules text: String?) throws {
-    for folder in folders + [".datalith/dev"] {
+    for folder in folders + [".datalith"] {
       try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
     }
     if let text { try Data(text.utf8).write(to: rules) }
@@ -124,5 +126,61 @@ func missingOrInvalidRulesKeepTheUsualFolders(rules: String?) async throws {
   try FileManager.default.createSymbolicLink(at: vault.root.appending(path: "Linked"), withDestinationURL: outside.root)
   #expect(try !provider.isFolder(path: "Linked"))
   #expect(try !provider.isFolder(path: "Linked/Clips"))
-  #expect(throws: VaultError.self) { try provider.read(path: ".datalith/dev/folders.toml") }
+  #expect(throws: VaultError.self) { try provider.read(path: ".datalith/folders.toml") }
+}
+
+private protocol SafariItem {
+  init(item: NSSecureCoding?, typeIdentifier: String?)
+}
+
+extension NSItemProvider: SafariItem {}
+
+@Test(arguments: [false, true])
+func safariSuppliesPreprocessingAsDictionaryOrPropertyList(serialized: Bool) async throws {
+  let result: [String: Any] = ["url": "https://example.org/seed", "title": "Seeds",
+    "properties": ["author": "Camille"], "content": "Keep the soil **moist**."]
+  let info = [NSExtensionJavaScriptPreprocessingResultsKey: result] as NSDictionary
+  let value: NSSecureCoding = serialized
+    ? try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0) as NSData
+    : info
+  let item = NSExtensionItem()
+  let provider: SafariItem.Type = NSItemProvider.self
+  item.attachments = [try #require(provider.init(item: value, typeIdentifier: UTType.propertyList.identifier) as? NSItemProvider)]
+  let share = try await IncomingShare.read([item])
+  guard case let .captured(properties, body) = share.page else { Issue.record("Missing Safari capture"); return }
+  #expect(properties["author"] == "Camille")
+  #expect(body == "Keep the soil **moist**.")
+}
+
+@MainActor @Test(arguments: [false, true])
+func browserTitleDoesNotCancelPageLoading(attributed: Bool) async throws {
+  let url = try #require(URL(string: "https://fr.wikipedia.org/wiki/Jardin"))
+  let title = "Jardin — Wikipédia"
+  let item = NSExtensionItem()
+  item.attachments = [NSItemProvider(object: url as NSURL)]
+  if attributed { item.attributedContentText = NSAttributedString(string: title) }
+  else { item.attachments?.append(NSItemProvider(object: title as NSString)) }
+  let pending = try await IncomingShare.read([item])
+  guard case let .load(address) = pending.page else { Issue.record("Page load discarded"); return }
+  #expect(address == url)
+  let page = IncomingShare(title: title, text: url.absoluteString, page: .captured(properties: [:], content: "Article"))
+  guard case let .captured(_, body) = page.includingSelection(from: pending).page else {
+    Issue.record("Missing capture")
+    return
+  }
+  #expect(body == "Article")
+}
+
+@MainActor @Test func selectedLinesSurvivePageLoading() async throws {
+  let url = try #require(URL(string: "https://example.org/bread"))
+  let item = NSExtensionItem()
+  item.attachments = [NSItemProvider(object: url as NSURL)]
+  item.attributedContentText = NSAttributedString(string: "Fresh bread\nJust baked")
+  let pending = try await IncomingShare.read([item])
+  let page = IncomingShare(title: "Bakery", text: url.absoluteString, page: .captured(properties: [:], content: "Article"))
+  guard case let .captured(_, body) = page.includingSelection(from: pending).page else {
+    Issue.record("Missing capture")
+    return
+  }
+  #expect(body == "> Fresh bread\n> Just baked\n\nArticle")
 }
