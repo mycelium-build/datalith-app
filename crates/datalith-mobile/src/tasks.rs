@@ -1,7 +1,7 @@
 //! Keep line identities through filtering and sorting. Never rewrite unrelated task lines.
 use crate::TextKey;
 use datalith_core::todo_txt::{self, TaskFilter, TaskSort};
-pub use datalith_core::todo_txt::{TaskList, TaskRow, TaskViewOptions};
+pub use datalith_core::todo_txt::{TaskDeadline, TaskList, TaskRow, TaskViewOptions};
 
 #[uniffi::remote(Record)]
 pub struct TaskRow {
@@ -51,6 +51,29 @@ pub fn tasks_collapsed(
     task_view(
         source, filter, priority, sort, reverse, query, collapsed, None,
     )
+}
+
+#[uniffi::remote(Enum)]
+pub enum TaskDeadline {
+    All,
+    Overdue,
+    Today,
+    Week,
+    Month,
+    Later,
+    Undated,
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn task_view_options(
+    project: String,
+    context: String,
+    deadline: TaskDeadline,
+    today: &str,
+    done_last: bool,
+) -> TaskViewOptions {
+    todo_txt::task_view_options(project, context, deadline, today, done_last)
 }
 
 #[uniffi::remote(Record)]

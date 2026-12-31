@@ -520,7 +520,7 @@ mod deletion;
 pub use deletion::*;
 
 mod due;
-pub use due::set_task_due;
+pub use due::{TaskDeadline, set_task_due, task_view_options};
 
 #[cfg(test)]
 mod tests;

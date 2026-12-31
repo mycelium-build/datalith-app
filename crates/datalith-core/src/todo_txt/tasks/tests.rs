@@ -1,4 +1,4 @@
-use super::{TaskFilter, TaskSort, add_task, tasks, toggle_task};
+use super::{TaskDeadline, TaskFilter, TaskSort, add_task, task_view_options, tasks, toggle_task};
 
 #[test]
 fn task_identity_survives_sort_filter_and_round_trip() {
@@ -242,4 +242,51 @@ fn deadlines_and_priority_keep_the_original_task_lines_and_parents() {
         list.rows.iter().map(|r| r.line).collect::<Vec<_>>(),
         [4, 0, 1, 2]
     );
+}
+
+#[test]
+fn task_deadlines_use_the_local_day_and_exclusive_end() {
+    use TaskDeadline::{All, Later, Month, Overdue, Today, Undated, Week};
+    for (preset, from, before, undated) in [
+        (All, "", "", false),
+        (Overdue, "", "2023-12-31", false),
+        (Today, "2023-12-31", "2024-01-01", false),
+        (Week, "2023-12-31", "2024-01-07", false),
+        (Month, "2023-12-01", "2024-01-01", false),
+        (Later, "2024-01-01", "", false),
+        (Undated, "", "", true),
+    ] {
+        let options = task_view_options("+p".into(), "@c".into(), preset, "2023-12-31", true);
+        assert_eq!(
+            (
+                options.due_from.as_str(),
+                options.due_before.as_str(),
+                options.undated
+            ),
+            (from, before, undated),
+            "{preset:?}"
+        );
+        assert_eq!(options.project, "+p");
+        assert_eq!(options.context, "@c");
+        assert!(options.done_last);
+    }
+}
+
+#[test]
+fn task_deadlines_roll_over_february_and_weekends() {
+    use TaskDeadline::{Month, Today, Week};
+    for (preset, today, before) in [
+        (Today, "2024-02-28", "2024-02-29"),
+        (Today, "2024-02-29", "2024-03-01"),
+        (Today, "2025-02-28", "2025-03-01"),
+        (Month, "2024-02-01", "2024-03-01"),
+        (Month, "2100-02-01", "2100-03-01"),
+        (Week, "2024-02-24", "2024-03-02"),
+        (Week, "2026-03-08", "2026-03-15"),
+        (Today, "2025-02-29", ""),
+        (Week, "9999-12-31", ""),
+    ] {
+        let options = task_view_options(String::new(), String::new(), preset, today, false);
+        assert_eq!(options.due_before, before, "{preset:?} on {today}");
+    }
 }
