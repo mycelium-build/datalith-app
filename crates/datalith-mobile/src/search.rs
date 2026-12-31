@@ -1,7 +1,7 @@
 //! Ranked desktop results. Both native text APIs address UTF-16 code units.
 use crate::{Entry, IndexState, MobileCatalog, VaultError, files::entry};
 
-#[derive(Debug, uniffi::Record)]
+#[derive(Debug, PartialEq, Eq, uniffi::Record)]
 pub struct MatchRange {
     pub start: u32,
     pub end: u32,
@@ -149,6 +149,88 @@ impl NameMatches {
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct SearchExcerpt {
+    pub text: String,
+    pub highlights: Vec<MatchRange>,
+}
+
+fn native_ranges(text: &str, ranges: &[std::ops::Range<usize>]) -> Vec<MatchRange> {
+    let offset = |end| u32::try_from(text.get(..end)?.encode_utf16().count()).ok();
+    ranges
+        .iter()
+        .filter_map(|range| {
+            Some(MatchRange {
+                start: offset(range.start)?,
+                end: offset(range.end)?,
+            })
+        })
+        .collect()
+}
+
+/// Leave the raw snippet intact for passage navigation.
+#[uniffi::export]
+#[must_use]
+pub fn readable_search_excerpt(raw: &str, icon: &str, terms: &[String]) -> SearchExcerpt {
+    let (text, ranges) = datalith_vault::search::excerpt::readable(raw, icon, terms);
+    SearchExcerpt {
+        highlights: native_ranges(&text, &ranges),
+        text,
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct SearchCandidate {
+    pub path: String,
+    pub ranked: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SearchPosition {
+    pub previous: Option<u32>,
+    pub incoming: Option<u32>,
+}
+
+/// Inputs are restricted to the current file listing. Keep provisional names
+/// in reading order, replace superseded hits and append new paths in rank order.
+/// Pass an empty previous list for a final ranking.
+#[uniffi::export]
+#[must_use]
+pub fn merge_search_results(
+    previous: &[SearchCandidate],
+    incoming: &[String],
+    ranked: bool,
+) -> Vec<SearchPosition> {
+    use std::collections::{HashMap, HashSet};
+    let mut fresh = HashMap::new();
+    for (index, path) in (0u32..).zip(incoming) {
+        fresh.entry(path).or_insert(index);
+    }
+    let mut seen = HashSet::new();
+    let mut rows = Vec::new();
+    for (index, old) in (0u32..).zip(previous) {
+        if !seen.insert(&old.path) {
+            continue;
+        }
+        let next = fresh.remove(&old.path);
+        if !ranked || !old.ranked || next.is_some() {
+            rows.push(SearchPosition {
+                previous: Some(index),
+                incoming: next.filter(|_| ranked),
+            });
+        }
+    }
+    for path in incoming {
+        if let Some(index) = fresh.remove(path) {
+            rows.push(SearchPosition {
+                previous: None,
+                incoming: Some(index),
+            });
+        }
+    }
+    rows
+}
+
 fn ranked_hits(
     root: &std::path::Path,
     hits: Vec<datalith_vault::search::SearchHit>,
@@ -167,17 +249,7 @@ fn ranked_hits(
     visible
         .into_iter()
         .map(|(path, hit)| {
-            let offset = |end| u32::try_from(hit.snippet.get(..end)?.encode_utf16().count()).ok();
-            let highlights = hit
-                .highlights
-                .iter()
-                .filter_map(|range| {
-                    Some(MatchRange {
-                        start: offset(range.start)?,
-                        end: offset(range.end)?,
-                    })
-                })
-                .collect();
+            let highlights = native_ranges(&hit.snippet, &hit.highlights);
             RankedHit {
                 item: entry(path, false),
                 score: hit.score,
@@ -293,5 +365,77 @@ mod tests {
         assert_eq!(display_score(0.001, 4.0), 1);
         assert_eq!(display_score(0.0, 0.0), 100);
         assert_eq!(display_score(4.0, 3.0), 100);
+    }
+
+    #[test]
+    fn cleaned_highlights_cover_complete_utf16_scalars_and_combining_marks() {
+        use super::{MatchRange, readable_search_excerpt};
+        let result = readable_search_excerpt(
+            "## 🌿 **Été**\tE\u{301}te\u{301} [[X|été]]",
+            "note",
+            &["ETE".into(), "é".into(), "🌿".into(), String::new()],
+        );
+        assert_eq!(result.text, "🌿 Été E\u{301}te\u{301} été");
+        assert_eq!(
+            result.highlights,
+            [
+                MatchRange { start: 0, end: 2 },
+                MatchRange { start: 3, end: 6 },
+                MatchRange { start: 7, end: 12 },
+                MatchRange { start: 13, end: 16 },
+            ]
+        );
+    }
+
+    #[test]
+    fn partial_hits_replace_names_in_place_and_drop_superseded_hits() {
+        use super::{SearchCandidate, SearchPosition, merge_search_results};
+        let row = |path: &str, ranked| SearchCandidate {
+            path: path.into(),
+            ranked,
+        };
+        let pos = |previous, incoming| SearchPosition { previous, incoming };
+        let old = [
+            row("A", false),
+            row("B", false),
+            row("C", true),
+            row("A", false),
+            row("D", true),
+        ];
+        let next = ["D", "E", "A", "A", "F", "E"].map(String::from);
+        assert_eq!(
+            merge_search_results(&old, &next, true),
+            [
+                pos(Some(0), Some(2)),
+                pos(Some(1), None),
+                pos(Some(4), Some(0)),
+                pos(None, Some(1)),
+                pos(None, Some(4)),
+            ]
+        );
+        assert_eq!(
+            merge_search_results(&old, &[], true),
+            [pos(Some(0), None), pos(Some(1), None)]
+        );
+        assert_eq!(
+            merge_search_results(&old, &next, false),
+            [
+                pos(Some(0), None),
+                pos(Some(1), None),
+                pos(Some(2), None),
+                pos(Some(4), None),
+                pos(None, Some(1)),
+                pos(None, Some(4)),
+            ]
+        );
+        assert_eq!(
+            merge_search_results(&[], &next, true),
+            [
+                pos(None, Some(0)),
+                pos(None, Some(1)),
+                pos(None, Some(2)),
+                pos(None, Some(4)),
+            ]
+        );
     }
 }
