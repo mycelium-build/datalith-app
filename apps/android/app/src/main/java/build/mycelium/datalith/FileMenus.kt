@@ -8,6 +8,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
@@ -99,19 +100,21 @@ fun MenuRow(label: String, icon: String, click: () -> Unit) {
 @Composable
 fun FileDialog(files: FileCommands) {
     val close = { files.dialog = null }
+    RejectFeedback(files.dialog?.error)
     when (val dialog = files.dialog) {
-        is FileCommand.Create -> NameDialog(when (dialog.kind) {
+        is FileCommand.Create -> NameDialog(dialog, when (dialog.kind) {
             TextKey.NEW_NOTE -> "New Note"
             TextKey.NEW_TASKS -> "New Todo"
             TextKey.NEW_BASE -> "New Base"
             else -> "New Folder"
         }, "", close) { files.create(dialog, it) }
-        is FileCommand.Rename -> NameDialog("Rename", dialog.entry.title, close) {
+        is FileCommand.Rename -> NameDialog(dialog, "Rename", dialog.entry.title, close) {
             files.relocate(dialog.entry, name = it)
         }
         is FileCommand.Move -> Unit
         is FileCommand.Delete -> AlertDialog(onDismissRequest = close,
             title = { Text("Delete “${dialog.entry.title}”?") },
+            text = { dialog.error?.let { FileError(it) } },
             confirmButton = { TextButton({ files.delete(dialog.entry, confirmed = true) }) { Text("Delete", color = colors.danger.readableOn(colors.surfaceControl)) } },
             dismissButton = { TextButton(close) { Text("Cancel") } })
         null -> Unit
@@ -119,22 +122,30 @@ fun FileDialog(files: FileCommands) {
 }
 
 @Composable
-private fun NameDialog(title: String, before: String, close: () -> Unit, submit: (String) -> Unit) {
+fun FileError(message: String) {
+    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = styles.caption, color = colors.danger.readableOn(colors.surfaceControl))
+}
+
+@Composable
+private fun NameDialog(dialog: FileCommand, title: String, before: String, close: () -> Unit, submit: (String) -> Unit) {
     var input by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(before,
         selection = androidx.compose.ui.text.TextRange(0, before.length))) }
     val name = input.text
     val focus = remember { FocusRequester() }
-    val error = invalidNameText(name)
-    val valid = error == null && name != before
+    val invalid = invalidNameText(name)
+    val error = if (name.isEmpty()) null else invalid ?: dialog.error
+    val valid = invalid == null && name != before
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         LaunchedEffect(Unit) { focus.requestFocus() }
-        Column {
-            TextField(input, { input = it }, Modifier.focusRequester(focus), singleLine = true,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (valid) submit(name) }),
-                label = { Text("Name") }, shape = MaterialTheme.shapes.medium, colors = findColors(colors.surface))
-            if (name.isNotEmpty() && error != null) Text(error, style = styles.caption, color = colors.danger.readableOn(colors.surfaceControl))
-        }
+        TextField(input, {
+            if (name != it.text) dialog.error = null
+            input = it
+        }, Modifier.focusRequester(focus), singleLine = true,
+            isError = error != null, supportingText = error?.let { { FileError(it) } },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (valid) submit(name) }),
+            label = { Text("Name") }, shape = MaterialTheme.shapes.medium, colors = findColors(colors.surface))
     }, confirmButton = {
         TextButton(onClick = { submit(name) }, enabled = valid) { Text("Confirm") }
     }, dismissButton = { TextButton(close) { Text("Cancel") } })

@@ -30,7 +30,7 @@ fun FileTree(folder: Folder, active: String?, choose: () -> Unit, navigate: (Ent
     val files = LocalFiles.current
     val moving = files.dialog as? FileCommand.Move
     if (moving != null) {
-        DestinationTree(files, moving.entry)
+        DestinationTree(files, moving)
         return
     }
     val expanded = folder.ui.expanded.toSet()
@@ -137,7 +137,8 @@ private fun FileRow(entry: Entry, expanded: Boolean, active: Boolean, hold: () -
 }
 
 @Composable
-private fun DestinationTree(files: FileCommands, entry: Entry) {
+private fun DestinationTree(files: FileCommands, move: FileCommand.Move) {
+    val entry = move.entry
     val folder = files.folder
     val expanded = remember(entry) {
         mutableStateSetOf<String>().apply {
@@ -150,6 +151,10 @@ private fun DestinationTree(files: FileCommands, entry: Entry) {
     }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<String?>(null) }
+    fun select(path: String) {
+        move.error = null
+        selected = path
+    }
     val visible = remember(query, expanded.toSet(), folder.entries) {
         val rows = if (query.isBlank()) folder.rows(expanded) else folder.entries
         rows.filter { it.folder && it.title.contains(query.trim(), true) }
@@ -165,6 +170,7 @@ private fun DestinationTree(files: FileCommands, entry: Entry) {
                 selected?.let { files.relocate(entry, parent = it) }
             }
         }
+        move.error?.let { FileError(it) }
         ListWithControls(Modifier.weight(1f).fillMaxWidth().padding(top = Tokens.fib8), controls = {
             val surface = if (colors.dark) colors.surfaceControl else colors.surface
             TextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = Tokens.fib8), placeholder = { Text("Find a folder") },
@@ -174,14 +180,14 @@ private fun DestinationTree(files: FileCommands, entry: Entry) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
                 if (folder.name.contains(query.trim(), true)) item {
                     DestinationRow("", folder.name, entry.parent.isNotEmpty(), selected == "", false, false,
-                        query.isNotBlank(), { selected = "" }, {})
+                        query.isNotBlank(), { select("") }, {})
                 }
                 items(visible, key = { it.path }) { row ->
                     val path = row.path
                     val enabled = path != entry.parent && path != entry.path && !path.startsWith(entry.path + "/")
                     DestinationRow(path, row.title, enabled, selected == path, path in expanded,
                         folder.children[path].orEmpty().any { it.folder }, query.isNotBlank(),
-                        { selected = path; expanded.add(path) },
+                        { select(path); expanded.add(path) },
                         { if (!expanded.remove(path)) expanded.add(path) })
                 }
             }

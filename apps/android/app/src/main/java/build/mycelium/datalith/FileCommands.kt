@@ -10,11 +10,13 @@ import androidx.compose.runtime.*
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
 
-sealed interface FileCommand {
-    data class Create(val parent: String, val kind: TextKey) : FileCommand
-    data class Rename(val entry: Entry) : FileCommand
-    data class Move(val entry: Entry) : FileCommand
-    data class Delete(val entry: Entry) : FileCommand
+sealed class FileCommand {
+    var error by mutableStateOf<String?>(null)
+
+    class Create(val parent: String, val kind: TextKey) : FileCommand()
+    class Rename(val entry: Entry) : FileCommand()
+    class Move(val entry: Entry) : FileCommand()
+    class Delete(val entry: Entry) : FileCommand()
 }
 
 val LocalFiles = staticCompositionLocalOf<FileCommands> { error("Folder not open") }
@@ -39,6 +41,8 @@ class FileCommands(
 
     private fun perform(action: suspend () -> Unit) {
         if (busy) return
+        val prompt = dialog
+        prompt?.error = null
         busy = true
         scope.launch {
             try {
@@ -48,7 +52,8 @@ class FileCommands(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notifyUser(e.vaultMessage())
+                if (prompt != null && dialog === prompt) prompt.error = e.vaultMessage()
+                else notifyUser(e.vaultMessage())
             } finally {
                 busy = false
             }
