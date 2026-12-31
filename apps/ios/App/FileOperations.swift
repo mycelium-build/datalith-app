@@ -16,23 +16,11 @@ struct FileOperations: ViewModifier {
   let newTab: (Entry) -> Void
   let complete: (FileChange.Result, [NoteTabs.Closed]) -> Void
 
-  private enum Prompt: Identifiable {
-    case name(String, TextKey)
-    case move(Entry)
-    case share(URL)
-    var id: String {
-      switch self {
-      case .name: "name"
-      case .move: "move"
-      case .share: "share"
-      }
-    }
-  }
-
   @State private var commands = FileCommands()
-  @State private var prompt: Prompt?
+  @State private var moving: Entry?
+  @State private var sharing: ShareFile?
   @State private var refusal: String?
-  @State private var renaming: Entry?
+  @State private var naming: FileNamePrompt?
   @State private var newName = ""
   @State private var removing: Entry?
   @State private var busy = false
@@ -61,19 +49,33 @@ struct FileOperations: ViewModifier {
       .environment(\.fileCommands, commands.update(readOnly: folder.readOnly, perform: perform))
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
-      .sheet(item: $prompt, onDismiss: { refusal = nil }, content: dialog)
-      .alert("Rename", isPresented: Binding(
-        get: { renaming != nil }, set: { if !$0 { renaming = nil } }
-      ), presenting: renaming) { entry in
+      .sheet(isPresented: Binding(
+        get: { moving != nil }, set: { if !$0 { moving = nil } }
+      ), onDismiss: { refusal = nil }) {
+        if let moving {
+          DestinationPicker(folder: folder, entry: moving, waiting: busy, refusal: $refusal) {
+            execute(.move(moving, $0))
+          }
+        }
+      }
+      .popover(item: $sharing) { file in
+        file.onDisappear {
+          if folder.provider.embedded != nil { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
+          else { shared() }
+        }
+      }
+      .alert(naming?.title ?? "", isPresented: Binding(
+        get: { naming != nil }, set: { if !$0 { naming = nil } }
+      ), presenting: naming) { action in
         TextField("Name", text: $newName).autocorrectionDisabled()
         Button("Cancel", role: .cancel) {}
-        Button("Rename") {
-          if newName != entry.title { execute(.rename(entry, newName)) }
+        Button(action.confirmation) {
+          if let change = action.change(newName) { execute(change) }
         }
         .keyboardShortcut(.defaultAction)
         .disabled(invalidNameText(name: newName) != nil)
       } message: { _ in
-        if let reason = invalidNameText(name: newName) { Text(reason) }
+        if !newName.isEmpty, let reason = invalidNameText(name: newName) { Text(reason) }
       }
       .alert("Delete “\(removing?.title ?? "")”?", isPresented: Binding(
         get: { removing != nil }, set: { if !$0 { removing = nil } }
@@ -96,31 +98,6 @@ struct FileOperations: ViewModifier {
   private func show(_ text: String, undo: FileChange? = nil, closed: [NoteTabs.Closed] = [], error: Bool = false) {
     if notices.count == 3 { notices.removeFirst() }
     notices.append(FileNotice(text: text, undo: undo, closed: closed, error: error))
-  }
-
-  @ViewBuilder private func dialog(_ item: Prompt) -> some View {
-    switch item {
-    case .name(let parent, let kind):
-      let form = NamePrompt(kind: kind, waiting: busy, refusal: $refusal) { name in
-        execute(.create(parent, kind, name))
-      }
-      .presentationBackground(Colors.surface)
-      if layout.tablet {
-        form.frame(idealWidth: Tokens.popover, maxWidth: Tokens.popover, maxHeight: .infinity, alignment: .top)
-          .presentationSizing(.fitted)
-      } else {
-        form.presentationDetents([.height(195), .medium])
-      }
-    case .move(let entry):
-      DestinationPicker(folder: folder, entry: entry, waiting: busy, refusal: $refusal) {
-        execute(.move(entry, $0))
-      }
-    case .share(let url):
-      ShareFile(url: url).onDisappear {
-        if folder.provider.embedded != nil { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        else { shared() }
-      }
-    }
   }
 
   private func perform(_ command: FileCommand) {
@@ -154,11 +131,13 @@ struct FileOperations: ViewModifier {
 
   private func run(_ command: FileCommand) {
     switch command {
-    case .create(let parent, let kind): prompt = .name(parent, kind)
+    case .create(let parent, let kind):
+      newName = ""
+      naming = .create(parent, kind)
     case .rename(let entry):
       newName = entry.title
-      renaming = entry
-    case .move(let entry): prompt = .move(entry)
+      naming = .rename(entry)
+    case .move(let entry): moving = entry
     case .duplicate(let entry): execute(.duplicate(entry))
     case .newTab(let entry): newTab(entry)
     case .share(let entry): share(entry)
@@ -204,7 +183,7 @@ struct FileOperations: ViewModifier {
 
   private func share(_ entry: Entry) {
     guard folder.provider.embedded != nil else {
-      prompt = .share(folder.root.appending(path: entry.path))
+      sharing = ShareFile(url: folder.root.appending(path: entry.path))
       return
     }
     do {
@@ -212,13 +191,13 @@ struct FileOperations: ViewModifier {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let url = directory.appending(path: (entry.path as NSString).lastPathComponent)
       try folder.provider.read(path: entry.path).write(to: url)
-      prompt = .share(url)
+      sharing = ShareFile(url: url)
     } catch { show("This file couldn’t be shared.", error: true) }
   }
 
   private func execute(_ operation: FileChange, undoing notice: FileNotice? = nil) {
     // The editor explains why it could not save. Leave it in view.
-    afterEditing({ prompt = nil }) { commit(operation, undoing: notice) }
+    afterEditing({ moving = nil }) { commit(operation, undoing: notice) }
   }
 
   private func commit(_ operation: FileChange, undoing notice: FileNotice?) {
@@ -233,12 +212,12 @@ struct FileOperations: ViewModifier {
         let result = try await Task.detached { [folder, opened] in
           try operation.execute(in: folder, opened: opened)
         }.value
-        prompt = nil
+        moving = nil
         report(operation, result, undoing: notice)
         complete(result, closed)
       } catch {
         let message = (error as? VaultError ?? .Unavailable).message
-        if prompt == nil { show(message, error: true) } else { refuse(message) }
+        if moving == nil { show(message, error: true) } else { refuse(message) }
       }
     }
   }
@@ -272,58 +251,34 @@ struct FileOperations: ViewModifier {
   }
 }
 
-private struct NamePrompt: View {
-  let kind: TextKey
-  let waiting: Bool
-  @Binding var refusal: String?
-  let submit: (String) -> Void
-  @Environment(\.dismiss) private var dismiss
-  @FocusState private var focused: Bool
-  @State private var name = ""
+enum FileNamePrompt {
+  case create(String, TextKey)
+  case rename(Entry)
 
-  private var title: LocalizedStringKey {
-    switch kind {
-    case .newFolder: "New Folder"
-    case .newNote: "New Note"
-    case .newBase: "New Base"
-    case .newTasks: "New Todo"
-    default: "New File"
+  var title: LocalizedStringKey {
+    switch self {
+    case .rename: "Rename"
+    case .create(_, .newFolder): "New Folder"
+    case .create(_, .newNote): "New Note"
+    case .create(_, .newBase): "New Base"
+    case .create(_, .newTasks): "New Task List"
+    case .create: "New File"
     }
   }
 
-  var body: some View {
-    VStack(spacing: Tokens.fib13) {
-      HStack(spacing: Tokens.fib8) {
-        Button { dismiss() } label: { PixelIcon(.close) }
-          .buttonStyle(RoundControl(.inner))
-          .accessibilityLabel("Cancel")
-        Text(title).textStyle(.uiStrong).frame(maxWidth: .infinity)
-        Button(action: confirm) { PixelIcon(.check) }
-          .buttonStyle(RoundControl(.inner, prominent: true))
-          .accessibilityLabel("Confirm")
-          .disabled(waiting || invalidNameText(name: name) != nil)
-      }
-      TextField("Name", text: $name)
-        .focused($focused)
-        .autocorrectionDisabled()
-        .onSubmit(confirm)
-        .padding(.horizontal, Tokens.fib13)
-        .frame(minHeight: Tokens.rowIos)
-        .background(Colors.surfaceControl, in: .capsule)
-      if !name.isEmpty, let reason = invalidNameText(name: name) ?? refusal {
-        Text(reason).textStyle(.uiSecondary).foregroundStyle(Colors.danger)
-      }
+  var confirmation: LocalizedStringKey {
+    switch self {
+    case .create: "Create"
+    case .rename: "Rename"
     }
-    .padding(Tokens.marginIos)
-    .onChange(of: name) { refusal = nil }
-    .onAppear { focused = true }
   }
 
-  private func confirm() {
-    focused = true
-    // The field can call an outdated copy of this view. Only `commit` knows whether a change is running.
-    guard invalidNameText(name: name) == nil else { return }
-    submit(name)
+  func change(_ name: String) -> FileChange? {
+    guard invalidNameText(name: name) == nil else { return nil }
+    switch self {
+    case let .create(parent, kind): return .create(parent, kind, name)
+    case .rename(let entry): return name == entry.title ? nil : .rename(entry, name)
+    }
   }
 }
 
@@ -448,7 +403,8 @@ private struct DestinationPicker: View {
   }
 }
 
-private struct ShareFile: UIViewControllerRepresentable {
+private struct ShareFile: UIViewControllerRepresentable, Identifiable {
+  var id: URL { url }
   let url: URL
 
   func makeUIViewController(context: Context) -> UIActivityViewController {

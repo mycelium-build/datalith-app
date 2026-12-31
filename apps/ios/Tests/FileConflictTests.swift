@@ -231,3 +231,18 @@ import Testing
   #expect(try await passes { try FileManager.default.removeItem(at: file) })
   #expect(directory.current.files.isEmpty)
 }
+
+@Test func quickCreationKeepsTheParentAndKindAndRejectsBadNames() {
+  for kind in [TextKey.newFolder, .newNote, .newBase, .newTasks] {
+    let prompt = FileNamePrompt.create("Garden", kind)
+    #expect(prompt.change("") == nil)
+    #expect(prompt.change("../Plants") == nil)
+    guard case let .create(parent, selected, name) = prompt.change("Plants") else {
+      Issue.record("Missing creation for \(kind)")
+      continue
+    }
+    #expect(parent == "Garden")
+    #expect(selected == kind)
+    #expect(name == "Plants")
+  }
+}
