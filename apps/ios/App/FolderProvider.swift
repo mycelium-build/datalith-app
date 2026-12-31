@@ -5,8 +5,7 @@ import Synchronization
 final class FolderProvider: DocumentProvider {
   static let documentationRoot = URL.cachesDirectory.appending(path: "Documentation")
   private let root: URL
-  let inICloud: Bool
-  let local: Bool
+  let inICloud, local: Bool
   var external: Bool { inICloud || !local }
   private let downloadRequired: @Sendable (URL, URLResourceValues) throws -> Bool
   let listing = Mutex<(@Sendable ([DocumentInfo]) throws -> Void)?>(nil)
@@ -41,16 +40,20 @@ final class FolderProvider: DocumentProvider {
   deinit { if scoped { root.stopAccessingSecurityScopedResource() } }
 
   func list() throws -> [DocumentInfo] {
-    if embedded != nil {
-      return documentationPaths().map { DocumentInfo(path: $0, folder: false) }
-    }
+    if embedded != nil { return documentationPaths().map { DocumentInfo(path: $0, folder: false) } }
     let publish = listing.withLock { value in defer { value = nil }; return value }
     let entries = try coordinatedRead(root, options: external ? .immediatelyAvailableMetadataOnly : []) {
       try self.documents(in: $0, prefix: "", publish: publish)
     }
-    let missing = entries.filter { !$0.available }
-    unavailable.withLock { $0 = missing }
+    unavailable.withLock { $0 = entries.filter { !$0.available } }
     return entries
+  }
+
+  func listChildren(parent: String) throws -> [DocumentInfo] {
+    let directory = parent.isEmpty ? root : try location(parent)
+    return try coordinatedRead(directory, options: external ? .immediatelyAvailableMetadataOnly : []) {
+      try self.documents(in: $0, prefix: parent.isEmpty ? "" : parent + "/", publish: nil, recursive: false)
+    }
   }
 
   func read(path: String) throws -> Data {
@@ -74,11 +77,8 @@ final class FolderProvider: DocumentProvider {
 
   func create(path: String, folder: Bool, data: Data) throws {
     try change(path, options: []) { file in
-      if folder {
-        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
-      } else {
-        try data.write(to: file, options: .withoutOverwriting)
-      }
+      if folder { try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false) }
+      else { try data.write(to: file, options: .withoutOverwriting) }
     }
   }
 
@@ -142,7 +142,7 @@ final class FolderProvider: DocumentProvider {
     catch { throw error as? VaultError ?? VaultError.Unavailable }
   }
 
-  private func documents(in directory: URL, prefix: String, publish: (@Sendable ([DocumentInfo]) throws -> Void)?) throws -> [DocumentInfo] {
+  private func documents(in directory: URL, prefix: String, publish: (@Sendable ([DocumentInfo]) throws -> Void)?, recursive: Bool = true) throws -> [DocumentInfo] {
     let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
     var found: [DocumentInfo] = []
     var nested: [(Int, URL)] = []
@@ -156,7 +156,7 @@ final class FolderProvider: DocumentProvider {
         if values.isSymbolicLink == true || child.lastPathComponent.hasPrefix(".") {
           found.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
         } else if values.isDirectory == true {
-          nested.append((found.count, child))
+          if recursive { nested.append((found.count, child)) }
           found.append(DocumentInfo(path: path, folder: true))
         } else {
           let nanos = { (date: Date) in Int64(exactly: (date.timeIntervalSince1970 * 1_000_000_000).rounded()) }

@@ -328,17 +328,26 @@ impl MobileCatalog {
     ) -> Result<(Vec<Change>, Vec<String>), VaultError> {
         let root = self.index.root();
         let journal = root.join("relocation.json");
-        // A stored target_path can be null or ambiguous. Resolve the original
-        // text using the same rules as the reader and the current provider list.
-        let paths = crate::files::LinkPaths::new(
-            entries
-                .iter()
-                .filter(|e| !e.folder)
-                .map(|e| e.path.as_str()),
-        );
+        let links = self.index.authored_links().map_err(unavailable)?;
+        let paths_for = |entries: &[Entry]| {
+            crate::files::LinkPaths::new(
+                entries
+                    .iter()
+                    .filter(|e| !e.folder)
+                    .map(|e| e.path.as_str()),
+            )
+        };
+        let mut paths = paths_for(entries);
+        // A suffix match may have acquired a namesake outside the touched folders.
+        if links.iter().any(|(source, _, target)| {
+            let (matches, suffix) = paths.candidates(source, target);
+            suffix && matches.iter().any(|p| Path::new(p).starts_with(from))
+        }) {
+            paths = paths_for(&self.vault()?.entries()?);
+        }
         let mut edits = std::collections::BTreeMap::<String, file_ops::LinkEdits>::new();
         let mut ambiguous = Vec::new();
-        for (source, ordinal, target) in self.index.authored_links().map_err(unavailable)? {
+        for (source, ordinal, target) in links {
             let matches = paths.matches(&source, &target);
             let [path] = matches.as_slice() else {
                 if matches.iter().any(|path| Path::new(path).starts_with(from)) {

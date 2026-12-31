@@ -154,12 +154,16 @@ impl LinkPaths {
     }
 
     pub(crate) fn matches(&self, current: &str, target: &str) -> Vec<&str> {
+        self.candidates(current, target).0
+    }
+
+    pub(crate) fn candidates(&self, current: &str, target: &str) -> (Vec<&str>, bool) {
         let Some((local, fallback)) = link_names(current, target) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let local = link_key(&local);
         let Some(candidates) = self.0.get(local.rsplit('/').next().unwrap_or_default()) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let nearby = candidates.iter().any(|(key, _)| *key == local);
         let fallback = fallback.as_deref().map(link_key);
@@ -182,10 +186,10 @@ impl LinkPaths {
                 .copied()
                 .filter(|path| FileKind::for_path(Path::new(path)) == Some(FileKind::Markdown));
             if let (Some(note), None) = (notes.next(), notes.next()) {
-                return vec![note];
+                return (vec![note], !nearby);
             }
         }
-        matches
+        (matches, !nearby)
     }
 }
 

@@ -94,6 +94,21 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
         listing
     }
 
+    override fun listChildren(parent: String): List<DocumentInfo> = exclusive {
+        tryRecover()
+        val id = if (parent.isEmpty()) rootId else DocumentsContract.getDocumentId(checked(parent))
+        val seen = mutableSetOf(rootId, id)
+        val prefix = if (parent.isEmpty()) "" else "$parent/"
+        val fresh = mutableMapOf<String, Uri>()
+        val listing = children(id, prefix).map { (child, info) ->
+            if (!info.available || !seen.add(child)) return@map info.copy(available = false)
+            fresh[info.path] = document(child)
+            info
+        }
+        children.replaceChildren(prefix, fresh)
+        listing
+    }
+
     private fun query(uri: Uri, projection: Array<String>): Cursor {
         val deadline = SystemClock.elapsedRealtime() + 30_000L
         while (!cancelled() && SystemClock.elapsedRealtime() < deadline) {
@@ -192,7 +207,7 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
     private fun preservesName(path: String) = !local || !hasRefusedNameCharacter(path.substringAfterLast('/'))
     private fun checked(path: String): Uri {
         val previous = uri(path)
-        requireComplete(path)
+        if (nameOf(previous) != path.substringAfterLast('/')) throw VaultException.Conflict()
         if (lookup(path) != previous) throw VaultException.Conflict()
         return previous
     }
@@ -203,10 +218,6 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
             if (!it.moveToFirst() || it.getInt(1) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
             it.getString(0)
         }
-    }
-
-    private fun requireComplete(path: String) {
-        if (nameOf(uri(path)) != path.substringAfterLast('/')) throw VaultException.Conflict()
     }
 
     private fun bytes(uri: Uri) = resolver.openInputStream(uri)?.use { it.readBytes() }
@@ -475,17 +486,5 @@ class SafProvider(context: Context, val tree: Uri, private val cancelled: () -> 
         }
         children.remove(path)
         Unit
-    }
-}
-
-// A directory move can invalidate every opaque handle below it.
-internal fun <T> MutableMap<String, T>.relocate(from: String, to: String, moved: T, resolve: (String) -> T) {
-    val descendants = keys.filter { it.startsWith("$from/") }.sortedBy { it.length }
-    remove(from)
-    put(to, moved)
-    for (old in descendants) {
-        val path = to + old.removePrefix(from)
-        remove(old)
-        put(path, resolve(path))
     }
 }

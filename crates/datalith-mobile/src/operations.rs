@@ -1,5 +1,6 @@
 //! Provider mutations use relative names. Only undo copies go through the private filesystem.
 use crate::files::{check_destination, invalid_name_text, name_key};
+use crate::storage::parent_of;
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
 pub mod backups;
 mod journal;
@@ -126,8 +127,8 @@ impl Deleted {
     // prefix at the destination as evidence that the file belongs to this undo.
     fn restore(&mut self, vault: &MobileVault, files: &mut Snapshot) -> Result<(), VaultError> {
         self.clean_stage(vault)?;
-        let entries = vault.entries()?;
         while let Some(item) = self.removed.last().cloned() {
+            let entries = vault.siblings(&item.path)?;
             let data = if item.folder {
                 Vec::new()
             } else {
@@ -194,8 +195,7 @@ impl MobileVault {
                 .iter()
                 .any(|e| e.path != from && name_key(&e.path) == key)
             || !self
-                .provider
-                .list()?
+                .children_of(parent)?
                 .iter()
                 .any(|e| e.path == from && e.can_rename_case)
         {
@@ -222,7 +222,7 @@ impl MobileVault {
         folder: bool,
     ) -> Result<(), VaultError> {
         let first = self.provider.rename(from.to_owned(), stage.to_owned());
-        let list = self.entries()?;
+        let list = self.siblings(from)?;
         if list.iter().any(|e| e.path == from)
             || !list.iter().any(|e| e.path == stage && e.folder == folder)
         {
@@ -232,7 +232,7 @@ impl MobileVault {
         // exact directory entries before attempting rollback or editing links.
         let second = check_destination(&list, to)
             .and_then(|()| self.provider.rename(stage.to_owned(), to.to_owned()));
-        let list = self.entries()?;
+        let list = self.siblings(from)?;
         if !list.iter().any(|e| e.path == stage) && listed_path(&list, to, folder)?.is_some() {
             return Ok(());
         }
@@ -393,7 +393,7 @@ impl MobileCatalog {
         if self.verification_remaining().remaining != 0 {
             return Err(VaultError::Indexing);
         }
-        let entries = vault.entries()?;
+        let (entries, _) = vault.operation_listing(path, destination, false)?;
         let item = entries
             .iter()
             .find(|e| e.path == path)
@@ -406,8 +406,10 @@ impl MobileCatalog {
         let parent = destination.unwrap_or(&item.parent);
         if !parent.is_empty() {
             validate(parent)?;
+            let is_parent = |e: &Entry| e.path == parent && e.folder;
             if Path::new(parent).starts_with(path)
-                || !entries.iter().any(|e| e.path == parent && e.folder)
+                || (!entries.iter().any(is_parent)
+                    && !vault.siblings(parent)?.iter().any(is_parent))
             {
                 return Err(VaultError::Unavailable);
             }
@@ -446,7 +448,7 @@ impl MobileCatalog {
             |stage| vault.rename_case(path, stage, &new, item.folder),
         );
         if let Err(error) = moved {
-            if vault.entries().is_ok_and(|list| {
+            if vault.siblings(path).is_ok_and(|list| {
                 list.iter().any(|e| e.path == path)
                     && !list.iter().any(|e| stage.as_ref() == Some(&e.path))
             }) {
@@ -454,7 +456,10 @@ impl MobileCatalog {
             }
             return Err(error);
         }
-        let after = vault.entries()?;
+        let mut after = vault.siblings(path)?;
+        if parent != parent_of(path) {
+            after.extend(vault.siblings(&new)?);
+        }
         // An existing sibling in another composition is a distinct file.
         let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
         let original = nfc.normalize(path);
@@ -541,7 +546,7 @@ impl MobileCatalog {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         self.ensure_ready()?;
-        let (entries, excluded) = vault.listing(Some(path))?;
+        let (entries, excluded) = vault.operation_listing(path, None, true)?;
         let items = subtree(entries, path)?;
         if excluded
             .iter()
