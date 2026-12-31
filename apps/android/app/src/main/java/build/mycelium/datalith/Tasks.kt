@@ -31,21 +31,14 @@ fun shortDate(value: String): String = runCatching {
     }
 }.getOrDefault(value)
 
-enum class Deadline(val label: String) {
-    All("All"), Overdue("Overdue"), Today("Today"), Week("Next 7 Days"), Month("This Month"),
-    Later("After This Month"), None("No Due Date");
-
-    fun bounds(today: LocalDate): Pair<String, String> {
-        val month = today.withDayOfMonth(1)
-        return when (this) {
-            All, None -> "" to ""
-            Overdue -> "" to today.toString()
-            Today -> today.toString() to today.plusDays(1).toString()
-            Week -> today.toString() to today.plusWeeks(1).toString()
-            Month -> month.toString() to month.plusMonths(1).toString()
-            Later -> month.plusMonths(1).toString() to ""
-        }
-    }
+enum class Deadline(val label: String, val preset: TaskDeadline) {
+    All("All", TaskDeadline.ALL),
+    Overdue("Overdue", TaskDeadline.OVERDUE),
+    Today("Today", TaskDeadline.TODAY),
+    Week("Next 7 Days", TaskDeadline.WEEK),
+    Month("This Month", TaskDeadline.MONTH),
+    Later("After This Month", TaskDeadline.LATER),
+    None("No Due Date", TaskDeadline.UNDATED),
 }
 
 class TaskOptions {
@@ -83,8 +76,7 @@ class TaskOptions {
     }
 
     fun rows(source: String, query: String, doneLast: Boolean): TaskList {
-        val (from, before) = due.bounds(LocalDate.now())
-        val options = TaskViewOptions(project, context, from, before, due == Deadline.None, doneLast)
+        val options = taskViewOptions(project, context, due.preset, LocalDate.now().toString(), doneLast)
         return tasksCollapsed(source, status, priority, sort, reverse, query,
             if (query.isEmpty()) collapsed.toList() else emptyList(), options)
     }

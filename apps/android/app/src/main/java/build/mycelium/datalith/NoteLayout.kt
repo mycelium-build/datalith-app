@@ -75,39 +75,23 @@ internal class FootnoteLinks(paragraphs: List<Line>) {
     }
 }
 
-private class ListLevel(var number: ULong?) {
-    fun marker(): String {
-        val n = number ?: return "• "
-        number = n + 1u
-        return "$n. "
-    }
-}
-
 private fun lines(blocks: List<NoteBlock>): List<Line> = buildList {
-    val lists = mutableMapOf<UInt, ListLevel>()
     val quotes = mutableSetOf<UInt>()
     var continued = 0
-    var prefix = ""
-    var task: Checkbox? = null
     blocks.forEach { block ->
         val depth = block.depth
-        lists.keys.removeAll { it >= depth }
         quotes.removeAll { it >= depth }
         continued = minOf(continued, quotes.size)
         when (val item = block.content) {
-            is BlockContent.Items -> lists[depth] = ListLevel(item.start)
+            is BlockContent.Items, is BlockContent.Item -> Unit
             is BlockContent.Quote -> quotes.add(depth)
-            is BlockContent.Item -> {
-                task = item.checkbox
-                prefix = lists[depth - 1u]?.marker().orEmpty()
-            }
             else -> {
-                add(item.line(block.sourceStart).copy(prefix = prefix, task = task,
+                val list = block.list
+                val prefix = if (list.prefix.isEmpty()) "" else list.prefix + " "
+                add(item.line(block.sourceStart).copy(prefix = prefix, task = list.checkbox,
                     start = block.sourceStart.toInt(), end = block.sourceEnd.toInt(),
-                    listDepth = lists.size.toUInt(), quoteDepth = quotes.size, continuedQuotes = continued))
+                    listDepth = list.depth, quoteDepth = quotes.size, continuedQuotes = continued))
                 continued = quotes.size
-                prefix = ""
-                task = null
             }
         }
     }

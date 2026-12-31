@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
+import build.mycelium.datalith.core.headingAnchor
 
 data class Heading(val index: Int, val depth: Int, val title: String)
 
@@ -22,9 +23,11 @@ fun Page.headings(): List<Heading> = buildList {
     }
 }
 
-fun Page.anchorIndex(title: String) = headings().drop(1).firstOrNull {
-    it.title.equals(title, true) || it.title.replace(' ', '-').equals(title, true)
-}?.index
+fun Page.anchorIndex(title: String): Int? {
+    val outline = headings().drop(1)
+    val index = headingAnchor(outline.map { it.title }, title) ?: return null
+    return outline[index.toInt()].index
+}
 
 @Composable
 fun Outline(page: Page, scroll: LazyListState, toolbar: Int, jump: (Int) -> Unit) {
