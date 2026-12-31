@@ -30,16 +30,16 @@ struct NoteToolbar: ToolbarContent {
     return open.value == .outline ? max(0, layout.width(.outline) + gap - systemTrailingSpace) : 0
   }
 
-  // A Live Activity can shorten the vertical bar of the Duo. The panels leave first, then the
-  // search, then the open notes.
   @ToolbarContentBuilder private var phone: some ToolbarContent {
     let column = layout.column
-    if layout.split {
+    if layout.split && column {
+      if #available(iOS 27.1, *) { panels.axisBehavior(.verticalPreferred) }
+      else { panels }
+      ToolbarSpacer(.fixed, placement: .topBarLeading)
+    } else if layout.split {
       ToolbarItem(placement: .topBarLeading) {
         toggle(.files, "Files", .panelLeft, .panelLeftFilled)
       }.visibilityPriority(.low)
-      if column { outlineToggle(.topBarLeading).visibilityPriority(.low) }
-      if column { ToolbarSpacer(.fixed, placement: .topBarLeading) }
     }
     if !layout.duoBar {
       ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) { history }
@@ -67,6 +67,18 @@ struct NoteToolbar: ToolbarContent {
         create(.bottomBar).visibilityPriority(.high)
       }
     }
+  }
+
+  // Keep the panel controls together at the top even when the system shortens the vertical bar.
+  private var panels: some ToolbarContent {
+    ToolbarItem(placement: .topBarLeading) {
+      Menu {
+        toggle(.files, "Files", .panelLeft, .panelLeftFilled)
+        toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+          .disabled(tabs.current.document?.headings == nil)
+      } label: { PixelIcon(.ellipsis) }
+      .accessibilityLabel("Panels")
+    }.visibilityPriority(.high)
   }
 
   @ToolbarContentBuilder private func outlineToggle(_ placement: ToolbarItemPlacement) -> some ToolbarContent {

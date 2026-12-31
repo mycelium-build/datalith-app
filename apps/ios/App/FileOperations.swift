@@ -41,11 +41,9 @@ struct FileOperations: ViewModifier {
       // The widest iPhones have larger margins around the bar.
       return layout.size.width - 2 * Tokens.marginIos - buttons * (Tokens.barIos + Tokens.fib8) - Tokens.fib21
     }
-    // Use the resting panel, never the reader's animated width.
-    let panel = navigation.panel(layout)
-    guard panel != .files else { return 0 }
-    let statusArea: CGFloat = 221
-    let trailing = panel == .outline ? layout.width(.outline) + 10 : statusArea
+    // With either panel open, keep the title in the reader, outside the system overflow menu.
+    guard navigation.panel(layout) == nil else { return 0 }
+    let trailing: CGFloat = 221
     let tools: CGFloat = editing || entry.icon == "image" ? 0 : buttons * Tokens.barIos + (buttons - 1) * Tokens.fib2 + Tokens.fib13
     return layout.size.width - 82 - trailing - Tokens.barIos - tools - Tokens.fib13
   }
