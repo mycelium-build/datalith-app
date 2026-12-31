@@ -246,3 +246,45 @@ pub fn active_styles(source: &str, start: u32, end: u32) -> ActiveStyles {
 
 mod panel;
 pub use panel::{NoteAction, active_note_actions, apply_note_action};
+
+/// Matches arrive in order, so translate each gap and hit just once.
+#[uniffi::export]
+#[must_use]
+pub fn literal_matches(source: &str, query: &str, ignore_accents: bool) -> Vec<crate::SourceRange> {
+    let mut previous = 0;
+    let mut units = 0u32;
+    let mut position = |byte: usize| {
+        let count = source.get(previous..byte)?.encode_utf16().count();
+        units = units.checked_add(u32::try_from(count).ok()?)?;
+        previous = byte;
+        Some(units)
+    };
+    editing::literal_matches(source, query, ignore_accents)
+        .into_iter()
+        .map_while(|range| {
+            Some(crate::SourceRange {
+                start: position(range.start)?,
+                end: position(range.end)?,
+            })
+        })
+        .collect()
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn replace_all_literals(source: &str, query: &str, replacement: &str) -> String {
+    editing::replace_all_literals(source, query, replacement)
+}
+
+#[test]
+fn literal_offsets_count_surrogate_pairs_and_original_combining_marks() {
+    let ranges = literal_matches("🌍É🍎 e\u{301}🍎", "é🍎", false);
+    assert_eq!(
+        ranges.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>(),
+        [(2, 5), (6, 10)]
+    );
+    assert_eq!(
+        replace_all_literals("🌍É🍎 e\u{301}🍎", "é🍎", "x"),
+        "🌍x x"
+    );
+}
