@@ -228,8 +228,10 @@ extension View {
     let controls = tools()
     return self.toolbar {
       if !layout.titlesAboveBar {
-        ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) { controls }
+        let group = ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) { controls }
           .visibilityPriority(layout.column ? .high : .automatic)
+        // Without it, the system leaves a custom view above the panel instead of in the vertical bar.
+        if #available(iOS 27.1, *) { group.axisBehavior(layout.column ? .verticalPreferred : .automatic) } else { group }
       }
       if let toolbar { toolbar.tablet { controls } }
     }
