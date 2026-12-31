@@ -11,14 +11,20 @@ private final class FolderListing: Sendable {
   }
   private let state = Mutex(State())
 
-  func append(_ items: [DocumentInfo]) throws {
+  /// The visible rows of one folder.
+  static func rows(_ items: [DocumentInfo]) -> [Entry] {
     let visible = items.filter { !$0.path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) && !$0.path.contains("\\") }
-    guard let first = visible.first else { return }
+    guard let first = visible.first else { return [] }
     let parent = (first.path as NSString).deletingLastPathComponent
-    let entries = fileTree(files: visible.filter { !$0.folder }.map(\.path), folders: visible.filter(\.folder).map(\.path))
+    return fileTree(files: visible.filter { !$0.folder }.map(\.path), folders: visible.filter(\.folder).map(\.path))
+      .filter { $0.parent == parent }
+  }
+
+  func append(_ items: [DocumentInfo]) throws {
+    let entries = Self.rows(items)
     try state.withLock {
       if $0.cancelled { throw CancellationError() }
-      $0.rows += entries.filter { $0.parent == parent }
+      $0.rows += entries
     }
   }
 
@@ -154,6 +160,27 @@ struct OpenFolder: Sendable {
     revision = UUID()
     children = Dictionary(grouping: entries, by: \.parent)
     files = Dictionary(entries.filter { !$0.folder }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Reads only the folders that hold these paths, and the folders that are new there.
+  /// The folder watcher still reads the whole vault after the change.
+  mutating func refresh(around paths: [String]) throws {
+    var pending = Set(paths.map { ($0 as NSString).deletingLastPathComponent })
+    let known = Set(children.values.joined().lazy.filter(\.folder).map(\.path)).union([""])
+    guard listingFinished, pending.isSubset(of: known) else { return try refresh() }
+    var tree = children
+    while let parent = pending.popFirst() {
+      let rows = FolderListing.rows(try provider.listChildren(parent: parent))
+        .filter { $0.folder || $0.readable || $0.icon == "image" }
+      let folders = Set(rows.filter(\.folder).map(\.path))
+      let before = Set((children[parent] ?? []).filter(\.folder).map(\.path))
+      for gone in before.subtracting(folders) {
+        tree = tree.filter { $0.key != gone && !$0.key.hasPrefix(gone + "/") }
+      }
+      tree[parent] = rows.isEmpty ? nil : rows
+      pending.formUnion(folders.subtracting(before))
+    }
+    try refresh(tree.values.flatMap(\.self))
   }
 
   /// Files that arrive after the first listing get a queue once the previous one has stopped.

@@ -157,3 +157,39 @@ import Testing
     }
   }
 }
+
+@Test func aFileChangeLeavesTheSameTreeAsAFullListing() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  for path in ["Work/A.md", "Work/B.md", "Work/Deep/C.md", "Work/Gone/E.md", "Other/D.md", "Guide.md"] {
+    let file = root.appending(path: path)
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("[[Dawn]]".utf8).write(to: file)
+  }
+  var folder = try await OpenFolder(root: root, provider: FolderProvider(root: root))
+  while folder.catalog.state() == .loading { try await Task.sleep(for: .milliseconds(20)) }
+  func apply(_ change: FileChange) throws -> FileChange.Result {
+    let result = try change.execute(in: folder, opened: ["Guide.md"])
+    folder = result.folder
+    try folder.refresh()
+    #expect(result.folder.children == folder.children)
+    #expect(result.folder.files == folder.files)
+    #expect(result.documents["Guide.md"] != nil)
+    return result
+  }
+  func entry(_ path: String) throws -> Entry {
+    try #require(folder.children.values.joined().first { $0.path == path })
+  }
+  // Another app removes items just before their folder changes.
+  try FileManager.default.removeItem(at: root.appending(path: "Work/B.md"))
+  _ = try apply(.rename(entry("Work"), "Studio"))
+  try FileManager.default.removeItem(at: root.appending(path: "Studio/Gone"))
+  _ = try apply(.rename(entry("Studio/A.md"), "Ash"))
+  _ = try apply(.move(entry("Studio"), "Other"))
+  _ = try apply(.duplicate(entry("Other/Studio")))
+  _ = try apply(.create("Other/Studio/Deep", .newFolder, "Empty"))
+  let deleted = try apply(.delete(entry("Other/Studio")))
+  _ = try apply(.undo(#require(deleted.undo)))
+  _ = try apply(.rename(entry("Other/D.md"), "Dawn"))
+  #expect(linkPath(files: Array(folder.files.keys), current: "Guide.md", target: "Dawn") == "Other/Dawn.md")
+}

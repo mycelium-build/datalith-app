@@ -31,6 +31,10 @@ enum FileChange {
 
     mutating func reload(_ opened: Set<String>, tree: [Entry]? = nil) throws {
       try folder.refresh(tree)
+      read(opened)
+    }
+
+    mutating func read(_ opened: Set<String>) {
       var paths = Set(opened.compactMap(destination))
       if let new = open { paths.insert(new) }
       for path in paths {
@@ -77,7 +81,8 @@ enum FileChange {
       result.reveal = path
       result.expand = (path as NSString).deletingLastPathComponent
     }
-    try result.reload(opened)
+    try result.folder.refresh(around: [result.moved?.old, result.moved?.new, result.reveal, result.removed].compactMap(\.self))
+    result.read(opened)
     return result
   }
 }
