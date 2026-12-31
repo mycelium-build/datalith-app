@@ -34,6 +34,9 @@ pub use catalog::{
     IndexState, MobileCatalog, VerificationProgress, VerificationState, documentation_catalog,
 };
 
+mod draft;
+pub use draft::*;
+
 mod search;
 pub use search::*;
 
