@@ -134,6 +134,22 @@ class Folder private constructor(
         if (version == treeVersion) loadTree()
     }
 
+    fun subtree(path: String) = entries.filter { it.path == path || it.path.startsWith("$path/") }
+
+    suspend fun changeTree(old: String?, added: List<Entry>) {
+        if (listingPending) loadTree()
+        treeVersion++
+        val paths = added.mapTo(mutableSetOf()) { it.path }
+        val kept = entries.filterNot { it.path in paths || old != null && (it.path == old || it.path.startsWith("$old/")) }
+        entries = if (added.isEmpty()) kept else (kept + listing(added))
+            .sortedWith(compareBy<Entry> { !it.folder }.thenBy { it.title.lowercase() })
+    }
+
+    suspend fun addItem(path: String, directory: Boolean = false) {
+        val added = if (directory) fileTree(emptyList(), listOf(path)) else fileTree(listOf(path), emptyList())
+        changeTree(null, added)
+    }
+
     suspend fun refresh() {
         val version = ++treeVersion
         val values = withContext(Dispatchers.IO) { listing() }

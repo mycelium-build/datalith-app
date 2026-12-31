@@ -537,7 +537,7 @@ impl MobileCatalog {
 
     /// # Errors
     /// Complete a private backup before removing any document. A partial failure remains undoable.
-    pub fn delete_item(&self, path: &str) -> Result<(), VaultError> {
+    pub fn delete_item(&self, path: &str) -> Result<String, VaultError> {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         self.ensure_ready()?;
@@ -602,7 +602,8 @@ impl MobileCatalog {
             );
             self.history(true)?;
         }
-        result
+        result?;
+        Ok(deleted.id()?.to_owned())
     }
 
     /// Newest first, including interrupted operations that still have missing items.

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 struct ReadProbe {
+    listings: std::sync::atomic::AtomicUsize,
     weak: bool,
     dates: bool,
     paths: std::sync::Mutex<Vec<String>>,
@@ -47,6 +48,11 @@ fn unavailable(_: std::io::Error) -> VaultError {
 impl DocumentProvider for Directory {
     fn list(&self) -> Result<Vec<DocumentInfo>, VaultError> {
         self.pause();
+        if let Some(probe) = &self.probe {
+            probe
+                .listings
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         if let Some(barrier) = self
             .probe
             .as_ref()
@@ -460,6 +466,7 @@ fn check_ranked_search(catalog: &MobileCatalog, dir: &Path) {
 }
 
 fn check_operations(dir: &Path) {
+    check_operation_listings();
     let vault = Arc::new(open(dir, false));
     let folder = vault.create_item("", TextKey::NewFolder, "Work").unwrap();
     let note = vault.create_item(&folder, TextKey::NewNote, "One").unwrap();
@@ -4478,5 +4485,40 @@ fn check_reuse_when_opening() {
     drop(open(false, false));
     drop(open(false, false));
     assert_eq!(reads.load(Relaxed), 2);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_operation_listings() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let dir = scratch("listings");
+    fs::create_dir(dir.join("Harbor")).unwrap();
+    let probe = Arc::new(ReadProbe::default());
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe.clone()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Empty);
+    let count = || probe.listings.swap(0, Relaxed);
+    count();
+    let note = vault.create_item("", TextKey::NewNote, "A").unwrap();
+    let create = count();
+    let renamed = catalog.rename_item(&note, "B").unwrap();
+    let rename = count();
+    let moved = catalog.move_item(&renamed.path, "Harbor").unwrap();
+    let transfer = count();
+    let id = catalog.delete_item(&moved.path).unwrap();
+    let delete = count();
+    assert_eq!(catalog.undo_delete_by_id(&id).unwrap(), "Harbor/B.md");
+    let undo = count();
+    assert_eq!(fs::read(dir.join("Harbor/B.md")).unwrap(), b"");
+    let totals = [create, rename, transfer, delete, undo];
+    eprintln!("full listings (create, rename, move, delete, undo) {totals:?}");
+    assert_eq!(totals, [1, 2, 2, 1, 1]);
+    drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

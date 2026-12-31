@@ -122,7 +122,7 @@ class FileCommands(
 
     fun create(request: FileCommand.Create, name: String) = perform {
         val path = withContext(Dispatchers.IO) { folder.vault.createItem(request.parent, request.kind, name) }
-        folder.refresh()
+        folder.addItem(path, request.kind == TextKey.NEW_FOLDER)
         dialog = null
         expand(if (request.kind == TextKey.NEW_FOLDER) path else request.parent)
         if (request.kind == TextKey.NEW_FOLDER) reveal = path
@@ -183,19 +183,17 @@ class FileCommands(
             val path = tab.page?.entry?.path ?: return@mapIndexedNotNull null
             if (path == entry.path || path.startsWith(entry.path + "/")) ClosedTab(index, path.removePrefix(entry.path), tab) else null
         }
-        val id = withContext(Dispatchers.IO) {
-            folder.catalog.deleteItem(entry.path)
-            folder.catalog.undoOptions().firstOrNull { it.path == entry.path }?.id
-        }
+        val removed = folder.subtree(entry.path)
+        val id = withContext(Dispatchers.IO) { folder.catalog.deleteItem(entry.path) }
         dialog = null
         folder.reconcile(entry.path, null)
-        messages.add(Notice("Deleted “${entry.path}”", false, id?.let { key -> { done -> restore(key, closed, done) } }))
+        messages.add(Notice("Deleted “${entry.path}”", false) { done -> restore(id, removed, closed, done) })
     }
 
-    private fun restore(id: String, closed: List<ClosedTab>, done: () -> Unit) = perform {
+    private fun restore(id: String, removed: List<Entry>, closed: List<ClosedTab>, done: () -> Unit) = perform {
         val path = withContext(Dispatchers.IO) { folder.catalog.undoDeleteById(id) }
         done()
-        folder.refresh()
+        folder.changeTree(null, removed)
         expand(path.substringBeforeLast('/', ""))
         reveal = path
         for ((index, suffix, tab) in closed) {
@@ -241,11 +239,15 @@ fun Exception.vaultMessage(): String = when (this) {
 }
 
 suspend fun Folder.reconcile(old: String, next: String?) {
-    refresh()
     fun moved(path: String): String? {
         if (path != old && !path.startsWith("$old/")) return path
-        return next?.plus(path.removePrefix(old))
+        return next?.plus(path.removePrefix(old))?.takeIf { provider?.listed(it) != false }
     }
+    val added = if (next == null) emptyList() else {
+        val (dirs, files) = subtree(old).partition { it.folder }
+        fileTree(files.mapNotNull { moved(it.path) }, dirs.mapNotNull { moved(it.path) })
+    }
+    changeTree(old, added)
     val directories = ui.expanded.mapNotNull(::moved)
     ui.expanded.clear()
     ui.expanded.addAll(directories)
