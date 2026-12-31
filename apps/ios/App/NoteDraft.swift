@@ -4,26 +4,34 @@ import SwiftUI
 actor DraftWriter {
   private let vault: MobileVault
   private let path: String
-  private var saved: String
+  nonisolated let writes: MobileDraftWrites
   private var revision = 0
 
   init(vault: MobileVault, path: String, original: String) {
     self.vault = vault
     self.path = path
-    saved = original
+    writes = MobileDraftWrites(expected: original)
   }
 
-  func checkForChanges() throws {
+  @discardableResult
+  func checkForChanges(_ local: String) throws -> DraftReconciliation {
     let current = try vault.readText(path: path)
-    if !current.utf8.elementsEqual(saved.utf8) { throw VaultError.Conflict }
+    let decision = writes.reconcile(current: current, local: local)
+    if decision == .conflict { throw VaultError.Conflict }
+    return decision
   }
 
   func save(_ source: String, revision: Int) throws {
     guard revision >= self.revision else { return }
     self.revision = revision
-    guard !source.utf8.elementsEqual(saved.utf8) else { return }
-    try vault.save(path: path, expected: saved, data: source)
-    saved = source
+    if writes.pending() != nil { try checkForChanges(source) }
+    guard let expected = writes.begin(local: source) else { return }
+    do {
+      try vault.save(path: path, expected: expected, data: source)
+      writes.confirm()
+    } catch VaultError.Conflict {
+      if try checkForChanges(source) == .retry { throw VaultError.Unavailable }
+    }
   }
 
   func attach(_ name: String, data: Data, folder: String) throws -> String {
@@ -44,7 +52,6 @@ final class NoteDraft {
   @ObservationIgnored private(set) var cursor: Int
   private let writer: DraftWriter
   private let stored: FileDraft<StoredText>
-  @ObservationIgnored private var original: String
   @ObservationIgnored private weak var controls: EditorControls?
   @ObservationIgnored private var pending: Task<Void, Never>?
   @ObservationIgnored private var revision = 0
@@ -58,14 +65,16 @@ final class NoteDraft {
     stored = storage
     let copy = storage.read()
     let text = copy?.text ?? source
-    original = source
     self.source = text
     self.cursor = min(cursor, text.utf16.count)
-    writer = DraftWriter(vault: folder.vault, path: entry.path, original: source)
-    if let copy, !text.utf8.elementsEqual(source.utf8) {
-      if copy.original.utf8.elementsEqual(source.utf8) { edited(text) }
-      else { original = copy.original; error = .Conflict }
-    } else if copy != nil { storage.clear() }
+    writer = DraftWriter(vault: folder.vault, path: entry.path, original: copy?.original ?? source)
+    if copy != nil {
+      switch writer.writes.reconcile(current: source, local: text) {
+      case .saved: storage.clear()
+      case .retry: edited(text)
+      case .conflict: error = .Conflict
+      }
+    }
   }
 
   func rememberCursor(_ location: Int) { if location != NSNotFound { cursor = location } }
@@ -94,8 +103,9 @@ final class NoteDraft {
   }
 
   private func storeChanges() {
-    if source.utf8.elementsEqual(original.utf8) { stored.clear() }
-    else { stored.save(StoredText(original: original, text: source)) }
+    if let original = writer.writes.checkpoint(local: source) {
+      stored.save(StoredText(original: original, text: source))
+    } else { stored.clear() }
   }
 
   private func persist() async {
@@ -107,7 +117,6 @@ final class NoteDraft {
     do {
       try await writer.save(text, revision: version)
       guard !finishing else { return }
-      original = text
       storeChanges()
       if version == revision && error != .Conflict { error = nil }
     } catch {
@@ -128,7 +137,7 @@ final class NoteDraft {
     await pending?.value
     guard !finishing, error == nil, !Task.isCancelled else { return false }
     await compareWithDisk()
-    return !finishing && error == nil && revision == version && source.utf8.elementsEqual(original.utf8)
+    return !finishing && error == nil && revision == version && writer.writes.checkpoint(local: source) == nil
   }
 
   func checkForChanges() {
@@ -137,8 +146,10 @@ final class NoteDraft {
   }
 
   private func compareWithDisk() async {
-    do { try await writer.checkForChanges() }
-    catch { if !finishing { self.error = error as? VaultError ?? .Unavailable } }
+    do {
+      try await writer.checkForChanges(source)
+      if !finishing { storeChanges() }
+    } catch { if !finishing { self.error = error as? VaultError ?? .Unavailable } }
   }
 
   func reloadFailed() {
@@ -171,7 +182,7 @@ final class NoteDraft {
           stored.clear()
           done(path)
         } else {
-          if previousError != nil { try await writer.checkForChanges() }
+          if previousError != nil { try await writer.checkForChanges(source) }
           try await writer.save(source, revision: revision)
           stored.clear()
           done(entry.path)

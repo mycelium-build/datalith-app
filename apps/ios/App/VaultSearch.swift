@@ -93,15 +93,20 @@ struct SearchRow: Identifiable {
     entry.displayTitle.localizedStandardContains(term) || hit?.snippet.localizedStandardContains(term) == true
   }
 
-  static func merge(_ previous: [SearchRow], _ next: [SearchRow], files: [String: Entry]) -> [SearchRow] {
-    var byPath = Dictionary(next.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    let kept = previous.compactMap { row -> SearchRow? in
-      guard files[row.id] != nil else { return nil }
-      guard let fresh = byPath.removeValue(forKey: row.id) else { return row }
-      // A score can change when another segment arrives. Keep the existing row height.
-      return SearchRow(entry: fresh.entry, hit: fresh.hit, excerpt: row.excerpt)
+  static func merge(_ previous: [SearchRow], _ next: [SearchRow], files: [String: Entry]?,
+    ranked: Bool = true
+  ) -> [SearchRow] {
+    let old = files.map { index in previous.filter { index[$0.id] != nil } } ?? previous
+    let fresh = files.map { index in next.filter { index[$0.id] != nil } } ?? next
+    let keys = old.map { SearchCandidate(path: $0.id, ranked: $0.hit != nil) }
+    return mergeSearchResults(previous: keys, incoming: fresh.map(\.id), ranked: ranked).compactMap { position in
+      let existing = position.previous.map { old[Int($0)] }
+      guard let index = position.incoming else { return existing }
+      var row = fresh[Int(index)]
+      // Keep the existing height while the partial ranking changes.
+      if let existing { row.excerpt = existing.excerpt }
+      return row
     }
-    return kept + next.compactMap { byPath.removeValue(forKey: $0.id) }
   }
 
   @concurrent static func ranked(query: String, catalog: MobileCatalog, partial: Bool, limit: Int32,
@@ -158,13 +163,12 @@ struct SearchResults {
   }
 
   @discardableResult
-  mutating func show(_ next: [SearchRow], for query: String, partialFiles: [String: Entry]? = nil) -> SearchRow? {
+  mutating func show(_ next: [SearchRow], for query: String, partialFiles: [String: Entry]? = nil,
+    ranked: Bool = true
+  ) -> SearchRow? {
     if query != term { held = nil }
-    if query == term, let partialFiles {
-      rows = SearchRow.merge(rows, next, files: partialFiles)
-    } else {
-      rows = next
-    }
+    let previous = query == term && partialFiles != nil ? rows : []
+    rows = SearchRow.merge(previous, next, files: partialFiles, ranked: ranked)
     term = query
     partial = partialFiles != nil
     return submitted == query ? submit(query) : nil
@@ -320,7 +324,7 @@ struct VaultSearch: View {
         }.value
         try Task.checkCancellation()
         if folder.catalog.state() == .loading {
-          display(named, for: text, partial: true)
+          display(named, for: text, partial: true, ranked: false)
         }
       }
       var revision: UInt64 = 0
@@ -368,8 +372,8 @@ struct VaultSearch: View {
     display(ranked, for: text, partial: partial)
   }
 
-  private func display(_ rows: [SearchRow], for text: String, partial: Bool) {
-    if let first = matches.show(rows, for: text, partialFiles: partial ? folder.files : nil) {
+  private func display(_ rows: [SearchRow], for text: String, partial: Bool, ranked: Bool = true) {
+    if let first = matches.show(rows, for: text, partialFiles: partial ? folder.files : nil, ranked: ranked) {
       open(first, for: text)
     }
   }
@@ -426,60 +430,19 @@ struct VaultSearch: View {
 }
 
 private extension RankedHit {
-  func readable(body: String, terms: [String]) -> String {
-    if item.path.hasSuffix(".base") {
-      let names = body.matches(of: /\bname:\s*["']?([^"'\[\]{}:]+?)(?=\s+[\w.-]+:|\s+- |["'…]|$)/)
-        .map { String($0.1) }
-      return (names + terms.filter { word in !names.contains { $0.localizedStandardContains(word) } })
-        .joined(separator: " · ")
-    }
-    return body
-  }
-
   func excerpt(highlight: Color) -> AttributedString? {
     guard !snippet.isEmpty else { return nil }
     let terms = highlights.map { (snippet as NSString).substring(with: $0.bounds) }
-    let body = snippet.replacing(/^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)/, with: "")
-    let words = readable(body: body, terms: terms)
-    let text = searchExcerpt(words, task: item.icon == "todo", terms: terms)
-    var result = AttributedString(text)
-    for word in Set(terms) where !word.isEmpty {
-      for range in TextMatches(word, in: text, options: [.caseInsensitive, .diacriticInsensitive]).ranges {
-        if let bounds = Range(range, in: result) { result[bounds].backgroundColor = highlight }
-      }
+    let excerpt = readableSearchExcerpt(raw: snippet, icon: item.icon, terms: terms)
+    guard !excerpt.text.isEmpty else { return nil }
+    var result = AttributedString(excerpt.text)
+    for range in excerpt.highlights {
+      if let bounds = Range(range.bounds, in: result) { result[bounds].backgroundColor = highlight }
     }
     return result
   }
 }
 
 func searchExcerpt(_ raw: String, task: Bool = false, terms: [String] = []) -> String {
-  var words = raw
-  if task {
-    words = words.replacing(/(?:^|\s(?=x\s|\([A-Z]\)\s))(?:x\s+)?(?:\([A-Z]\)\s+)?(?:\d{4}-\d\d-\d\d\s+){1,2}/, with: " · ")
-  }
-  words = words
-    .replacing(/!\[\[[^\]|]+\|\d+(?:x\d+)?\]\]/, with: "")
-    .replacing(/!?\[\[([^\]|]*\|)?([^\]]+)\]\]/) { String($0.2) }
-    .replacing(/(?:!?\[|^…)([^\[\]]*)\]\([^)]+…$/) { ($0.0.hasPrefix("…") ? "…" : "") + $0.1 + "…" }
-    .replacing(/^…([^\[\]]*)\]\([^)]+\)(?:\s+>+(?=\s))?/) { "…" + $0.1 }
-    .replacing(/!?\[([^\]]+)\]\([^)]+\)(?:\s+>+(?=\s))?/) { String($0.1) }
-    .replacing(/^…([^\[\]]*)\]\]/) { "…" + String($0.1) }
-    .replacing(/(?:!?\[\[|!\[)([^\]]*…)$/) { String($0.1) }
-  if words.filter({ $0 == "|" }).count >= 2 {
-    words = words
-      .replacing(/(?:\|\s*:?-{2,}:?\s*)+\|/, with: "|")
-      .replacing(/(?:\s*\|\s*)+/, with: " · ")
-  }
-  let cleaned = words
-    .replacing(/(?:^|\s)(?:#{1,6}|[-*] \[[ xX]\])\s+/, with: " ")
-    .replacing(/^(?:>|[-*]|\x60{3}\S*)\s+/, with: "")
-    .replacing(/(^|\W)(\*\*|__|\x60)(\S(?:.*?\S)?)\2(?!\w)/) { String($0.1) + String($0.3) }
-    .replacing(/\s+/, with: " ")
-    .trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
-  var result = cleaned
-  for term in terms where !term.isEmpty && !result.localizedStandardContains(term) {
-    if !result.isEmpty { result += " · " }
-    result += term
-  }
-  return result
+  readableSearchExcerpt(raw: raw, icon: task ? "todo" : "note", terms: terms).text
 }
