@@ -1,6 +1,7 @@
 //! Vault search: full-text (Tantivy), semantic (Turso vectors), hybrid (weighted RRF),
 //! and the quick-switcher picker.
 
+pub mod excerpt;
 pub mod hybrid;
 pub mod names;
 pub mod picker;
