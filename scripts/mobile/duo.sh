@@ -78,15 +78,23 @@ core_inputs() {
         (cd "$root" && xargs -0 shasum -a 256 2>/dev/null || true) | shasum -a 256
 }
 
+bindings_ready() {
+    [[ -s "$1/DatalithMobile.swift" && -s "$1/include/DatalithMobileFFI.h" && -s "$1/include/module.modulemap" ]]
+}
+
 build_core() {
     local inputs
     inputs=$(core_inputs)
-    if [[ -f $core_library && $(cat build/core.inputs 2>/dev/null) == "$inputs" ]]; then return; fi
+    if bindings_ready build/core && [[ -s $core_library && $(cat build/core.inputs 2>/dev/null) == "$inputs" ]]; then
+        return
+    fi
     PLATFORM_NAME=iphoneos IPHONEOS_DEPLOYMENT_TARGET=27.0 \
         "$root/scripts/mobile/build-core.sh" ios release "$PWD/build/core-new"
+    bindings_ready build/core-new || { echo "duo: incomplete bindings in build/core-new, keeping build/core" >&2; return 1; }
     # Copy only what changed, so that Xcode does not recompile identical bindings.
     mkdir -p build/core
     rsync -rc --delete build/core-new/ build/core/
+    bindings_ready build/core || { echo "duo: incomplete bindings after rsync" >&2; return 1; }
     echo "$inputs" >build/core.inputs
 }
 

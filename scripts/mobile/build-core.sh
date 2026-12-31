@@ -56,7 +56,7 @@ case "$platform" in
             --crate-type staticlib
         "$bindgen" generate --no-format --language swift --out-dir "$out" \
             --library "$CARGO_TARGET_DIR/$triple/$mode/libdatalith_mobile.a"
-        mkdir "$out/include"
+        mkdir -p "$out/include"
         mv "$out"/*.h "$out/include/"
         mv "$out"/*.modulemap "$out/include/module.modulemap"
         ;;
