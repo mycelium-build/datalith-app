@@ -46,9 +46,8 @@ fun Runs(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modif
 fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, modifier: Modifier = Modifier, checked: Boolean? = null) {
     val palette = colors
     val code = styles.code
-    val link = if (!palette.dark && palette.textLink == Color(0xff1871cc)) Color(0xff1666b8) else palette.textLink
     val text = remember(reader, runs, palette, code) {
-        val links = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
+        val links = TextLinkStyles(SpanStyle(color = palette.textLink, textDecoration = TextDecoration.Underline))
         buildAnnotatedString {
             runs.forEach { run ->
                 withStyle(SpanStyle(
