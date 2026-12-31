@@ -480,40 +480,113 @@ pub fn add_subtask(source: &str, line: u64, today: &str, description: &str) -> O
     if !valid_date(today) || description.contains(['\n', '\r']) {
         return None;
     }
-    let (offset, raw, task) = task_line(source, line)?;
-    let end = offset.checked_add(raw.len())?;
-    let eol = if raw.ends_with("\r\n")
-        || (!raw.ends_with('\n') && source.get(..offset)?.ends_with("\r\n"))
-    {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let mut indent = raw.strip_suffix(raw.trim_start())?.to_owned();
-    indent.push(' ');
-    // New siblings must have the same indentation or existing children become grandchildren.
-    if let Some(next) = source
-        .get(end..)?
-        .lines()
-        .find(|line| !line.trim().is_empty() && TodoTxtParser::new().parse_line(line).is_ok())
-        && next.chars().take_while(|c| c.is_whitespace()).count() > task.indent_level
-    {
-        next.strip_suffix(next.trim_start())?
-            .clone_into(&mut indent);
-    }
     let description = match description.trim() {
         "" => "New subtask",
         text => text,
     };
-    let child = super::new_subtask(&indent, today, description);
-    let mut result = source.to_owned();
-    let insertion = if raw.ends_with('\n') {
-        format!("{child}{eol}")
-    } else {
-        format!("{eol}{child}")
+    let child = super::new_subtask("", today, description);
+    Some(
+        child_slot(source, line, false)?
+            .insert(source, &child)
+            .source,
+    )
+}
+
+pub struct TaskInsertion {
+    pub source: String,
+    pub line: u64,
+}
+
+struct ChildSlot {
+    line: u64,
+    offset: usize,
+    indent: String,
+    eol: &'static str,
+}
+
+impl ChildSlot {
+    fn insert(self, source: &str, child: &str) -> TaskInsertion {
+        let mut result = source.to_owned();
+        let Self {
+            line,
+            offset,
+            indent,
+            eol,
+        } = self;
+        let insertion = if offset == source.len() && !source.ends_with('\n') {
+            format!("{eol}{indent}{child}")
+        } else {
+            format!("{indent}{child}{eol}")
+        };
+        result.insert_str(offset, &insertion);
+        TaskInsertion {
+            source: result,
+            line,
+        }
+    }
+}
+
+// Ignore blank and malformed lines just as the task tree does. The first
+// child supplies the indent, the last descendant supplies the append point.
+fn child_slot(source: &str, line: u64, append: bool) -> Option<ChildSlot> {
+    let (start, raw, parent) = task_line(source, line)?;
+    let mut end = start.checked_add(raw.len())?;
+    let mut last = line;
+    let mut offset = end;
+    let mut index = line;
+    let mut indent = None;
+    let parser = TodoTxtParser::new();
+    for next in source.get(end..)?.split_inclusive('\n') {
+        offset = offset.checked_add(next.len())?;
+        index = index.checked_add(1)?;
+        if next.trim().is_empty() {
+            continue;
+        }
+        let Ok(task) = parser.parse_line(next) else {
+            continue;
+        };
+        if task.indent_level <= parent.indent_level {
+            break;
+        }
+        if indent.is_none() {
+            indent = next.strip_suffix(next.trim_start());
+        }
+        if !append {
+            break;
+        }
+        last = index;
+        end = offset;
+    }
+    let before = source.get(..end)?;
+    let crlf = before
+        .rsplit_once('\n')
+        .is_some_and(|(head, _)| head.ends_with('\r'));
+    let indent = match indent {
+        Some(sibling) => sibling.to_owned(),
+        None => format!("{} ", raw.strip_suffix(raw.trim_start())?),
     };
-    result.insert_str(end, &insertion);
-    Some(result)
+    Some(ChildSlot {
+        line: last.checked_add(1)?,
+        offset: end,
+        indent,
+        eol: if crlf { "\r\n" } else { "\n" },
+    })
+}
+
+#[must_use]
+pub fn subtask_position(source: &str, line: u64) -> Option<u64> {
+    Some(child_slot(source, line, true)?.line)
+}
+
+#[must_use]
+pub fn append_subtask(
+    source: &str,
+    line: u64,
+    today: &str,
+    input: &TaskInput,
+) -> Option<TaskInsertion> {
+    let child = compose_task(input, today)?;
+    Some(child_slot(source, line, true)?.insert(source, &child))
 }
 
 mod composition;

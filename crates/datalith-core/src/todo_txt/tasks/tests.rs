@@ -290,3 +290,50 @@ fn task_deadlines_roll_over_february_and_weekends() {
         assert_eq!(options.due_before, before, "{preset:?} on {today}");
     }
 }
+
+#[test]
+fn append_subtask_uses_the_last_descendant_and_first_sibling_indent() {
+    use super::{TaskInput, append_subtask, subtask_position};
+    let input = TaskInput {
+        title: "(A) Café rec:1w".into(),
+        priority: "B".into(),
+        project: "Été".into(),
+        ..TaskInput::default()
+    };
+    let child = "(A) 2027-01-01 Café rec:1w +Été";
+    for (source, parent, line, expected) in [
+        ("Parent", 0, 1, format!("Parent\n {child}")),
+        ("Parent\nNext\n", 0, 1, format!("Parent\n {child}\nNext\n")),
+        (
+            "Root\r\n\tParent",
+            1,
+            2,
+            format!("Root\r\n\tParent\r\n\t {child}"),
+        ),
+        (
+            "Root\r\n\tA\r\n\t\tB",
+            0,
+            3,
+            format!("Root\r\n\tA\r\n\t\tB\r\n\t{child}"),
+        ),
+        (
+            "Root\r\n  A\r\n\r\n2025-02-29 bad\r\n    B\r\n\r\nNext",
+            0,
+            5,
+            format!("Root\r\n  A\r\n\r\n2025-02-29 bad\r\n    B\r\n  {child}\r\n\r\nNext"),
+        ),
+        (
+            "Root\n  A\n    B\n  C\n",
+            1,
+            3,
+            format!("Root\n  A\n    B\n    {child}\n  C\n"),
+        ),
+    ] {
+        let change = append_subtask(source, parent, "2027-01-01", &input).unwrap();
+        assert_eq!(subtask_position(source, parent), Some(line));
+        assert_eq!(change.line, line);
+        assert_eq!(change.source, expected);
+    }
+    assert!(append_subtask("Root", 1, "2027-01-01", &input).is_none());
+    assert!(append_subtask("Root", 0, "invalid", &input).is_none());
+}
