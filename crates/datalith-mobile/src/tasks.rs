@@ -219,3 +219,32 @@ pub use writes::*;
 pub fn task_tag_slug(query: &str) -> String {
     todo_txt::task_tag_slug(query)
 }
+
+pub use todo_txt::TaskInput;
+
+#[uniffi::remote(Record)]
+pub struct TaskInput {
+    pub title: String,
+    pub priority: String,
+    pub due: String,
+    pub project: String,
+    pub context: String,
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn compose_task(input: &TaskInput, today: &str) -> Option<String> {
+    todo_txt::compose_task(input, today)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn task_input(source: &str, line: u64) -> Option<TaskInput> {
+    todo_txt::task_input(source, line)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn apply_task_input(source: &str, line: u64, input: &TaskInput) -> Option<String> {
+    todo_txt::apply_task_input(source, line, input)
+}
