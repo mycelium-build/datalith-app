@@ -237,7 +237,14 @@ impl BaseRequest {
                     (!target.value.is_null()).then_some(&target.value),
                 )
                 .map_err(|_| VaultError::Unavailable)?;
-                ("", body)
+                let view = data.view().ok_or(VaultError::Unavailable)?;
+                (
+                    data.snapshot
+                        .definition
+                        .card_folder(view)
+                        .unwrap_or_default(),
+                    body,
+                )
             }
             _ => return Err(VaultError::ReadOnly),
         };
