@@ -13,6 +13,7 @@ icu_normalizer.workspace = true
 serde.workspace = true
 pulldown-cmark.workspace = true
 percent-encoding.workspace = true
+time = { workspace = true, features = ["macros", "parsing"] }
 txtodo.workspace = true
 yaml_serde.workspace = true
 

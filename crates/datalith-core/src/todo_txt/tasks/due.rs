@@ -1,4 +1,4 @@
-use super::{task_line, valid_date};
+use super::{TaskViewOptions, task_line, valid_date};
 
 pub(super) fn date(word: &str) -> Option<&str> {
     word.strip_prefix("due:").filter(|value| valid_date(value))
@@ -42,4 +42,65 @@ pub fn set_task_due(source: &str, line: u64, due: &str) -> Option<String> {
         );
     }
     Some(result)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskDeadline {
+    All,
+    Overdue,
+    Today,
+    Week,
+    Month,
+    Later,
+    Undated,
+}
+
+/// Local ISO day supplied by the caller. The upper bound is exclusive.
+/// An invalid day leaves the date range open without losing the other filters.
+#[must_use]
+pub fn task_view_options(
+    project: String,
+    context: String,
+    deadline: TaskDeadline,
+    today: &str,
+    done_last: bool,
+) -> TaskViewOptions {
+    let mut options = TaskViewOptions {
+        project,
+        context,
+        undated: deadline == TaskDeadline::Undated,
+        done_last,
+        ..TaskViewOptions::default()
+    };
+    if let Some((from, before)) = deadline.bounds(today) {
+        options.due_from = from;
+        options.due_before = before;
+    }
+    options
+}
+
+impl TaskDeadline {
+    fn bounds(self, today: &str) -> Option<(String, String)> {
+        use time::{Date, SignedDuration, macros::format_description};
+        let date = Date::parse(today, format_description!("[year]-[month]-[day]")).ok()?;
+        Some(match self {
+            Self::All | Self::Undated => return None,
+            Self::Overdue => (String::new(), date.to_string()),
+            Self::Today => (date.to_string(), date.next_day()?.to_string()),
+            Self::Week => (
+                date.to_string(),
+                date.checked_add(SignedDuration::weeks(1))?.to_string(),
+            ),
+            Self::Month | Self::Later => {
+                let start = date.replace_day(1).ok()?;
+                let days = date.month().length(date.year());
+                let next = date.replace_day(days).ok()?.next_day()?;
+                if self == Self::Month {
+                    (start.to_string(), next.to_string())
+                } else {
+                    (next.to_string(), String::new())
+                }
+            }
+        })
+    }
 }
