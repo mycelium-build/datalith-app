@@ -213,3 +213,9 @@ pub use due::set_task_due;
 
 mod writes;
 pub use writes::*;
+
+#[uniffi::export]
+#[must_use]
+pub fn task_tag_slug(query: &str) -> String {
+    todo_txt::task_tag_slug(query)
+}
