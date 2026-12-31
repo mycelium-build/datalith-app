@@ -229,9 +229,9 @@ impl DatalithView {
             }
             // A skipped move (same path, read-only, no catalog) stays quiet.
             Ok(None) => {}
-            Err(_) => self
+            Err(error) => self
                 .pending_notifications
-                .push(notifications::rename_failed()),
+                .push(notifications::rename_failed(&error)),
         }
     }
 

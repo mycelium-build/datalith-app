@@ -2,6 +2,8 @@
 category: reference
 ---
 
+Datalith ignores files and folders whose names start with a dot inside your vault. The vault folder itself can have any name. Moving, copying or deleting a folder includes all its contents, even hidden files.
+
 Every file Datalith can open has a registered **File Type**. Each type declares which capabilities its files support:
 
 | File Type | Editor | Viewer | Text search | Wiki Links | Properties |

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, Window};
 
@@ -29,13 +29,17 @@ pub struct FileTypeConfig {
 pub type EditorFactory = fn(&Path, &mut Window, &mut Context<FileHandler>) -> EditorKind;
 
 pub struct ViewerDependencies {
+    vault_root: Option<PathBuf>,
     vault_catalog: Option<VaultCatalog>,
 }
 
 impl ViewerDependencies {
     #[must_use]
-    pub const fn new(vault_catalog: Option<VaultCatalog>) -> Self {
-        Self { vault_catalog }
+    pub const fn new(vault_root: Option<PathBuf>, vault_catalog: Option<VaultCatalog>) -> Self {
+        Self {
+            vault_root,
+            vault_catalog,
+        }
     }
 }
 
@@ -156,11 +160,12 @@ pub fn default_registry() -> FileRegistry {
                     datalith_vault::source::is_read_only(path),
                 ))
             }),
-            viewer_factory: Some(|path, editor, _dependencies, cx| {
+            viewer_factory: Some(|path, editor, dependencies, cx| {
                 let editor = editor?;
                 let state = editor.input()?.clone();
                 Some(ViewerKind::Markdown(
-                    MarkdownViewer::new(state, path.to_path_buf()).with_keyboard(cx),
+                    MarkdownViewer::new(state, path.to_path_buf(), dependencies.vault_root.clone())
+                        .with_keyboard(cx),
                 ))
             }),
             reload_adapter: Some(reload_text),

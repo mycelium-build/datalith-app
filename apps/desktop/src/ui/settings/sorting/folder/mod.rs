@@ -340,6 +340,7 @@ pub(super) fn render_folder_edit(edit: &FolderEdit, cx: &Context<DatalithView>) 
 fn canonical_folder_key(vault_root: &Path, raw: &str) -> anyhow::Result<String> {
     let normalized_input = raw.replace('\\', "/");
     let candidate = vault_root.join(&normalized_input);
+    datalith_vault::path::visible_relative_path(vault_root, &candidate)?;
     let key = datalith_vault::path::path_to_vault_relative(
         datalith_vault::path::normalized_path(&candidate),
         datalith_vault::path::normalized_path(vault_root),
@@ -365,7 +366,7 @@ fn collect_folders(dir: &Path, vault_root: &Path, remaining_depth: usize, out: &
         return;
     };
     for path in entries {
-        if source::is_hidden(&path) || !source::is_dir(&path) {
+        if !source::is_dir(&path) {
             continue;
         }
         if let Ok(Some(rel)) = datalith_vault::path::path_to_vault_relative(

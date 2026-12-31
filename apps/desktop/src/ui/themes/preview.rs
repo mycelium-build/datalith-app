@@ -91,7 +91,7 @@ impl Render for ThemePreview {
         let body = match self.content {
             Content::Note => {
                 let viewer =
-                    MarkdownViewer::new(self.note.clone(), PathBuf::from("Field notes.md"));
+                    MarkdownViewer::new(self.note.clone(), PathBuf::from("Field notes.md"), None);
                 viewer.render_document(
                     &self.note.read(cx).value(),
                     None,

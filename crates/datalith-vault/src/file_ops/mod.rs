@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use crate::path::{parent_dir, unique_path};
+use crate::path::{parent_dir, unique_path, visible_relative_path};
 use crate::{VaultCatalog, source};
 use datalith_core::links;
 
@@ -28,6 +28,7 @@ pub fn create(target: &Path, base_name: &str, content: &str) -> Result<PathBuf> 
     source::ensure_writable(target)?;
 
     let directory = parent_dir(target);
+    visible_relative_path(Path::new(""), Path::new(base_name))?;
     let path = unique_path(&directory, base_name);
     source::ensure_writable(&path)?;
     fs::write(&path, content)
@@ -82,6 +83,8 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
     source::ensure_writable(new_path)?;
 
     let root = catalog.root();
+    visible_relative_path(&root, old_path)?;
+    visible_relative_path(&root, new_path)?;
     let mut by_source: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
     for backlink in catalog.backlinks_under(old_path)? {
         let suffix = backlink

@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use notify::RecommendedWatcher;
 
 mod browse;
@@ -15,6 +15,7 @@ mod types;
 use database::{Backlink, CatalogDatabase};
 
 use crate::db::run_blocking;
+use crate::path::visible_relative_path;
 use crate::search::{DEFAULT_SEARCH_LIMIT, SearchEngine, SearchHit, hybrid, semantic};
 use crate::source::VaultSource;
 use crate::vectors::{self, VectorStoreCache, VectorStoreInfo};
@@ -28,6 +29,8 @@ pub use types::*;
 struct CatalogInner {
     source: VaultSource,
     database: CatalogDatabase,
+    // Watching can fail after a successful scan. Only a complete inventory can prune vectors.
+    scanned: OnceLock<()>,
     vectors: VectorStoreCache,
     file_types: RegisteredFileTypes,
     search: Mutex<SearchEngine>,
@@ -48,34 +51,45 @@ impl VaultCatalog {
     /// # Errors
     /// Returns an error if the vault, database, index or synchronization thread cannot be opened.
     pub fn open(root: &Path, file_types: RegisteredFileTypes) -> Result<Self> {
+        let (catalog, stored) = Self::open_cached(root, file_types)?;
+        let inner = catalog.inner.clone();
+        std::thread::Builder::new()
+            .name("vault-catalog-sync".into())
+            .stack_size(CATALOG_INITIALIZATION_STACK_SIZE)
+            .spawn(move || {
+                sync::sync_on_background_thread(&inner, stored);
+            })
+            .context("Failed to start Vault Catalog sync thread")?;
+
+        Ok(catalog)
+    }
+
+    fn open_cached(root: &Path, file_types: RegisteredFileTypes) -> Result<(Self, Vec<PathBuf>)> {
         let source = VaultSource::for_root(root)?;
         let database = pollster::block_on(CatalogDatabase::open(root))?;
         let search = SearchEngine::open_existing(root, file_types.clone())?;
 
+        // Search filters cached hits until the background scan cleans the text index.
+        let (stored, hidden): (Vec<_>, Vec<_>) = pollster::block_on(database.stored_paths())?
+            .into_iter()
+            .partition(|path| visible_relative_path(root, path).is_ok());
+        if !hidden.is_empty() {
+            pollster::block_on(database.synchronize(&hidden, &[], &file_types))?;
+        }
+
         let inner = Arc::new(CatalogInner {
             source,
             database,
+            scanned: OnceLock::new(),
             vectors: VectorStoreCache::new(),
-            file_types: file_types.clone(),
+            file_types,
             search: Mutex::new(search),
             subscribers: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             state: Mutex::new(CatalogState::Syncing),
             reconcile_lock: Mutex::new(()),
         });
-        let catalog = Self {
-            inner: inner.clone(),
-        };
-
-        std::thread::Builder::new()
-            .name("vault-catalog-sync".into())
-            .stack_size(CATALOG_INITIALIZATION_STACK_SIZE)
-            .spawn(move || {
-                sync::sync_on_background_thread(&inner, &file_types);
-            })
-            .context("Failed to start Vault Catalog sync thread")?;
-
-        Ok(catalog)
+        Ok((Self { inner }, stored))
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -135,13 +149,15 @@ impl VaultCatalog {
         .unwrap_or_default()
     }
 
-    #[must_use]
-    pub(crate) fn document_stats(&self) -> Vec<(PathBuf, i64, i64)> {
+    pub(crate) fn document_stats(&self) -> Result<Vec<(PathBuf, i64, i64)>> {
+        ensure!(
+            self.state() != CatalogState::Syncing && self.inner.scanned.get().is_some(),
+            "Vault catalog is not ready"
+        );
         let database = self.inner.database.clone();
         run_blocking("document_stats", move || {
-            pollster::block_on(database.stored_document_stats()).unwrap_or_default()
-        })
-        .unwrap_or_default()
+            pollster::block_on(database.stored_document_stats())
+        })?
     }
 
     /// Returns up to `limit` suggestions for a partially typed wiki-link target.
@@ -215,10 +231,17 @@ impl VaultCatalog {
 
     #[must_use]
     pub fn search_text(&self, query: &str, limit: usize) -> Vec<SearchHit> {
-        self.inner
+        let cached = self.inner.scanned.get().is_none();
+        let mut hits = self
+            .inner
             .search
             .lock()
-            .map_or_default(|search| search.search(query, limit))
+            .map_or_default(|search| search.search(query, limit));
+        if cached {
+            let root = self.inner.source.root();
+            hits.retain(|hit| visible_relative_path(&root, &hit.path).is_ok());
+        }
+        hits
     }
 
     /// Semantic cosine-similarity search against `store_id`, filtered to live catalog paths.

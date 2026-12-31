@@ -72,7 +72,7 @@ where
 {
     let root = catalog.root();
     let id = store_id(provider, model_id);
-    let searchable = collect_searchable_docs(catalog);
+    let searchable = collect_searchable_docs(catalog)?;
 
     run_scoped("vectors-sync", move || {
         let store = catalog.vector_stores_cache().open_or_create(&root, &id)?;
@@ -166,7 +166,7 @@ where
     let tmp_path = temp_db_path(&final_path);
     remove_db_files(&tmp_path)?;
 
-    let searchable = collect_searchable_docs(catalog);
+    let searchable = collect_searchable_docs(catalog)?;
     let (pending, _) = collect_dirty_documents(&root, &searchable, &HashMap::new(), config);
 
     let tmp_for_worker = tmp_path.clone();
@@ -353,9 +353,9 @@ where
     Ok(())
 }
 
-fn collect_searchable_docs(catalog: &VaultCatalog) -> Vec<(PathBuf, StoredDocMeta)> {
-    catalog
-        .document_stats()
+fn collect_searchable_docs(catalog: &VaultCatalog) -> Result<Vec<(PathBuf, StoredDocMeta)>> {
+    Ok(catalog
+        .document_stats()?
         .into_iter()
         .filter(|(path, _, _)| catalog.is_searchable(path))
         .map(|(path, size_bytes, modified_ns)| {
@@ -367,7 +367,7 @@ fn collect_searchable_docs(catalog: &VaultCatalog) -> Vec<(PathBuf, StoredDocMet
                 },
             )
         })
-        .collect()
+        .collect())
 }
 
 fn relative_path_text(root: &Path, path: &Path) -> Option<String> {

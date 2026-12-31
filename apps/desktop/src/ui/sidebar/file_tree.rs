@@ -35,10 +35,6 @@ pub fn build_file_items_with_expanded(path: &Path, expanded_ids: &[SharedString]
         for entry_path in entries {
             let name = display_name(&entry_path).to_string();
 
-            if name.starts_with('.') {
-                continue;
-            }
-
             if vault::source::is_dir(&entry_path) {
                 let children = build_file_items_with_expanded(&entry_path, expanded_ids);
                 let id = entry_path.to_string_lossy().to_string();

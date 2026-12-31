@@ -7,6 +7,28 @@ use crate::source;
 
 const UNKNOWN_NAME: &str = "Unknown";
 
+/// The logical path inside the chosen vault. The root itself may have a dot name.
+/// Check the name used to reach a symlink, without changing its target.
+///
+/// # Errors
+/// Rejects paths outside the vault and hidden files or folders.
+pub fn visible_relative_path<'a>(root: &Path, path: &'a Path) -> Result<&'a Path> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| anyhow::anyhow!("Path is outside the vault"))?;
+    for component in relative.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(name) => ensure!(
+                !name.as_encoded_bytes().starts_with(b"."),
+                "File and folder names cannot start with a dot"
+            ),
+            _ => bail!("Path is outside the vault"),
+        }
+    }
+    Ok(relative)
+}
+
 #[must_use]
 pub fn display_name(path: &Path) -> &str {
     path.file_name()
@@ -112,7 +134,23 @@ pub fn resolve_relative_link(source: &Path, target: &str, root: &Path) -> Option
         return None;
     }
     let resolved = normalize_components(&source.parent()?.join(target));
-    resolved.starts_with(root).then_some(resolved)
+    visible_relative_path(root, &resolved).ok()?;
+    Some(resolved)
+}
+
+/// Keep local image paths outside the vault unchanged.
+#[must_use]
+pub fn resolve_local_image(source: &Path, target: &str, root: Option<&Path>) -> Option<PathBuf> {
+    let path = source
+        .parent()
+        .map_or_else(|| PathBuf::from(target), |parent| parent.join(target));
+    if let Some(root) = root {
+        let resolved = normalize_components(&path);
+        if resolved.starts_with(root) {
+            visible_relative_path(root, &resolved).ok()?;
+        }
+    }
+    Some(path)
 }
 
 /// Portable vault-relative form of `path`, such as `notes/today.md`.
@@ -317,6 +355,29 @@ mod tests {
             None
         );
         assert_eq!(resolve_relative_link(source, "/etc/passwd", root), None);
+        assert_eq!(
+            resolve_relative_link(source, "../.private/n.md", root),
+            None
+        );
+        assert_eq!(resolve_relative_link(source, "./.note.md", root), None);
+    }
+
+    #[test]
+    fn images_only_hide_paths_inside_the_chosen_vault() {
+        let root = Path::new("/.hidden/.vault");
+        let source = root.join("notes/a.md");
+        let image = |target| resolve_local_image(&source, target, Some(root));
+        assert_eq!(image("../a.png"), Some(root.join("notes/../a.png")));
+        assert_eq!(
+            image("/.hidden/b.png"),
+            Some(PathBuf::from("/.hidden/b.png"))
+        );
+        assert_eq!(image("../.cache/a.png"), None);
+        assert_eq!(image("/.hidden/.vault/.b.png"), None);
+        assert_eq!(
+            resolve_local_image(&source, ".b.png", None),
+            Some(root.join("notes/.b.png"))
+        );
     }
 
     #[test]

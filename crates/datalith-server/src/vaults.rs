@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::error::ApiError;
 use datalith_core::markdown::build_note_document;
 use datalith_vault::file_ops;
-use datalith_vault::path::{resolve_vault_id, unique_path};
+use datalith_vault::path::{resolve_vault_id, unique_path, visible_relative_path};
 
 /// A vault advertised to clients: its display name and absolute path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +101,8 @@ fn sanitize_name(raw: &str) -> Result<String, ApiError> {
             "Note name must contain visible characters",
         ));
     }
+    visible_relative_path(Path::new(""), Path::new(&cleaned))
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
     Ok(cleaned)
 }
 
@@ -123,21 +125,18 @@ fn sanitize_folder(raw: Option<&str>) -> Result<Option<PathBuf>, ApiError> {
         if segment.is_empty() {
             continue;
         }
-        if segment == "." || segment == ".." {
-            return Err(ApiError::bad_request(
-                "Folder must not contain '.' or '..' segments",
-            ));
-        }
-        if segment.starts_with('.') {
-            return Err(ApiError::bad_request(
-                "Folder must not contain hidden folders",
-            ));
-        }
         let cleaned = munge_name_characters(segment).trim().to_owned();
+        if cleaned == "." {
+            return Err(ApiError::bad_request(
+                "Folder must not contain a dot segment",
+            ));
+        }
         if !cleaned.is_empty() {
             folder.push(cleaned);
         }
     }
+    visible_relative_path(Path::new(""), &folder)
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
     Ok((!folder.as_os_str().is_empty()).then_some(folder))
 }
 
@@ -166,6 +165,28 @@ mod tests {
     }
 
     #[test]
+    fn hidden_destinations_are_rejected_after_cleaning() {
+        let path = std::env::temp_dir().join(format!("datalith-hidden-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let vaults = [Vault {
+            name: "Notes".into(),
+            path: path.clone(),
+        }];
+        let result = write_note(
+            &vaults,
+            &path.to_string_lossy(),
+            "Note",
+            Some("?.privé"),
+            &BTreeMap::new(),
+            "content",
+        );
+        let created = path.join(".privé").exists();
+        std::fs::remove_dir_all(&path).unwrap();
+        assert_eq!(result.unwrap_err().status, 400);
+        assert!(!created);
+    }
+
+    #[test]
     fn names_reject_separators_and_traversal() {
         for bad in ["", "   ", "..", ".", "a/b", "a\\b", " ./x "] {
             assert!(sanitize_name(bad).is_err(), "{bad:?} must be rejected");
@@ -178,12 +199,17 @@ mod tests {
         assert_eq!(sanitize_name("  Spaced  ").unwrap(), "Spaced");
         assert_eq!(sanitize_name("Note.md").unwrap(), "Note.md");
         assert_eq!(sanitize_name("...hidden").unwrap(), "hidden");
+        assert_eq!(
+            sanitize_name(".NET documentation").unwrap(),
+            "NET documentation"
+        );
         assert_eq!(sanitize_name("trailing. ").unwrap(), "trailing");
     }
 
     #[test]
     fn folders_reject_traversal_absolutes_and_hidden() {
         for bad in [
+            Some("a/./b"),
             Some("../evil"),
             Some("a/../b"),
             Some("/absolute"),

@@ -354,14 +354,18 @@ impl DatalithView {
         self.expanded_tree_ids = workspace
             .expanded_folders
             .into_iter()
-            .filter(|folder| folder.starts_with(&path) && datalith_vault::source::is_dir(folder))
+            .filter(|folder| {
+                datalith_vault::path::visible_relative_path(&path, folder).is_ok()
+                    && datalith_vault::source::is_dir(folder)
+            })
             .map(|folder| folder.to_string_lossy().into_owned().into())
             .collect();
         self.restore_workspace_tabs(workspace.tabs, workspace.active_tab_id.as_ref(), window, cx);
         self.last_sidebar_selection = None;
         self.refresh_tree(cx);
         if let Some(selection) = workspace.sidebar_selection.filter(|selection| {
-            selection.starts_with(&path) && datalith_vault::source::exists(selection)
+            datalith_vault::path::visible_relative_path(&path, selection).is_ok()
+                && datalith_vault::source::exists(selection)
         }) {
             let item = TreeItem::new(selection.to_string_lossy().into_owned(), "");
             self.tree_state

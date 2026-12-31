@@ -93,6 +93,25 @@ fn request<'a>(catalog: &'a VaultCatalog, root: &'a Path, note: &'a Path) -> Sor
 }
 
 #[test]
+fn explicit_hidden_notes_never_reach_the_sorter() {
+    let root = create_test_vault("hidden");
+    let note = root.join(".inbox/Note.md");
+    fs::create_dir(root.join(".inbox")).unwrap();
+    fs::write(&note, "private").unwrap();
+    let catalog = open_test_catalog(&root);
+    let model = ScriptedModel::new(Vec::new());
+    let result = sort_walk(
+        &request(&catalog, &root, &note),
+        &SortSettings::default(),
+        &model,
+    );
+    assert!(result.is_err());
+    assert_eq!(model.call_count(), 0);
+    drop(catalog);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn staying_at_a_leaf_root_plans_no_move() {
     let root = std::env::temp_dir().join(format!(
         "datalith-ai-walk-stay-root-{:032x}",

@@ -168,6 +168,44 @@ mod tests {
     }
 
     #[test]
+    fn hidden_notes_are_never_embedded() {
+        let temp = temp_vault("hidden");
+        let hidden_root = temp.join(".vault");
+        for path in [".trash/a.md", "dir/.obsidian/b.md", "dir/.c.md", "dir/d.md"] {
+            let path = hidden_root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let text = if path.ends_with("d.md") {
+                "Rust"
+            } else {
+                "private"
+            };
+            fs::write(path, text).unwrap();
+        }
+        let catalog = VaultCatalog::open(&hidden_root, markdown_types()).unwrap();
+        catalog.wait_until_ready(Duration::from_secs(5));
+
+        let stats = sync_incremental(
+            &catalog,
+            "local",
+            "example",
+            VectorStoreConfig::default(),
+            |inputs, dims| {
+                assert!(inputs.iter().all(|text| !text.contains("private")));
+                fake_embed(inputs, dims)
+            },
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        let query = fake_embed(&["rust"], None).unwrap().pop().unwrap();
+        let hits = catalog.search_semantic(&stats.store_id, &query, 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].path.ends_with("dir/d.md"));
+
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
     fn multiple_models_coexist_and_atomic_regen_preserves_live_db_on_failure() {
         let root = temp_vault("multi-regen");
         fs::write(

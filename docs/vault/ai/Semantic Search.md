@@ -4,7 +4,7 @@ category: guide
 
 **Semantic Search** indexes your vault into dense vector embeddings so you can find notes by meaning, even when your query does not share exact words with the note. Combine it with full-text search in **Hybrid** mode for both exact keyword matches and conceptual recall.
 
-With a local provider such as [LM Studio](https://lmstudio.ai/), note chunks never leave your machine. Cloud providers receive chunk text.
+With a local provider such as [LM Studio](https://lmstudio.ai/), note chunks never leave your machine. Cloud providers receive chunk text. Datalith skips files and folders whose names start with a dot inside your vault, including `.trash`. The next sync removes their old vectors.
 
 # Recommended setup
 

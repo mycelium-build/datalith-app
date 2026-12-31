@@ -6,8 +6,8 @@ use anyhow::{Context, Result, anyhow};
 use notify::{RecursiveMode, Watcher};
 
 use super::{CatalogEvent, CatalogInner, CatalogState};
-use crate::DATALITH_DIR_NAME;
 use crate::db::WORKER_STACK_SIZE;
+use crate::path::visible_relative_path;
 use crate::source::VaultSource;
 use datalith_core::file_types::RegisteredFileTypes;
 
@@ -21,8 +21,9 @@ fn rebase_event_paths(event: &mut notify::Event, observed_root: &Path, logical_r
 
 pub(super) fn sync_on_background_thread(
     inner: &Arc<CatalogInner>,
-    file_types: &RegisteredFileTypes,
+    previously_indexed_paths: Vec<PathBuf>,
 ) {
+    let file_types = &inner.file_types;
     let result = (|| -> Result<()> {
         let _reconcile_guard = inner
             .reconcile_lock
@@ -30,8 +31,7 @@ pub(super) fn sync_on_background_thread(
             .map_err(|_| anyhow!("Failed to lock Vault Catalog reconciler"))?;
         let root = inner.source.root();
         let initial = walk_tracked_files(&root, file_types)?;
-        let stored = pollster::block_on(inner.database.stored_paths())?;
-        let removed = stored
+        let removed = previously_indexed_paths
             .into_iter()
             .filter(|path| !initial.contains(path))
             .collect::<Vec<_>>();
@@ -44,6 +44,7 @@ pub(super) fn sync_on_background_thread(
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Search Index"))?;
         search.indexer.synchronize(&sync_result.all)?;
+        let _ = inner.scanned.set(());
         drop(search);
 
         if matches!(&inner.source, VaultSource::Directory(_)) {
@@ -112,22 +113,23 @@ fn spawn_reconciler(
     Ok(())
 }
 
-pub(super) fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) {
+pub(super) fn reconcile_paths(inner: &CatalogInner, mut event_paths: Vec<PathBuf>) {
     let Ok(_reconcile_guard) = inner.reconcile_lock.lock() else {
         return;
     };
     let mut changed = BTreeSet::new();
     let mut removed = BTreeSet::new();
     let root = inner.source.root();
+    event_paths.retain(|path| visible_relative_path(&root, path).is_ok());
+    if event_paths.is_empty() {
+        return;
+    }
     let Ok(known) = pollster::block_on(inner.database.stored_paths()) else {
         return;
     };
     let known = known.into_iter().collect::<BTreeSet<_>>();
 
     for path in event_paths {
-        if !path.starts_with(&root) || path.starts_with(root.join(DATALITH_DIR_NAME)) {
-            continue;
-        }
         if path.is_dir() {
             let Ok(current) = walk_tracked_files(&path, &inner.file_types) else {
                 continue;

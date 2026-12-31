@@ -80,10 +80,10 @@ fn directory_observation_publishes_only_tracked_files() {
     let events = catalog.events();
     catalog.wait_until_ready(std::time::Duration::from_secs(5));
     while events.try_recv().is_ok() {}
-    assert_eq!(
-        searched_paths(catalog.search("hidden")),
-        vec![hidden_tracked]
-    );
+    assert!(catalog.search("hidden").is_empty());
+    assert_eq!(catalog.paths(), vec![tracked]);
+    reconcile_paths(&catalog.inner, vec![hidden_tracked]);
+    assert!(catalog.search("hidden").is_empty());
 
     let added = folder.join("New.md");
     std::fs::write(&added, "new tracked content").unwrap();
@@ -96,6 +96,91 @@ fn directory_observation_publishes_only_tracked_files() {
     assert!(event.structure_changed);
     drop(catalog);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn cached_documents_are_visible_without_exposing_old_hidden_entries_before_the_scan() {
+    let root = std::env::temp_dir().join(format!(".cached-{:032x}", rand::random::<u128>()));
+    let hidden = root.join(".private/Secret.md");
+    let orphan = root.join(".orphan.md");
+    let visible = root.join("Visible.md");
+    let source = root.join("Source.md");
+    std::fs::create_dir_all(hidden.parent().unwrap()).unwrap();
+    std::fs::write(&hidden, "privateword [[Visible]]").unwrap();
+    std::fs::write(&orphan, "privateword").unwrap();
+    std::fs::write(&visible, "publicword").unwrap();
+    std::fs::write(&source, "[[Visible]] [[Secret]]").unwrap();
+
+    let types = datalith_core::file_types::registered_file_types();
+    let paths = [visible.clone(), source.clone(), hidden];
+    let db = pollster::block_on(CatalogDatabase::open(&root)).unwrap();
+    pollster::block_on(db.synchronize(&[], &paths, &types)).unwrap();
+    drop(db);
+    let search = SearchEngine::open_existing(&root, types.clone()).unwrap();
+    search
+        .indexer
+        .apply(&[], &[paths.as_slice(), &[orphan]].concat())
+        .unwrap();
+
+    let (catalog, _) = VaultCatalog::open_cached(&root, types).unwrap();
+    assert_eq!(catalog.state(), CatalogState::Syncing);
+    assert_eq!(search.search("privateword", 10).len(), 2);
+    assert_eq!(catalog.paths(), vec![source.clone(), visible.clone()]);
+    assert_eq!(
+        searched_paths(catalog.search("publicword")),
+        vec![visible.clone()]
+    );
+    assert!(catalog.search("privateword").is_empty());
+    assert_eq!(catalog.resolve("Visible"), Some(visible.clone()));
+    assert_eq!(catalog.resolve("Secret"), None);
+    assert_eq!(catalog.suggest_wiki_links("Vis", None, 10).len(), 1);
+    assert_eq!(catalog.suggest_wiki_links("Secret", None, 10), []);
+    let links = catalog.backlinks_under(&visible).unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].source, source);
+    assert!(catalog.document_stats().is_err());
+    *catalog.inner.state.lock().unwrap() = CatalogState::Failed;
+    assert!(catalog.document_stats().is_err());
+    drop(catalog);
+
+    let catalog =
+        VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+    catalog.wait_until_ready(std::time::Duration::from_secs(5));
+    assert_eq!(catalog.state(), CatalogState::Ready);
+    assert!(search.search("privateword", 10).is_empty());
+    assert_eq!(searched_paths(catalog.search("publicword")), vec![visible]);
+    drop(search);
+    drop(catalog);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn hidden_directories_stay_out_of_catalog_queries_and_folder_events() {
+    let root = std::env::temp_dir().join(format!(".vault-{:032x}", rand::random::<u128>()));
+    let hidden = root.join("Folder/.private");
+    let secret = hidden.join("Secret.md");
+    let visible = root.join("A.B.md");
+    std::fs::create_dir_all(&hidden).unwrap();
+    std::fs::write(&secret, "privateword").unwrap();
+    std::fs::write(&visible, "[[Secret]]").unwrap();
+    let catalog =
+        VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+    catalog.wait_until_ready(std::time::Duration::from_secs(5));
+    reconcile_paths(&catalog.inner, vec![hidden.clone(), secret]);
+    assert_eq!(catalog.paths(), vec![visible.clone()]);
+    assert_eq!(catalog.suggest_wiki_links("Secret", None, 10), []);
+    assert!(catalog.resolve("Secret").is_none());
+    assert!(catalog.searchable_files(&hidden, None).is_err());
+    let public = root.join("Folder/Public");
+    std::fs::rename(&hidden, &public).unwrap();
+    reconcile_paths(&catalog.inner, vec![hidden.clone(), public.clone()]);
+    assert_eq!(catalog.resolve("Secret"), Some(public.join("Secret.md")));
+    std::fs::rename(&public, &hidden).unwrap();
+    reconcile_paths(&catalog.inner, vec![public, hidden]);
+    assert!(catalog.search("privateword").is_empty());
+    assert_eq!(catalog.paths(), vec![visible]);
+    drop(catalog);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -140,6 +225,28 @@ fn embedded_vault_is_catalogued_and_searchable_without_materialization() {
     let cache = crate::environment::vault_dir(&root).unwrap();
     let test_cache_root = cache.parent().unwrap().parent().unwrap();
     let _ = std::fs::remove_dir_all(test_cache_root);
+}
+
+#[test]
+fn document_stats_fail_until_the_catalog_is_ready() {
+    let root = std::env::temp_dir().join(format!(
+        "datalith-catalog-stats-{:032x}",
+        rand::random::<u128>()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("Note.md"), "text").unwrap();
+    let catalog =
+        VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+    catalog.wait_until_ready(std::time::Duration::from_secs(5));
+    assert_eq!(catalog.document_stats().unwrap().len(), 1);
+
+    *catalog.inner.state.lock().unwrap() = CatalogState::Failed;
+    assert_eq!(catalog.document_stats().unwrap().len(), 1);
+    *catalog.inner.state.lock().unwrap() = CatalogState::Syncing;
+    assert!(catalog.document_stats().is_err());
+
+    drop(catalog);
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

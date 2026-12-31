@@ -96,6 +96,7 @@ pub fn run(args: PurposeArgs) -> Result<ExitCode> {
             datalith_vault::DATALITH_DIR_NAME
         );
     };
+    datalith_vault::path::visible_relative_path(&vault_root, &folder)?;
     let key = datalith_vault::path::path_to_vault_relative(
         datalith_vault::path::normalized_path(&folder),
         datalith_vault::path::normalized_path(&vault_root),

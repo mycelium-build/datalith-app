@@ -418,8 +418,8 @@ pub fn rename_completed_partial(updated: usize, total: usize) -> Notification {
     .autohide(false)
 }
 
-pub fn rename_failed() -> Notification {
-    Notification::error("Rename failed").autohide(false)
+pub fn rename_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Rename failed: {error}")).autohide(false)
 }
 
 pub fn settings_save_failed(action: &str, error: &anyhow::Error) -> Notification {

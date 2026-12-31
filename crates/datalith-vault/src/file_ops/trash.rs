@@ -25,6 +25,7 @@ pub(super) fn deleted_dir(vault_root: &Path) -> Result<PathBuf> {
 /// Returns an error if the target is read-only or cannot be moved to the deleted folder.
 pub fn delete(vault_root: &Path, target: &Path) -> Result<Deleted> {
     source::ensure_writable(target)?;
+    crate::path::visible_relative_path(vault_root, target)?;
     let directory = deleted_dir(vault_root)?;
     purge_deleted(&directory, DELETED_RETENTION);
     fs::create_dir_all(&directory)

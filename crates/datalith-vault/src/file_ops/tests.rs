@@ -39,6 +39,32 @@ fn deleted_files_and_folders_can_be_restored() {
 }
 
 #[test]
+fn folder_operations_keep_hidden_children_but_reject_hidden_targets() {
+    let root = temp_vault("hidden");
+    let folder = root.join("Folder");
+    let moved = root.join("Moved");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join(".DS_Store"), "metadata").unwrap();
+    let catalog =
+        VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+    catalog.wait_until_ready(std::time::Duration::from_secs(5));
+    assert!(create(&folder, ".note.md", "").is_err());
+    assert!(rename(&catalog, &folder, &root.join(".hidden")).is_err());
+    assert!(delete(&root, &folder.join(".DS_Store")).is_err());
+    let copy = duplicate(&folder).unwrap();
+    rename(&catalog, &folder, &moved).unwrap();
+    restore(&delete(&root, &moved).unwrap()).unwrap();
+    for dir in [copy, moved] {
+        assert_eq!(
+            fs::read_to_string(dir.join(".DS_Store")).unwrap(),
+            "metadata"
+        );
+    }
+    drop(catalog);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn restore_never_overwrites_a_new_item_at_the_same_path() {
     let root = temp_vault("delete-conflict");
     let note = root.join("Note.md");

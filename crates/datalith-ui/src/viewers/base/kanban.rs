@@ -306,6 +306,9 @@ impl BaseViewState {
             }
             catalog.root()
         };
+        if datalith_vault::path::visible_relative_path(&catalog.root(), &target_dir).is_err() {
+            return;
+        }
         let target = target_dir.join("New Note.md");
         let Ok(created) = file_ops::create(&target, "New Note.md", "") else {
             cx.notify();

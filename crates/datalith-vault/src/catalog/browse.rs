@@ -20,9 +20,7 @@ impl VaultCatalog {
             .with_context(|| format!("Failed to list {}", folder.display()))?
             .into_iter()
             .filter(|path| {
-                !source::is_hidden(path)
-                    && within_vault_if_symlink(path, canonical_root.as_deref())
-                    && source::is_dir(path)
+                within_vault_if_symlink(path, canonical_root.as_deref()) && source::is_dir(path)
             })
             .collect();
         dirs.sort();
@@ -49,6 +47,7 @@ impl VaultCatalog {
         folder: &Path,
         max_depth: Option<usize>,
     ) -> Result<Vec<PathBuf>> {
+        crate::path::visible_relative_path(&self.root(), folder)?;
         let canonical_root = source::canonicalize(&self.root()).ok();
         let start_canonical = source::canonicalize(folder).ok();
         let mut visited = BTreeSet::new();
@@ -114,9 +113,6 @@ impl VaultCatalog {
         for path in
             source::read_dir(dir).with_context(|| format!("Failed to list {}", dir.display()))?
         {
-            if source::is_hidden(&path) {
-                continue;
-            }
             let EntryAccess::Allow(child_canonical) =
                 resolve_entry_canonical(&path, dir_canonical, canonical_root)
             else {
@@ -155,9 +151,6 @@ impl VaultCatalog {
         let entries =
             source::read_dir(dir).with_context(|| format!("Failed to list {}", dir.display()))?;
         for path in entries {
-            if source::is_hidden(&path) {
-                continue;
-            }
             let EntryAccess::Allow(child_canonical) =
                 resolve_entry_canonical(&path, dir_canonical, canonical_root)
             else {

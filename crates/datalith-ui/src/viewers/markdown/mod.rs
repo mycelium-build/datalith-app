@@ -31,6 +31,7 @@ use frontmatter::render_frontmatter;
 pub struct MarkdownViewer {
     input: Entity<EditorState>,
     file_path: PathBuf,
+    root: Option<PathBuf>,
     /// Focus and scroll position for reading with the keyboard; theme
     /// previews, rebuilt on every render, go without.
     keyboard: Option<(FocusHandle, ScrollHandle)>,
@@ -53,10 +54,15 @@ struct BlockContext<'a> {
 
 impl MarkdownViewer {
     #[must_use]
-    pub const fn new(input: Entity<EditorState>, file_path: PathBuf) -> Self {
+    pub const fn new(
+        input: Entity<EditorState>,
+        file_path: PathBuf,
+        root: Option<PathBuf>,
+    ) -> Self {
         Self {
             input,
             file_path,
+            root,
             keyboard: None,
         }
     }
@@ -86,11 +92,12 @@ impl MarkdownViewer {
                 .into_any_element();
         }
         let decoded = percent_decode_str(url).decode_utf8_lossy().to_string();
-        let path = self
-            .file_path
-            .parent()
-            .map_or_else(|| PathBuf::from(&decoded), |parent| parent.join(&decoded));
-        if datalith_vault::source::is_file(&path) {
+        if let Some(path) = datalith_vault::path::resolve_local_image(
+            &self.file_path,
+            &decoded,
+            self.root.as_deref(),
+        ) && datalith_vault::source::is_file(&path)
+        {
             return container
                 .child(img(crate::viewers::image::image_source(&path)).max_w(relative(1.)))
                 .into_any_element();

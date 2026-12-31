@@ -57,6 +57,10 @@ pub fn sort_walk(
         note.display(),
         root.display()
     );
+    datalith_vault::path::visible_relative_path(
+        &source::canonicalize(&request.catalog.root())?,
+        &note,
+    )?;
     ensure!(
         source::is_file(&note),
         "The note {} is not a file",
