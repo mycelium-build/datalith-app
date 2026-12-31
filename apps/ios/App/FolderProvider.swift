@@ -10,7 +10,7 @@ final class FolderProvider: DocumentProvider {
   var external: Bool { inICloud || !local }
   private let downloadRequired: @Sendable (URL, URLResourceValues) throws -> Bool
   let listing = Mutex<(@Sendable ([DocumentInfo]) throws -> Void)?>(nil)
-  private let unavailable = Mutex<[DocumentInfo]>([])
+  let unavailable = Mutex<[DocumentInfo]>([])
   var incompleteListing: Bool { unavailable.withLock { $0.contains(where: \.folder) } }
   var unavailableFiles: [String] {
     unavailable.withLock { $0.filter { !$0.folder && $0.canRecreate != false }.map(\.path) }

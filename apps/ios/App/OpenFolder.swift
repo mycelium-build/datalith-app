@@ -56,6 +56,7 @@ struct OpenFolder: Sendable {
   let vault: MobileVault
   let catalog: MobileCatalog
   private(set) var downloads: CloudDownloads?
+  private var queued: Set<DocumentInfo> = []
   private var listing: FolderListing?
   var listingFinished: Bool { listing == nil }
   private let streamDownloads: Bool
@@ -93,6 +94,8 @@ struct OpenFolder: Sendable {
     } else {
       try await downloads?.prioritize(path)
     }
+    // Another device can replace a file after it was listed, when the queue no longer covers it.
+    if streamDownloads, await !provider.available(path) { try await provider.downloads.open(path) }
   }
 
   func cancel() {
@@ -145,11 +148,26 @@ struct OpenFolder: Sendable {
     let entries = try (tree ?? vault.entries()).filter { $0.folder || $0.readable || $0.icon == "image" }
     if let listing, streamDownloads {
       downloads = listing.finish { Self.queue(entries, provider, catalog) }
+      queued = Set(provider.unavailable.withLock { $0 })
     }
     listing = nil
     revision = UUID()
     children = Dictionary(grouping: entries, by: \.parent)
     files = Dictionary(entries.filter { !$0.folder }.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Files that arrive after the first listing get a queue once the previous one has stopped.
+  /// A version is queued only once, so a file the system evicts is not downloaded in a loop.
+  @MainActor mutating func queueArrivals(after previous: Self) {
+    downloads = previous.downloads
+    queued = previous.queued
+    guard streamDownloads, downloads?.running != true else { return }
+    let missing = Set(provider.unavailable.withLock { $0 })
+    guard !missing.isSubset(of: queued),
+      let next = Self.queue(Array(files.values), provider, catalog) else { return }
+    if let downloads, downloads.paused, downloads.incomplete { next.cancel() } else { next.start() }
+    downloads = next
+    queued.formUnion(missing)
   }
 }
 
@@ -170,7 +188,9 @@ final class FolderIndex {
   init(_ folder: OpenFolder) { current = folder }
 
   func replace(_ folder: OpenFolder) {
-    if !current.listingFinished && folder.listingFinished { folder.downloads?.start() }
+    var folder = folder
+    if current.listingFinished { folder.queueArrivals(after: current) }
+    else if folder.listingFinished { folder.downloads?.start() }
     current = folder
   }
 

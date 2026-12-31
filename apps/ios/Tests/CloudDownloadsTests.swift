@@ -287,3 +287,54 @@ func externalChangesSurviveAnActionDuringListing(create: Bool) async throws {
   #expect(index.current.files["Garden.md"] != nil)
   #expect(try folder.catalog.search(query: "cloudword").map(\.item.path) == ["Cloud.md"])
 }
+
+@MainActor @Test func filesArrivingInAnOpenVaultJoinTheDownloads() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  func write(_ name: String, _ text: String) throws {
+    try Data(text.utf8).write(to: root.appending(path: name), options: .atomic)
+  }
+  try write("Ready.md", "Pine")
+  let missing = Mutex<Set<String>>([])
+  let provider = try FolderProvider(root: root) { file, _ in missing.withLock { $0.contains(file.lastPathComponent) } }
+  let index = FolderIndex(try await OpenFolder(root: root, provider: provider, streamDownloads: true))
+  let navigation = ReaderNavigation()
+  defer { index.current.downloads?.cancel() }
+  try #require(index.current.downloads == nil)
+
+  func list(_ name: String, _ text: String) async throws -> Entry {
+    _ = missing.withLock { $0.insert(name) }
+    try write(name, text)
+    let revision = index.current.revision
+    index.refresh(navigation, excluding: nil, watching: true)
+    for _ in 0..<150 where index.current.revision == revision { try await Task.sleep(for: .milliseconds(20)) }
+    return try #require(index.current.files[name])
+  }
+  func open(_ entry: Entry, _ text: String) async throws {
+    let request = Task {
+      await navigation.load(.open(entry), PanelLayout(insets: .init(), size: .zero), folder: index.current)
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    try write(entry.path, text)
+    _ = missing.withLock { $0.remove(entry.path) }
+    await request.value
+    #expect(navigation.document?.fileText == text)
+    #expect(!navigation.failed)
+  }
+
+  try await open(list("Tides.md", ""), "Low water at noon")
+
+  // An image is only shown inside a note, so nobody asks for it by name.
+  for _ in 0..<150 where index.current.downloads?.running == true { try await Task.sleep(for: .milliseconds(20)) }
+  _ = try await list("Shore.png", "")
+  let images = try #require(index.current.downloads)
+  #expect(images.running && images.listedAsMissing("Shore.png"))
+  missing.withLock { $0 = [] }
+  for _ in 0..<150 where images.running { try await Task.sleep(for: .milliseconds(20)) }
+  #expect(!images.incomplete)
+
+  // Another device replaces a note that was already here, before the vault is listed again.
+  _ = missing.withLock { $0.insert("Ready.md") }
+  try await open(#require(index.current.files["Ready.md"]), "Pine and larch")
+}
