@@ -27,7 +27,7 @@ struct PanelLayout: Equatable {
   private(set) var tabRowHeight: CGFloat = 0
 
   var titlesAboveBar: Bool { tablet && split }
-  var column: Bool { !tablet && insets.leading != insets.trailing }
+  var column: Bool { !tablet && (insets.leading != insets.trailing || (split && fullWidth > fullHeight)) }
   var duoBar: Bool { split && !tablet && !column }
   var phone: Bool { !tablet && !split && !column }
   // On the phone the inner navigation stack already follows the keyboard.

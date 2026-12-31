@@ -19,7 +19,7 @@ struct NoteToolbar: ToolbarContent {
   var body: some ToolbarContent {
     if layout.tablet {
       tablet { EmptyView() }
-    } else {
+    } else if !layout.column {
       phone
     }
   }
@@ -31,18 +31,13 @@ struct NoteToolbar: ToolbarContent {
   }
 
   @ToolbarContentBuilder private var phone: some ToolbarContent {
-    let column = layout.column
-    if layout.split && column {
-      if #available(iOS 27.1, *) { panels.axisBehavior(.verticalPreferred) }
-      else { panels }
-      ToolbarSpacer(.fixed, placement: .topBarLeading)
-    } else if layout.split {
+    if layout.split {
       ToolbarItem(placement: .topBarLeading) {
         toggle(.files, "Files", .panelLeft, .panelLeftFilled)
       }.visibilityPriority(.low)
     }
     if !layout.duoBar {
-      ToolbarItemGroup(placement: column ? .topBarLeading : .bottomBar) { history }
+      ToolbarItemGroup(placement: .bottomBar) { history }
         .visibilityPriority(.high)
     }
     if !editing { editTools }
@@ -59,26 +54,9 @@ struct NoteToolbar: ToolbarContent {
       .sharedBackgroundVisibility(.hidden)
     }
     if !layout.duoBar {
-      if #available(iOS 27.1, *) {
-        tabCount.axisBehavior(.verticalPreferred)
-        create(.bottomBar).axisBehavior(.verticalPreferred).visibilityPriority(.high)
-      } else {
-        tabCount
-        create(.bottomBar).visibilityPriority(.high)
-      }
+      tabCount
+      create(.bottomBar).visibilityPriority(.high)
     }
-  }
-
-  // Keep the panel controls together at the top even when the system shortens the vertical bar.
-  private var panels: some ToolbarContent {
-    ToolbarItem(placement: .topBarLeading) {
-      Menu {
-        toggle(.files, "Files", .panelLeft, .panelLeftFilled)
-        toggle(.outline, "Outline", .panelRight, .panelRightFilled)
-          .disabled(tabs.current.document?.headings == nil)
-      } label: { PixelIcon(.ellipsis) }
-      .accessibilityLabel("Panels")
-    }.visibilityPriority(.high)
   }
 
   @ToolbarContentBuilder private func outlineToggle(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
@@ -89,10 +67,9 @@ struct NoteToolbar: ToolbarContent {
   }
 
   @ToolbarContentBuilder private var editTools: some ToolbarContent {
-    let column = layout.column
     if layout.phone { ToolbarSpacer(.flexible, placement: .bottomBar) }
     if hasNote {
-      ToolbarItem(placement: column ? .topBarLeading : .topBarTrailing) { pen }
+      ToolbarItem(placement: .topBarTrailing) { pen }
         .visibilityPriority(.high)
     }
   }
@@ -165,7 +142,7 @@ struct NoteToolbar: ToolbarContent {
 
   private var openNotes: some View {
     Button(action: showTabs) {
-      if layout.duoBar { countLabel }
+      if layout.duoBar || layout.column { countLabel }
       else { Label { Text("Open Notes") } icon: { countIcon } }
     }
     .matchedTransitionSource(id: "tabs", in: tabZoom)
@@ -238,15 +215,104 @@ private struct GlassIsland<Content: View>: View {
 extension View {
   func documentTools<Tools: View>(_ layout: PanelLayout, _ toolbar: NoteToolbar?, @ViewBuilder tools: () -> Tools) -> some View {
     let controls = tools()
-    return self.toolbar {
-      if !layout.titlesAboveBar {
-        let group = ToolbarItemGroup(placement: layout.column ? .topBarLeading : .topBarTrailing) { controls }
-          .visibilityPriority(layout.column ? .high : .automatic)
-        // Without it, the system leaves a custom view above the panel instead of in the vertical bar.
-        if #available(iOS 27.1, *) { group.axisBehavior(layout.column ? .verticalPreferred : .automatic) } else { group }
+    return self
+      .preference(key: ColumnTools.self, value: layout.column ? AnyView(VStack(spacing: Tokens.fib2) { controls }) : nil)
+      .toolbar {
+        if !layout.column && !layout.titlesAboveBar {
+          ToolbarItemGroup(placement: .topBarTrailing) { controls }
+        }
+        if let toolbar { toolbar.tablet { controls } }
       }
-      if let toolbar { toolbar.tablet { controls } }
+  }
+
+  func columnBar(_ toolbar: NoteToolbar?) -> some View {
+    let width = Tokens.barIos + 2 * Tokens.fib8
+    return safeAreaInset(edge: .trailing, spacing: 0) {
+      if toolbar != nil { Color.clear.frame(width: width).allowsHitTesting(false) }
     }
+    .overlayPreferenceValue(ColumnTools.self) { tools in
+      if let toolbar {
+        GeometryReader { proxy in
+          ColumnBar(toolbar: toolbar, tools: tools, height: proxy.size.height)
+            .frame(width: width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        }
+      }
+    }
+  }
+}
+
+private struct ColumnTools: PreferenceKey {
+  static let defaultValue: AnyView? = nil
+  static func reduce(value: inout AnyView?, nextValue: () -> AnyView?) { value = nextValue() ?? value }
+}
+
+struct ColumnBudget {
+  let panelsInMenu: Bool
+  let tabsInMenu: Bool
+  let historyInMenu: Bool
+  var hasMenu: Bool { panelsInMenu || tabsInMenu }
+
+  // Reserve Create and every document control before allocating pairs. The
+  // first collapsed pair also needs one slot for the single overflow button.
+  init(height: CGFloat, panels: Bool, documentTools: Int) {
+    let slots = Int((height - 2 * Tokens.fib13) / (Tokens.barIos + Tokens.fib8))
+    let available = slots - documentTools - 1
+    panelsInMenu = panels && available < 6
+    tabsInMenu = available < (panelsInMenu ? 5 : 4)
+    historyInMenu = available < 3
+  }
+}
+
+// Keep the column outside the system toolbar so it cannot add a second menu.
+private struct ColumnBar: View {
+  let toolbar: NoteToolbar
+  let tools: AnyView?
+  let height: CGFloat
+
+  var body: some View {
+    let edit = toolbar.hasNote && !toolbar.editing
+    let budget = ColumnBudget(height: height, panels: toolbar.layout.split, documentTools: tools != nil ? 2 : (edit ? 1 : 0))
+    VStack(spacing: Tokens.fib8) {
+      if budget.hasMenu {
+        Menu {
+          if budget.panelsInMenu { panels }
+          if budget.tabsInMenu {
+            Section {
+              Button("Open Notes (\(toolbar.tabs.tabs.count))", action: toolbar.showTabs)
+              toolbar.magnifier
+            }
+          }
+          if budget.historyInMenu { Section { toolbar.history } }
+        } label: { PixelIcon(.ellipsis) }
+        .accessibilityLabel("More")
+        .menuStyle(.button)
+        .buttonStyle(RoundControl(.floating))
+      } else if toolbar.layout.split {
+        island { panels }
+      }
+      if !budget.historyInMenu { island { toolbar.history } }
+      if let tools { island { tools } }
+      if edit { island { toolbar.pen } }
+      Spacer(minLength: 0)
+      if !budget.tabsInMenu { island { toolbar.tabButtons } }
+      CreateMenu(includeFolder: false)
+    }
+    .padding(.vertical, Tokens.fib13)
+  }
+
+  @ViewBuilder private var panels: some View {
+    toolbar.toggle(.files, "Files", .panelLeft, .panelLeftFilled)
+    toolbar.toggle(.outline, "Outline", .panelRight, .panelRightFilled)
+      .disabled(toolbar.tabs.current.document?.headings == nil)
+  }
+
+  private func island(@ViewBuilder _ content: () -> some View) -> some View {
+    VStack(spacing: Tokens.fib2) { content() }
+      .labelStyle(.iconOnly)
+      .menuStyle(.button)
+      .buttonStyle(RoundControl(.floating, grouped: true))
+      .glassEffect(.regular.interactive(), in: .capsule)
   }
 }
 

@@ -56,6 +56,7 @@ struct FolderContents: View {
         } else {
           NavigationStack {
             GeometryReader { inner in workspace(PanelLayout(proxy: inner), windowInsets: layout.insets) }
+              .columnBar(layout.column && preview == nil ? toolbar(layout) : nil)
               .navigationBarTitleDisplayMode(.inline)
               .toolbarBackground(.hidden, for: .navigationBar, .bottomBar)
           }
@@ -322,7 +323,7 @@ struct FolderContents: View {
   }
 
   private func barVisibility(_ layout: PanelLayout) -> Visibility {
-    if preview != nil { return .hidden }
+    if preview != nil || layout.column { return .hidden }
     if draft != nil && layout.phone { return .hidden }
     if composingTask && layout.phone && layout.fullWidth > layout.fullHeight { return .hidden }
     return layout.phone && navigation.barsHidden ? .hidden : .automatic

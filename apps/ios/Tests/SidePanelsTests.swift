@@ -83,3 +83,31 @@ import Testing
   try await Task.sleep(for: .milliseconds(500))
   #expect(height(host.view) == before + Tokens.rowDrawer)
 }
+
+@Test func landscapeToolbarReservesDocumentToolsAndCreateBeforeCollapsingPairs() {
+  for tools in 0...2 {
+    for panels in [true, false] {
+      for slots in (tools + 2)...12 {
+        let height = CGFloat(slots) * (Tokens.barIos + Tokens.fib8) + 2 * Tokens.fib13
+        let budget = ColumnBudget(height: height, panels: panels, documentTools: tools)
+        let menu = budget.hasMenu
+        let visible = tools + 1 + (menu ? 1 : 0) + (panels && !budget.panelsInMenu ? 2 : 0)
+          + (budget.tabsInMenu ? 0 : 2) + (budget.historyInMenu ? 0 : 2)
+        #expect(visible <= slots)
+        #expect(!budget.historyInMenu || budget.tabsInMenu)
+        #expect(!panels || !budget.tabsInMenu || budget.panelsInMenu)
+        #expect(menu == (slots < tools + (panels ? 7 : 5)))
+      }
+    }
+  }
+}
+
+@Test func coursesToolbarKeepsFilterAddTaskAndCreateAtEveryHeight() {
+  func courses(_ height: CGFloat) -> ColumnBudget {
+    ColumnBudget(height: height, panels: true, documentTools: 2)
+  }
+  #expect(!courses(669).panelsInMenu)
+  #expect(courses(500).panelsInMenu && !courses(500).tabsInMenu)
+  #expect(courses(400).tabsInMenu && !courses(400).historyInMenu)
+  #expect(courses(320).historyInMenu)
+}
