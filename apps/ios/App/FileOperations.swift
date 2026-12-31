@@ -304,7 +304,8 @@ private struct NamePrompt: View {
 
   private func confirm() {
     focused = true
-    guard !waiting, invalidNameText(name: name) == nil else { return }
+    // The field can call an outdated copy of this view. Only `commit` knows whether a change is running.
+    guard invalidNameText(name: name) == nil else { return }
     submit(name)
   }
 }
