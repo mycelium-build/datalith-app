@@ -206,7 +206,9 @@ impl BaseQueryCompiler {
                 FileField::Path => "path".into(),
                 FileField::Folder => "folder".into(),
                 FileField::Size => "size_bytes".into(),
-                FileField::Mtime => "datetime(modified_ns / 1000000000, 'unixepoch')".into(),
+                FileField::Mtime => {
+                    "datetime(nullif(modified_ns, 0) / 1000000000, 'unixepoch')".into()
+                }
                 FileField::Ctime => {
                     let unknown = self.bind(Value::Integer(UNKNOWN_CREATION));
                     format!("datetime(nullif(created_ns, {unknown}) / 1000000000, 'unixepoch')")

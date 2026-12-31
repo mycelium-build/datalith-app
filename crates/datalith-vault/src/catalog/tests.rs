@@ -143,6 +143,42 @@ fn embedded_vault_is_catalogued_and_searchable_without_materialization() {
 }
 
 #[test]
+fn embedded_files_have_no_dates_in_base_rows_or_summaries() {
+    use datalith_core::base::{SortDirection, Summary};
+
+    let root = crate::testing::DOCUMENTATION.root();
+    let catalog =
+        VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+    catalog.wait_until_ready(std::time::Duration::from_secs(5));
+    let selection = pollster::block_on(catalog.query_base(BaseQuery {
+        filters: datalith_core::filter::Filter::MatchAll,
+        formulas: std::collections::BTreeMap::new(),
+        projections: vec!["file.mtime".into(), "file.ctime".into(), "file.ext".into()],
+        sort: vec![],
+        group_by: Some(("file.ext".into(), SortDirection::Asc)),
+        summaries: vec![
+            ("file.mtime".into(), SummaryRef::Default(Summary::Latest)),
+            ("file.ctime".into(), SummaryRef::Default(Summary::Earliest)),
+        ],
+        classes: vec![],
+        limit: None,
+    }))
+    .unwrap();
+    assert!(!selection.documents.is_empty());
+    for row in selection.documents {
+        assert!(row.values[0].is_null(), "{:?}", row.values);
+        assert!(row.values[1].is_null(), "{:?}", row.values);
+    }
+    assert!(selection.summaries.len() > 1);
+    for (_, values) in selection.summaries {
+        assert_eq!(values, vec![serde_json::Value::Null; 2]);
+    }
+    drop(catalog);
+    let cache = crate::environment::vault_dir(&root).unwrap();
+    let _ = std::fs::remove_dir_all(cache.parent().unwrap().parent().unwrap());
+}
+
+#[test]
 fn has_searchable_files_or_is_empty_errors_on_missing_folder() {
     let root = std::env::temp_dir().join(format!(
         "datalith-catalog-missing-{:032x}",
