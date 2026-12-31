@@ -1,39 +1,34 @@
 //! A provider update commits SQL before Tantivy. Keep the affected paths until
 //! both have committed and versions.json names that exact search commit.
-use super::{CACHE_VERSION, MobileCatalog, Path, PathBuf, Snapshot, VaultError, Versions, fs};
-use datalith_vault::file_ops::write_atomic;
+use super::{CACHE_VERSION, Path, PathBuf, Snapshot, VaultCatalog, Versions, fs};
+use crate::file_ops::write_atomic;
+use anyhow::Result;
 
-impl MobileCatalog {
+pub(super) fn load(path: &Path) -> Option<(u8, u64, Versions)> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+impl VaultCatalog {
     pub(super) fn before_batch<'a>(
         &self,
         path: &Path,
         changes: impl Iterator<Item = &'a PathBuf>,
-    ) -> Result<(), VaultError> {
-        let stamp = self
-            .index
-            .provider_stamp()
-            .map_err(|_| VaultError::Unavailable)?;
-        let bytes = serde_json::to_vec(&(stamp, changes.collect::<Vec<_>>()))
-            .map_err(|_| VaultError::Unavailable)?;
-        write_atomic(&path.with_extension("pending"), &bytes).map_err(|_| VaultError::Unavailable)
+    ) -> Result<()> {
+        let stamp = self.provider_stamp()?;
+        let bytes = serde_json::to_vec(&(stamp, changes.collect::<Vec<_>>()))?;
+        write_atomic(&path.with_extension("pending"), &bytes)
     }
 
-    pub(super) fn resume_scan(&self, path: &Path) -> Result<Option<Versions>, VaultError> {
+    pub(super) fn resume_scan(&self, path: &Path) -> Result<Option<Versions>> {
         let marker = path.with_extension("pending");
-        let Some((version, stamp, mut stored)) = fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<(u8, u64, Versions)>(&b).ok())
-        else {
+        let Some((version, stamp, mut stored)) = load(path) else {
             return Ok(None);
         };
-        let mut current = self
-            .index
-            .provider_stamp()
-            .map_err(|_| VaultError::Unavailable)?;
+        let mut current = self.provider_stamp()?;
         if !matches!(version, 4 | CACHE_VERSION) || current < stamp {
             return Ok(None);
         }
-        if marker.try_exists().map_err(|_| VaultError::Unavailable)? {
+        if marker.try_exists()? {
             let Some((before, dirty)) = fs::read(&marker)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<(u64, Vec<PathBuf>)>(&b).ok())
@@ -46,27 +41,22 @@ impl MobileCatalog {
                 for key in &dirty {
                     stored.remove(key);
                 }
-                self.index
-                    .update_provider(dirty, Snapshot::new())
-                    .map_err(|_| VaultError::Unavailable)?;
-                current = self
-                    .index
-                    .provider_stamp()
-                    .map_err(|_| VaultError::Unavailable)?;
+                self.update_provider(dirty, Snapshot::new())?;
+                current = self.provider_stamp()?;
             } else if current != stamp {
                 return Ok(None);
             }
         } else if current != stamp {
             return Ok(None);
         }
-        let root = self.index.root();
+        let root = self.root();
         let paths = stored.keys().map(|p| root.join(p)).collect();
-        if !self.index.resume_provider(current, &paths).unwrap_or(false) {
+        if !self.resume_provider(current, &paths).unwrap_or(false) {
             return Ok(None);
         }
         if version == 4 {
             for (path, revision) in &mut stored {
-                if !self.index.is_searchable(path) {
+                if !self.is_searchable(path) {
                     *revision = None;
                 }
             }
@@ -77,10 +67,27 @@ impl MobileCatalog {
         Ok(Some(stored))
     }
 
+    pub(super) fn checkpoint(&self, path: &Path, versions: &Versions) -> Result<()> {
+        let stamp = self.provider_stamp()?;
+        let bytes = serde_json::to_vec(&(CACHE_VERSION, stamp, versions))?;
+        write_atomic(path, &bytes)?;
+        remove(&path.with_extension("pending"))
+    }
+}
+
+pub(super) fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+impl<T> super::Pass<T> {
     // Only clear a same-tick risk after the bytes were checked outside the
     // timestamp window. Losing this optimization just repeats that check.
-    pub(in crate::catalog) fn finish_verification(&self) {
-        let root = self.index.root();
+    pub fn finish_verification(&self, index: &VaultCatalog) {
+        let root = index.root();
         let Ok(_lock) = super::cache_lock(&root, super::Duration::ZERO) else {
             return;
         };
@@ -88,13 +95,10 @@ impl MobileCatalog {
         if path.with_extension("pending").exists() {
             return;
         }
-        let Some((CACHE_VERSION, stamp, mut stored)) = fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<(u8, u64, Versions)>(&b).ok())
-        else {
+        let Some((CACHE_VERSION, stamp, mut stored)) = load(&path) else {
             return;
         };
-        if self.index.provider_stamp().ok() != Some(stamp) {
+        if index.provider_stamp().ok() != Some(stamp) {
             return;
         }
         let Ok(inventory) = self.inventory.lock() else {
@@ -113,22 +117,7 @@ impl MobileCatalog {
         }
         drop(inventory);
         if changed {
-            let _ = self.checkpoint(&path, &stored);
-        }
-    }
-
-    pub(super) fn checkpoint(&self, path: &Path, versions: &Versions) -> Result<(), VaultError> {
-        let stamp = self
-            .index
-            .provider_stamp()
-            .map_err(|_| VaultError::Unavailable)?;
-        let bytes = serde_json::to_vec(&(CACHE_VERSION, stamp, versions))
-            .map_err(|_| VaultError::Unavailable)?;
-        write_atomic(path, &bytes).map_err(|_| VaultError::Unavailable)?;
-        match fs::remove_file(path.with_extension("pending")) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err(VaultError::Unavailable),
+            let _ = index.checkpoint(&path, &stored);
         }
     }
 }

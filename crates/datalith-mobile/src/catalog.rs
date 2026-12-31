@@ -5,26 +5,23 @@ use crate::{MobileVault, VaultError};
 use datalith_core::file_types::{FileKind, registered_file_types};
 use datalith_vault::{
     CatalogState, VaultCatalog,
+    catalog::pass::{Inventory, Pass, PassError, Priority},
     source::{ProviderFile, Snapshot},
 };
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-mod pass;
 mod verification;
 use verification::Verification;
 pub use verification::{VerificationProgress, VerificationState};
 
 const MAX_READS: usize = 8;
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
-const BATCH_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum IndexState {
@@ -34,62 +31,25 @@ pub enum IndexState {
     Error,
 }
 
-const CACHE_VERSION: u8 = 5;
-// Retain the risk of a same-tick edit across interruptions, even if a later
-// batch commits well after this file was read. Older caches lack the last flag.
-#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Revision(
-    u64,
-    i64,
-    Option<String>,
-    Option<[u8; 32]>,
-    #[serde(default)] bool,
-);
-
-fn racy(time: i64) -> bool {
-    std::time::UNIX_EPOCH
-        .elapsed()
-        .ok()
-        .and_then(|d| i64::try_from(d.as_nanos()).ok())
-        .is_none_or(|now| now.saturating_sub(time) <= 2_000_000_000)
-}
-type Versions = HashMap<PathBuf, Option<Revision>>;
-
-#[derive(Default)]
-struct Inventory {
-    tracked: Versions,
-    verify: BTreeSet<PathBuf>,
-    initial_batch: Option<Snapshot>,
-    tree: Option<Vec<Entry>>,
-    skipped: BTreeSet<String>,
+impl<T> From<std::sync::PoisonError<T>> for VaultError {
+    fn from(_: std::sync::PoisonError<T>) -> Self {
+        Self::Unavailable
+    }
 }
 
-#[derive(Default)]
-struct Priority {
-    paths: Vec<PathBuf>,
-    interaction: Option<Instant>,
-    opened: HashMap<PathBuf, [u8; 32]>,
-}
-
-impl Priority {
-    fn next(&mut self, jobs: &mut Vec<PathBuf>) -> Option<PathBuf> {
-        while let Some(next) = self.paths.pop() {
-            if let Some(i) = jobs.iter().position(|p| *p == next) {
-                return Some(jobs.swap_remove(i));
-            }
+impl From<PassError> for VaultError {
+    fn from(error: PassError) -> Self {
+        match error {
+            PassError::CacheBusy => Self::CacheBusy,
+            PassError::Unavailable => Self::Unavailable,
         }
-        jobs.pop()
     }
 }
 
 #[derive(uniffi::Object)]
 pub struct MobileCatalog {
     pub(crate) index: VaultCatalog,
-    inventory: Arc<Mutex<Inventory>>,
-    pending: Mutex<Option<Snapshot>>,
-    priority: Arc<Mutex<Priority>>,
-    cancelled: Arc<AtomicBool>,
-    revision: AtomicU64,
+    pass: Pass<Vec<Entry>>,
     failed: AtomicBool,
     cache_busy: AtomicBool,
     retry_queued: AtomicBool,
@@ -100,18 +60,19 @@ pub struct MobileCatalog {
 
 impl MobileVault {
     pub(crate) fn snapshot_file(&self, path: &str, files: &mut Snapshot, size: Option<usize>) {
-        let path = Path::new(path);
-        if let Some(kind) = FileKind::for_path(path) {
-            let text = if kind.capabilities().text_search {
-                self.read_text(path.to_string_lossy().into_owned()).ok()
-            } else {
-                None
-            };
+        let key = Path::new(path);
+        if let Some(kind) = FileKind::for_path(key) {
+            let body = kind
+                .capabilities()
+                .text_search
+                .then(|| self.read_text(path.to_owned()).ok())
+                .flatten();
+            let size_bytes = size.and_then(|len| u64::try_from(len).ok());
             files.insert(
-                path.to_owned(),
+                key.to_owned(),
                 ProviderFile {
-                    body: text,
-                    size_bytes: size.and_then(|len| u64::try_from(len).ok()),
+                    body,
+                    size_bytes,
                     modified_ns: None,
                 },
             );
@@ -161,16 +122,8 @@ impl MobileVault {
         }
         let jobs = Arc::new(Mutex::new(queue));
         let (sender, receiver) = mpsc::sync_channel(0);
-        let occupied = self
-            .reading
-            .lock()
-            .map_err(|_| VaultError::Unavailable)?
-            .len();
-        for _ in 0..MAX_READS
-            .saturating_sub(occupied)
-            .min(paths.len())
-            .min(limit)
-        {
+        let slots = MAX_READS.saturating_sub(self.reading.lock()?.len());
+        for _ in 0..slots.min(paths.len()).min(limit) {
             let ready = ready.clone();
             let jobs = jobs.clone();
             let priority = priority.cloned();
@@ -199,13 +152,10 @@ impl MobileVault {
         Ok(receiver)
     }
 
-    fn scan_listing(&self, catalog: &MobileCatalog) -> Result<(Inventory, Snapshot), VaultError> {
-        let mut listed = Snapshot::new();
-        let mut seen = Inventory::default();
+    fn scan_listing(&self, seen: &mut Inventory<Vec<Entry>>) -> Result<Vec<Entry>, VaultError> {
         let mut names = Vec::new();
         let mut folders = Vec::new();
-        let listing = self.provider.list()?;
-        for entry in listing {
+        for entry in self.provider.list()? {
             let path = entry.path;
             if validate(&path).is_err() {
                 if !path.split('/').any(|part| part.starts_with('.')) {
@@ -220,50 +170,17 @@ impl MobileVault {
             if !entry.available {
                 seen.skipped.insert(path.clone());
             }
-            if FileKind::for_path(Path::new(&path)).is_some() {
-                let revision = match (entry.size_bytes, entry.modified_ns, entry.revision) {
-                    (size, time, Some(id)) if !id.is_empty() => Some(Revision(
-                        size.unwrap_or(u64::MAX),
-                        time.unwrap_or_default(),
-                        Some(id),
-                        None,
-                        false,
-                    )),
-                    (Some(size), Some(time), None) if time > 0 && entry.weak_metadata => {
-                        Some(Revision(size, time, None, None, racy(time)))
-                    }
-                    _ => None,
-                };
-                listed.insert(
-                    PathBuf::from(&path),
-                    ProviderFile {
-                        size_bytes: entry.size_bytes,
-                        modified_ns: entry.modified_ns,
-                        body: None,
-                    },
-                );
-                if seen
-                    .tracked
-                    .insert(PathBuf::from(&path), revision)
-                    .is_some()
-                {
-                    return Err(VaultError::Conflict);
-                }
+            let file = ProviderFile {
+                size_bytes: entry.size_bytes,
+                modified_ns: entry.modified_ns,
+                body: None,
+            };
+            if !seen.track(&path, file, entry.revision, entry.weak_metadata) {
+                return Err(VaultError::Conflict);
             }
             names.push(path);
         }
-        let tree = file_tree(names, folders);
-        catalog.publish_inventory(Inventory {
-            tracked: seen
-                .tracked
-                .keys()
-                .cloned()
-                .map(|path| (path, None))
-                .collect(),
-            tree: Some(tree),
-            ..Inventory::default()
-        })?;
-        Ok((seen, listed))
+        Ok(file_tree(names, folders))
     }
 
     pub(crate) fn catalogs(&self) -> Vec<Arc<MobileCatalog>> {
@@ -274,16 +191,13 @@ impl MobileVault {
 
     pub(crate) fn changed(&self, removed: Vec<PathBuf>, mut files: Snapshot) {
         // A successful write has no provider timestamp until the next listing.
-        let now = std::time::UNIX_EPOCH
-            .elapsed()
-            .ok()
-            .and_then(|d| i64::try_from(d.as_nanos()).ok());
+        let now = datalith_vault::catalog::pass::now_ns();
         for file in files.values_mut() {
             file.modified_ns = now;
         }
-        let mut active = self.catalogs().into_iter();
-        if let Some(first) = active.next() {
-            for other in active {
+        let active = self.catalogs();
+        if let Some((first, rest)) = active.split_first() {
+            for other in rest {
                 other.update(removed.clone(), files.clone());
             }
             first.update(removed, files);
@@ -337,38 +251,19 @@ impl MobileVault {
         identity: &str,
         paths: Vec<String>,
     ) -> Result<Arc<MobileCatalog>, VaultError> {
-        let root = private_root(identity)?;
-        let inventory = Arc::new(Mutex::new(Inventory::default()));
-        let target = inventory.clone();
-        let scan = Arc::new(move || {
-            target
-                .lock()
-                .map_err(|_| io::Error::other("Inventory lock"))?
-                .initial_batch
-                .take()
-                .ok_or_else(|| io::Error::other("No initial batch"))
-        });
-        let index = VaultCatalog::prepare_provider(root, scan, registered_file_types())
-            .map_err(|_| VaultError::Unavailable)?;
+        let (index, pass) = Pass::open(private_root(identity)?, paths)?;
         let catalog = Arc::new_cyclic(|owner| MobileCatalog {
             owner: owner.clone(),
             verification: Mutex::default(),
             index,
-            inventory,
-            pending: Mutex::new(Some(Snapshot::new())),
-            priority: Arc::new(Mutex::new(Priority {
-                paths: paths.into_iter().rev().map(PathBuf::from).collect(),
-                ..Priority::default()
-            })),
-            cancelled: Arc::default(),
-            revision: AtomicU64::default(),
+            pass,
             failed: AtomicBool::new(false),
             cache_busy: AtomicBool::new(false),
             retry_queued: AtomicBool::new(false),
             session: Some(self.clone()),
         });
-        let _guard = self.mutation.lock().map_err(|_| VaultError::Unavailable)?;
-        let mut active = self.active.lock().map_err(|_| VaultError::Unavailable)?;
+        let _guard = self.mutation.lock()?;
+        let mut active = self.active.lock()?;
         active.retain(|c| c.strong_count() > 0);
         active.push(Arc::downgrade(&catalog));
         drop(active);
@@ -398,11 +293,7 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
         owner: Weak::new(),
         verification: Mutex::default(),
         index,
-        inventory: Arc::default(),
-        pending: Mutex::default(),
-        priority: Arc::default(),
-        cancelled: Arc::default(),
-        revision: AtomicU64::default(),
+        pass: Pass::default(),
         failed: AtomicBool::new(false),
         cache_busy: AtomicBool::new(false),
         retry_queued: AtomicBool::new(false),
@@ -413,12 +304,10 @@ impl MobileCatalog {
     pub(crate) fn link_paths(&self) -> crate::files::LinkPaths {
         use crate::files::LinkPaths;
         if self.session.is_some() {
-            return self.inventory.lock().map_or_else(
-                |_| LinkPaths::default(),
-                |inventory| {
-                    LinkPaths::new(inventory.tracked.keys().filter_map(|path| path.to_str()))
-                },
-            );
+            let Ok(i) = self.pass.inventory.lock() else {
+                return LinkPaths::default();
+            };
+            return LinkPaths::new(i.paths().filter_map(|path| path.to_str()));
         }
         let root = self.index.root();
         LinkPaths::new(
@@ -430,8 +319,8 @@ impl MobileCatalog {
     }
 
     pub(crate) fn rebase_skipped(&self, from: &str, to: &str) {
-        if let Ok(mut inventory) = self.inventory.lock() {
-            inventory.skipped = inventory
+        if let Ok(mut i) = self.pass.inventory.lock() {
+            i.skipped = i
                 .skipped
                 .iter()
                 .map(|p| crate::operations::rebase(p, from, to))
@@ -440,18 +329,18 @@ impl MobileCatalog {
     }
 
     pub(crate) fn update(&self, removed: Vec<PathBuf>, changes: Snapshot) {
-        if let Ok(mut pending) = self.pending.lock()
+        if let Ok(mut pending) = self.pass.pending.lock()
             && let Some(queue) = pending.as_mut()
         {
-            if let Ok(mut inventory) = self.inventory.lock() {
+            if let Ok(mut inventory) = self.pass.inventory.lock() {
                 inventory.record(&removed, &changes);
             }
             queue.extend(changes);
             return;
         }
         // A cache error must never make the caller retry a committed provider write.
-        if let Err(error) = self.apply(removed, changes, None) {
-            self.update_failed(&error);
+        if let Err(error) = self.pass.update(&self.index, removed, changes) {
+            self.update_failed(&error.into());
         }
     }
 
@@ -464,7 +353,8 @@ impl MobileCatalog {
 
     // Re-read the provider instead of replaying a write that may already be obsolete.
     fn retry_scan(&self) {
-        if self.cancelled.load(Ordering::Acquire) || self.retry_queued.swap(true, Ordering::AcqRel)
+        if self.pass.cancelled.load(Ordering::Acquire)
+            || self.retry_queued.swap(true, Ordering::AcqRel)
         {
             return;
         }
@@ -491,7 +381,7 @@ impl MobileCatalog {
         root: &Path,
         hits: &mut Vec<datalith_vault::search::SearchHit>,
     ) {
-        if let Ok(pending) = self.pending.lock()
+        if let Ok(pending) = self.pass.pending.lock()
             && let Some(changes) = pending.as_ref()
         {
             hits.retain(|hit| {
@@ -502,20 +392,32 @@ impl MobileCatalog {
         }
     }
 
-    fn check_active(&self) -> Result<(), VaultError> {
-        if self.cancelled.load(Ordering::Acquire) {
-            return Err(VaultError::Unavailable);
-        }
-        Ok(())
+    fn reconcile(&self) -> Result<(), VaultError> {
+        let session = self.session.as_ref().ok_or(VaultError::Unavailable)?;
+        let cancelled = self.pass.cancelled.clone();
+        self.pass.run(
+            &self.index,
+            |text| Sha256::digest(text).into(),
+            |seen| session.scan_listing(seen),
+            |paths, priority| {
+                let active = move || !cancelled.load(Ordering::Acquire);
+                let reads = session.read_batch(paths, MAX_READS, None, Some(priority), active)?;
+                // Abandon stalled foreign callbacks without releasing their read slots.
+                Ok(std::iter::from_fn(move || {
+                    reads.recv_timeout(READ_TIMEOUT).ok()
+                }))
+            },
+        )?;
+        self.pass.check_active().map_err(Into::into)
     }
 
     fn scan(&self) -> Result<(), VaultError> {
         // Preserve unresolved work for retry without disabling the whole vault.
         let _ = self.clean_restore_stages();
         let _ = self.recover_move();
-        let mut result = self.reconcile().and_then(|()| self.check_active());
+        let mut result = self.reconcile();
         loop {
-            let mut pending = self.pending.lock().map_err(|_| VaultError::Unavailable)?;
+            let mut pending = self.pass.pending.lock()?;
             let writes = pending.take().unwrap_or_default();
             if writes.is_empty() || result.is_err() {
                 self.cache_busy.store(
@@ -532,7 +434,10 @@ impl MobileCatalog {
             }
             *pending = Some(Snapshot::new());
             drop(pending);
-            result = self.apply(Vec::new(), writes, None);
+            result = self
+                .pass
+                .update(&self.index, Vec::new(), writes)
+                .map_err(Into::into);
         }
     }
 }
@@ -555,50 +460,52 @@ impl MobileCatalog {
 
     #[must_use]
     pub fn search_revision(&self) -> u64 {
-        self.revision.load(Ordering::Acquire)
+        self.pass.revision.load(Ordering::Acquire)
     }
 
     /// Slow the producer while the user is interacting. The synchronous
     /// channel bounds outstanding provider reads even during a long gesture.
     pub fn user_activity(&self) {
         self.defer_verification();
-        if let Ok(mut priority) = self.priority.lock() {
-            priority.interaction = Some(Instant::now());
+        if let Ok(mut p) = self.pass.priority.lock() {
+            p.interaction = Some(std::time::Instant::now());
         }
     }
 
     pub fn prioritize(&self, path: String) {
         if self.state() == IndexState::Loading
-            && let Ok(mut paths) = self.priority.lock()
+            && let Ok(mut p) = self.pass.priority.lock()
         {
-            paths.paths.push(PathBuf::from(path));
+            p.paths.push(path.into());
         }
     }
 
     /// Called only when the owning window leaves this grant.
     pub fn cancel_scan(&self) {
-        self.cancelled.store(true, Ordering::Release);
+        self.pass.cancelled.store(true, Ordering::Release);
         let _ = self.cancel_verification();
     }
 
     /// Link resolution needs the complete list of names, not the text index.
     #[must_use]
     pub fn awaiting_listing(&self) -> bool {
-        self.state() == IndexState::Loading && self.inventory.lock().is_ok_and(|i| i.tree.is_none())
+        self.state() == IndexState::Loading
+            && self.pass.inventory.lock().is_ok_and(|i| i.tree.is_none())
     }
 
     #[must_use]
     /// The most recent scan listing, visible before any text reads. Use session.entries
     /// for the live tree after structural changes.
     pub fn scan_tree(&self) -> Option<Vec<Entry>> {
-        self.inventory.lock().ok()?.tree.clone()
+        self.pass.inventory.lock().ok()?.tree.clone()
     }
 
     #[must_use]
     pub fn skipped_files(&self) -> Vec<String> {
-        self.inventory
-            .lock()
-            .map_or_default(|inventory| inventory.skipped.iter().cloned().collect())
+        let Ok(i) = self.pass.inventory.lock() else {
+            return Vec::new();
+        };
+        i.skipped.iter().cloned().collect()
     }
 
     #[must_use]
@@ -608,10 +515,10 @@ impl MobileCatalog {
 
     #[must_use]
     pub fn state(&self) -> IndexState {
-        if self.cancelled.load(Ordering::Acquire) {
+        if self.pass.cancelled.load(Ordering::Acquire) {
             return IndexState::Error;
         }
-        if self.pending.lock().is_ok_and(|p| p.is_some()) {
+        if self.pass.pending.lock().is_ok_and(|p| p.is_some()) {
             return IndexState::Loading;
         }
         if self.failed.load(Ordering::Acquire) {
@@ -620,10 +527,7 @@ impl MobileCatalog {
         match self.index.state() {
             CatalogState::Syncing => IndexState::Loading,
             CatalogState::Failed => IndexState::Error,
-            CatalogState::Ready
-                if self.session.is_some()
-                    && self.inventory.lock().is_ok_and(|i| i.tracked.is_empty()) =>
-            {
+            CatalogState::Ready if self.session.is_some() && self.pass.is_empty() => {
                 IndexState::Empty
             }
             CatalogState::Ready => IndexState::Ready,
@@ -633,14 +537,11 @@ impl MobileCatalog {
     /// # Errors
     /// A failed provider scan leaves the previous index unavailable until a successful retry.
     pub fn refresh(&self) -> Result<(), VaultError> {
-        self.check_active()?;
+        self.pass.check_active()?;
         let session = self.session.as_ref().ok_or(VaultError::Unavailable)?;
         {
-            let _guard = session
-                .mutation
-                .lock()
-                .map_err(|_| VaultError::Unavailable)?;
-            let mut pending = self.pending.lock().map_err(|_| VaultError::Unavailable)?;
+            let _guard = session.mutation.lock()?;
+            let mut pending = self.pass.pending.lock()?;
             if pending.is_some() {
                 return Err(VaultError::Indexing);
             }

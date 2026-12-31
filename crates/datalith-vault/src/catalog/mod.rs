@@ -7,6 +7,7 @@ use notify::RecommendedWatcher;
 
 mod browse;
 mod database;
+pub mod pass;
 mod provider;
 mod sync;
 #[cfg(test)]
@@ -79,7 +80,7 @@ impl VaultCatalog {
             .name("vault-catalog-sync".into())
             .stack_size(CATALOG_INITIALIZATION_STACK_SIZE)
             .spawn(move || {
-                sync::sync_on_background_thread(&inner, &file_types);
+                sync::sync_on_background_thread(&inner, &file_types, None);
             })
             .context("Failed to start Vault Catalog sync thread")?;
 
@@ -228,7 +229,7 @@ impl VaultCatalog {
             .search
             .lock()
             .map_or_default(|search| search.search(query, limit));
-        if let VaultSource::Provider(root, _) = &self.inner.source {
+        if let VaultSource::Provider(root) = &self.inner.source {
             for hit in &mut hits {
                 hit.path = root.join(&hit.path);
             }

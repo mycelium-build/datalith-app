@@ -8,7 +8,7 @@ use notify::{RecursiveMode, Watcher};
 use super::{CatalogEvent, CatalogInner, CatalogState};
 use crate::DATALITH_DIR_NAME;
 use crate::db::WORKER_STACK_SIZE;
-use crate::source::VaultSource;
+use crate::source::{Snapshot, VaultSource};
 use datalith_core::file_types::RegisteredFileTypes;
 
 fn rebase_event_paths(event: &mut notify::Event, observed_root: &Path, logical_root: &Path) {
@@ -22,6 +22,7 @@ fn rebase_event_paths(event: &mut notify::Event, observed_root: &Path, logical_r
 pub(super) fn sync_on_background_thread(
     inner: &Arc<CatalogInner>,
     file_types: &RegisteredFileTypes,
+    snapshot: Option<&Snapshot>,
 ) {
     let result = (|| -> Result<()> {
         let _reconcile_guard = inner
@@ -29,15 +30,12 @@ pub(super) fn sync_on_background_thread(
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Catalog reconciler"))?;
         let root = inner.source.root();
-        let snapshot = if let VaultSource::Provider(_, scan) = &inner.source {
-            if let Ok(mut state) = inner.state.lock() {
-                *state = CatalogState::Syncing;
-            }
-            Some(scan()?)
-        } else {
-            None
-        };
-        let initial = match &snapshot {
+        if snapshot.is_some()
+            && let Ok(mut state) = inner.state.lock()
+        {
+            *state = CatalogState::Syncing;
+        }
+        let initial = match snapshot {
             Some(files) => files
                 .keys()
                 .filter(|path| file_types.is_tracked(path))
@@ -51,18 +49,17 @@ pub(super) fn sync_on_background_thread(
             .filter(|path| !initial.contains(path))
             .collect::<Vec<_>>();
         let initial = initial.into_iter().collect::<Vec<_>>();
-        let sync_result = pollster::block_on(inner.database.synchronize_snapshot(
-            &removed,
-            &initial,
-            file_types,
-            snapshot.as_ref(),
-        ))?;
+        let sync_result = pollster::block_on(
+            inner
+                .database
+                .synchronize_snapshot(&removed, &initial, file_types, snapshot),
+        )?;
 
         let search = inner
             .search
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Search Index"))?;
-        if let Some(files) = &snapshot {
+        if let Some(files) = snapshot {
             let paths = sync_result
                 .all
                 .iter()

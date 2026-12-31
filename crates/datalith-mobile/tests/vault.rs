@@ -1702,7 +1702,6 @@ fn check_moved_index(data: &Path, before: bool, revisions: bool) {
     let cache = provider_cache(data, id);
     let raw = datalith_vault::VaultCatalog::prepare_provider(
         cache.clone(),
-        Arc::new(|| Err(std::io::ErrorKind::Unsupported.into())),
         datalith_core::file_types::registered_file_types(),
     )
     .unwrap();
