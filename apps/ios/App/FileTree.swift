@@ -54,11 +54,10 @@ struct FileTree: View {
       }
       .scrollPosition(id: $anchor, anchor: .top)
       .onScrollPhaseChange { _, phase in
-        if phase == .idle { held = nil }
-        else {
-          if held == nil { held = rows }
-          catalog?.userActivity()
-        }
+        // A scroll started by the app can end without an idle phase. Only a finger holds the rows.
+        if phase == .idle || phase == .animating { held = nil }
+        else if held == nil { held = rows }
+        if phase != .idle { catalog?.userActivity() }
       }
       .onChange(of: reveal) {
         if let reveal {

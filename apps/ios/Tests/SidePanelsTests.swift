@@ -59,3 +59,27 @@ import Testing
   #expect(layout(705).stackedTabs(besides: 0))
   #expect(!layout(706).stackedTabs(besides: 0))
 }
+
+@MainActor @Test func theTreeShowsNewFilesAfterItRevealsARenamedOne() async throws {
+  func tree(_ files: [String], reveal: String?) -> FileTree {
+    FileTree(rows: fileTree(files: files, folders: []).map { .init(entry: $0, depth: 0) }, downloads: nil,
+      bottomInset: 0, expanded: .constant([]), reveal: reveal, selected: nil, pick: { _ in },
+      folderName: "Vault", openFolder: {}, settings: {})
+  }
+  func height(_ view: UIView) -> CGFloat? {
+    (view as? UIScrollView)?.contentSize.height ?? view.subviews.lazy.compactMap(height).first
+  }
+  let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+  let window = UIWindow(windowScene: scene)
+  let host = UIHostingController(rootView: tree(["Apple.md"], reveal: nil))
+  window.rootViewController = host
+  window.makeKeyAndVisible()
+  defer { window.isHidden = true }
+  try await Task.sleep(for: .milliseconds(300))
+  host.rootView = tree(["Pear.md"], reveal: "Pear.md")
+  try await Task.sleep(for: .seconds(1))
+  let before = try #require(height(host.view))
+  host.rootView = tree(["Pear.md", "Plum.md"], reveal: "Pear.md")
+  try await Task.sleep(for: .milliseconds(500))
+  #expect(height(host.view) == before + Tokens.rowDrawer)
+}
