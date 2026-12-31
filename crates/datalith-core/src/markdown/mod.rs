@@ -48,6 +48,66 @@ pub struct ListItem {
     pub blocks: Vec<MarkdownBlock>,
 }
 
+/// List indentation follows parsed items, independently of intervening quotes.
+/// The reader supplies the checkbox with its own source coordinates.
+#[derive(Debug, Default)]
+pub struct ListLayout<T> {
+    pub depth: u32,
+    pub prefix: String,
+    pub checkbox: Option<T>,
+}
+
+impl<T> ListLayout<T> {
+    #[must_use]
+    pub fn item(&self, start: Option<u64>, index: usize, checkbox: Option<T>) -> Self {
+        let prefix = start.map_or_else(
+            || "•".to_owned(),
+            |first| {
+                let number = first.saturating_add(u64::try_from(index).unwrap_or(u64::MAX));
+                format!("{number}.")
+            },
+        );
+        Self {
+            depth: self.depth.saturating_add(1),
+            prefix,
+            checkbox,
+        }
+    }
+
+    /// Only the first rendered block carries the marker, even in a loose list.
+    #[must_use]
+    pub fn row(&mut self) -> Self {
+        Self {
+            depth: self.depth,
+            prefix: std::mem::take(&mut self.prefix),
+            checkbox: self.checkbox.take(),
+        }
+    }
+}
+
+#[test]
+fn list_markers_belong_to_one_row_and_numbering_resumes_after_children() {
+    let root = ListLayout::default();
+    let mut parent = root.item(Some(7), 0, Some(false));
+    let first = parent.row();
+    assert_eq!(
+        (first.depth, first.prefix.as_str(), first.checkbox),
+        (1, "7.", Some(false))
+    );
+    let child = parent.item(None, 0, Some(true));
+    assert_eq!(
+        (child.depth, child.prefix.as_str(), child.checkbox),
+        (2, "•", Some(true))
+    );
+    let next = parent.row();
+    assert_eq!(
+        (next.depth, next.prefix.as_str(), next.checkbox),
+        (1, "", None)
+    );
+    assert_eq!(root.item(Some(7), 1, None).prefix, "8.");
+    assert_eq!(child.item(Some(0), 0, None).prefix, "0.");
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum MarkdownInline {
     Text(String),

@@ -27,10 +27,52 @@ fn browse_real_documentation() {
             _ => false,
         }
     }));
+    check_reader_lists(&catalog);
     drop(catalog);
     std::fs::remove_dir_all(root).unwrap();
     assert!(documentation_file("../Cargo.toml").is_none());
 }
+
+fn check_reader_lists(catalog: &datalith_mobile::MobileCatalog) {
+    for indent in ["    ", "\t"] {
+        let source = format!(
+            "3. Parent\n{indent}- [x] Child\n{indent}- [ ] Next\n4. More\n\n   Continued\n\nOutside\n\n> - Quoted\n\n    - code"
+        );
+        let model = catalog.reader("List.md", &source);
+        let rows: Vec<_> = model
+            .blocks
+            .iter()
+            .filter(|block| {
+                matches!(
+                    block.content,
+                    BlockContent::Paragraph { .. } | BlockContent::Code { .. }
+                )
+            })
+            .map(|block| {
+                (
+                    block.list.depth,
+                    block.list.prefix.as_str(),
+                    block.list.checkbox.as_ref().map(|c| c.checked),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (1, "3.", None),
+                (2, "•", Some(true)),
+                (2, "•", Some(false)),
+                (1, "4.", None),
+                (1, "", None),
+                (0, "", None),
+                (1, "•", None),
+                (0, "", None),
+            ],
+            "{indent:?}"
+        );
+    }
+}
+
 #[test]
 fn links_decode_once_and_stay_within_the_vault() {
     let files = [

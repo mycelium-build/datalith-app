@@ -69,7 +69,7 @@ pub struct NoteProperty {
     pub values: Vec<NoteValue>,
 }
 
-#[derive(Debug, uniffi::Record)]
+#[derive(Clone, Copy, Debug, Default, uniffi::Record)]
 pub struct Checkbox {
     pub source_start: u32,
     pub source_end: u32,
@@ -113,12 +113,22 @@ pub struct SourceRange {
     pub end: u32,
 }
 
+pub type ReaderList = markdown::ListLayout<Checkbox>;
+
+#[uniffi::remote(Record)]
+pub struct ReaderList {
+    pub depth: u32,
+    pub prefix: String,
+    pub checkbox: Option<Checkbox>,
+}
+
 #[derive(Debug, uniffi::Record)]
 pub struct NoteBlock {
     pub source_start: u32,
     pub source_end: u32,
     pub depth: u32,
     pub content: BlockContent,
+    pub list: ReaderList,
     /// Header cells first, then body rows from left to right, including empty cells.
     pub table_cells: Vec<SourceRange>,
 }
@@ -205,7 +215,7 @@ impl MobileCatalog {
                     .collect(),
             })
             .collect();
-        builder.blocks(doc.blocks, 0);
+        builder.blocks(doc.blocks, 0, &mut ReaderList::default());
         let headings = builder
             .blocks
             .iter()
@@ -361,7 +371,7 @@ impl Builder<'_> {
         })
     }
 
-    fn blocks(&mut self, blocks: Vec<Block>, depth: u32) {
+    fn blocks(&mut self, blocks: Vec<Block>, depth: u32, list: &mut ReaderList) {
         for block in blocks {
             let range = self.block_ranges.next().unwrap_or_default();
             let mut table_cells = Vec::new();
@@ -398,9 +408,10 @@ impl Builder<'_> {
                         source_end: range.end,
                         table_cells,
                         depth,
+                        list: ReaderList::default(),
                         content: BlockContent::Items { start },
                     });
-                    for item in items {
+                    for (index, item) in items.into_iter().enumerate() {
                         let range = self.block_ranges.next().unwrap_or_default();
                         let checkbox = self.checkbox();
                         self.blocks.push(NoteBlock {
@@ -408,9 +419,14 @@ impl Builder<'_> {
                             source_end: range.end,
                             table_cells: Vec::new(),
                             depth: deeper,
+                            list: ReaderList::default(),
                             content: BlockContent::Item { checkbox },
                         });
-                        self.blocks(item.blocks, deeper.saturating_add(1));
+                        self.blocks(
+                            item.blocks,
+                            deeper.saturating_add(1),
+                            &mut list.item(start, index, checkbox),
+                        );
                     }
                     continue;
                 }
@@ -421,9 +437,10 @@ impl Builder<'_> {
                         source_end: range.end,
                         table_cells,
                         depth,
+                        list: ReaderList::default(),
                         content: BlockContent::Quote { callout },
                     });
-                    self.blocks(children, deeper);
+                    self.blocks(children, deeper, list);
                     continue;
                 }
             };
@@ -432,6 +449,7 @@ impl Builder<'_> {
                 source_end: range.end,
                 table_cells,
                 depth,
+                list: list.row(),
                 content,
             });
         }
