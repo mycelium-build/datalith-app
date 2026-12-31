@@ -71,14 +71,14 @@ struct BaseRows: View {
   // Every section uses the same columns, even when the widest group is collapsed.
   func summaryGrid(_ sections: [BaseSection], size textSize: DynamicTypeSize) -> [GridItem] {
     let font = TypeStyle.uiSecondary.uiFont(at: textSize)
-    let bold = TypeStyle.uiSecondary.uiFont(at: textSize, bold: true)
+    let bold = TypeStyle.uiStrong.uiFont(at: textSize)
     var minimum: CGFloat = 122
     for section in sections {
       for stat in section.stats {
         let label = "\(stat.symbol) \(stat.label)" as NSString
         let name = label.size(withAttributes: [.font: font]).width
         let value = (stat.text as NSString).size(withAttributes: [.font: bold]).width
-        minimum = max(minimum, ceil(name) + Tokens.fib5 + ceil(value))
+        minimum = max(minimum, ceil(name) + Tokens.fib21, ceil(value))
       }
     }
     let available = width - 2 * Tokens.marginIos - Tokens.iconSm - Tokens.fib8
@@ -104,19 +104,22 @@ struct BaseRows: View {
           }
         }
         if !collapsed && !section.stats.isEmpty {
-          LazyVGrid(columns: grid, alignment: .leading, spacing: Tokens.fib5) {
+          LazyVGrid(columns: grid, alignment: .leading, spacing: Tokens.fib13) {
             ForEach(section.stats, id: \.source) { stat in
-              let label = Text("\(stat.symbol) \(stat.label)").foregroundStyle(Colors.textMuted)
-              let value = Text(stat.text).fontWeight(.semibold)
-              ViewThatFits(in: .horizontal) {
-                HStack(spacing: Tokens.fib5) { label; value }
-                VStack(alignment: .leading, spacing: 0) { label; value }
+              VStack(alignment: .leading, spacing: Tokens.fib5) {
+                HStack(spacing: Tokens.fib8) {
+                  Text(stat.symbol).textStyle(.uiSecondary).fontWeight(.semibold)
+                    .padding(.horizontal, Tokens.fib5).padding(.vertical, Tokens.fib2)
+                    .background(Colors.surface, in: .rect(cornerRadius: Tokens.fib5))
+                  Text(stat.label).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
+                }
+                Text(stat.text).textStyle(.uiStrong).monospacedDigit()
               }
-              .textStyle(.uiSecondary)
               .accessibilityElement(children: .ignore)
               .accessibilityLabel("\(stat.title) \(stat.label), \(stat.text)")
             }
           }
+          .padding(.top, Tokens.fib5)
           .padding(.leading, Tokens.iconSm + Tokens.fib8)
         }
       }
@@ -237,9 +240,10 @@ private extension BaseSummary {
     case "Average": "x̄"
     case "Min": "min"
     case "Max": "max"
-    case "Median": "med"
+    case "Median": "x̃"
+    case "Range": "Δ"
     case "Stddev": "σ"
-    case "Unique": "≠"
+    case "DateRange": "Dates"
     default: title
     }
   }
