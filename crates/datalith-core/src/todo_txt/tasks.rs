@@ -516,6 +516,9 @@ pub fn add_subtask(source: &str, line: u64, today: &str, description: &str) -> O
     Some(result)
 }
 
+mod composition;
+pub use composition::*;
+
 mod deletion;
 pub use deletion::*;
 
