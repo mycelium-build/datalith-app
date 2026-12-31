@@ -121,3 +121,34 @@ fn snippet_from_doc(
         .collect();
     (text, highlights)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn interrupted_first_creation_recovers_and_keeps_the_published_index() -> Result<()> {
+        let root =
+            std::env::temp_dir().join(format!("index-create-{:032x}", rand::random::<u128>()));
+        let dir = crate::environment::vault_dir(&root)?.join("search_index");
+        fs::create_dir_all(&dir)?;
+        // Tantivy registers meta.json in the manifest before publishing it.
+        fs::write(dir.join(".managed.json"), br#"["meta.json"]"#)?;
+        let open = || {
+            TextSearchEngine::open_existing(
+                &root,
+                datalith_core::file_types::registered_file_types(),
+            )
+        };
+        let note = root.join("note.md");
+        fs::write(&note, "orchard")?;
+        open()?.indexer.apply(&[], &[note])?;
+        anyhow::ensure!(
+            open()?.search("orchard", 1).len() == 1,
+            "Missing note after reopening"
+        );
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+}
