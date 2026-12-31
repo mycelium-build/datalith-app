@@ -22,6 +22,7 @@ const _: Option<&str> = option_env!("DATALITH_CORE_INPUTS");
 
 pub mod base;
 pub mod channel;
+pub mod draft;
 pub mod expr;
 pub mod file_names;
 pub mod file_types;
