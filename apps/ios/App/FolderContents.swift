@@ -135,7 +135,7 @@ struct FolderContents: View {
   private func fileOperations(_ layout: PanelLayout) -> FileOperations {
     FileOperations(folder: folder, layout: layout, navigation: navigation,
       editing: draft != nil, inDrawer: !layout.split && navigation.panel(layout) == .files,
-      afterEditing: { afterEditing(layout, then: $0) },
+      afterEditing: { afterEditing(layout, failed: $0, then: $1) },
       shared: { directory.refresh(navigation, excluding: draft) },
       newTab: { navigate(.newTab($0), layout) },
       complete: { changed($0, layout, restoring: $1) })
@@ -343,18 +343,18 @@ struct FolderContents: View {
     if result.edit && result.open == navigation.document?.entry.path { beginEditing(0) }
   }
 
-  private func afterEditing(_ layout: PanelLayout, then action: @escaping () -> Void) {
-    guard let draft else { finishCell(action); return }
-    draft.finish(copy: false) { path in
+  private func afterEditing(_ layout: PanelLayout, failed: @escaping () -> Void = {}, then action: @escaping () -> Void) {
+    guard let draft else { finishCell(failed: failed, action); return }
+    draft.finish(copy: false, failed: failed) { path in
       Task {
-        if await finishEditing(draft, path: path, layout: layout) { action() }
+        if await finishEditing(draft, path: path, layout: layout) { action() } else { failed() }
       }
     }
   }
 
-  private func finishCell(_ action: @escaping () -> Void) {
+  private func finishCell(failed: @escaping () -> Void = {}, _ action: @escaping () -> Void) {
     guard let cell else { action(); return }
-    cell.finish(in: folder, opened: navigation.tabs.opened) { result in
+    cell.finish(in: folder, opened: navigation.tabs.opened, failed: failed) { result in
       if let result {
         directory.replace(result.folder)
         for document in result.documents.values { navigation.update(document) }
@@ -451,7 +451,7 @@ struct FolderContents: View {
       } else {
         BaseScreen(entry: document.entry, source: source, folder: folder, layout: layout, tabletToolbar: trailing,
           top: top, opened: navigation.tabs.opened, place: navigation.tabs.current.base, hideBars: navigation.hideBars,
-          cell: cell, setCell: { cell = $0 }, finishCell: finishCell,
+          cell: cell, setCell: { cell = $0 }, finishCell: { finishCell($0) },
           open: { path in
             if let entry = folder.files[path] { navigate(.open(entry), layout) }
           }, changed: { changed($0, layout) })

@@ -155,8 +155,9 @@ final class NoteDraft {
     done(entry.path)
   }
 
-  func finish(copy: Bool, done: @escaping (String) -> Void) {
-    guard !finishing, copy || error != .Conflict else { return }
+  func finish(copy: Bool, failed: @escaping () -> Void = {}, done: @escaping (String) -> Void) {
+    guard !finishing else { return }
+    guard copy || error != .Conflict else { failed(); return }
     controls?.resign()
     pending?.cancel()
     finishing = true
@@ -179,6 +180,7 @@ final class NoteDraft {
         finishing = false
         self.error = copy && previousError == .Conflict ? .Conflict : (error as? VaultError ?? .Unavailable)
         if self.error != .Conflict { flush() }
+        failed()
       }
     }
   }

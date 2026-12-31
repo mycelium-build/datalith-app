@@ -49,10 +49,10 @@ final class BaseCellEdit {
     } catch { failure = "This file is unavailable." }
   }
 
-  func finish(in folder: OpenFolder, opened: Set<String>, complete: @escaping (FileChange.Result?) -> Void) {
+  func finish(in folder: OpenFolder, opened: Set<String>, failed: @escaping () -> Void, complete: @escaping (FileChange.Result?) -> Void) {
     guard !saving else { return }
     guard text != original else { complete(nil); return }
-    guard let expected, issue == nil else { return }
+    guard let expected, issue == nil else { failed(); return }
     saving = true
     let change = BaseChange.cell(request, key, expected, text)
     Task {
@@ -62,6 +62,7 @@ final class BaseCellEdit {
       } catch {
         saving = false
         failure = (error as? VaultError)?.message ?? error.localizedDescription
+        failed()
       }
     }
   }

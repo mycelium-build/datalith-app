@@ -6,7 +6,8 @@ struct FileOperations: ViewModifier {
   let navigation: ReaderNavigation
   let editing: Bool
   let inDrawer: Bool
-  let afterEditing: (@escaping () -> Void) -> Void
+  /// Runs the first action if the current edit cannot be saved, the second once it is.
+  let afterEditing: (@escaping () -> Void, @escaping () -> Void) -> Void
   let shared: () -> Void
   let newTab: (Entry) -> Void
   let complete: (FileChange.Result, [NoteTabs.Closed]) -> Void
@@ -26,6 +27,7 @@ struct FileOperations: ViewModifier {
 
   @State private var commands = FileCommands()
   @State private var prompt: Prompt?
+  @State private var refusal: String?
   @State private var removing: Entry?
   @State private var busy = false
   @State private var checks: [String: String] = [:]
@@ -50,7 +52,7 @@ struct FileOperations: ViewModifier {
       .environment(\.fileCommands, commands.update(readOnly: folder.readOnly, perform: perform))
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
-      .sheet(item: $prompt, content: dialog)
+      .sheet(item: $prompt, onDismiss: { refusal = nil }, content: dialog)
       .alert("Delete “\(removing?.title ?? "")”?", isPresented: Binding(
         get: { removing != nil }, set: { if !$0 { removing = nil } }
       ), presenting: removing) { entry in
@@ -77,7 +79,7 @@ struct FileOperations: ViewModifier {
   @ViewBuilder private func dialog(_ item: Prompt) -> some View {
     switch item {
     case .name(let parent, let kind, let entry):
-      let form = NamePrompt(kind: kind, entry: entry) { name in
+      let form = NamePrompt(kind: kind, entry: entry, waiting: busy, refusal: $refusal) { name in
         if let entry { execute(.rename(entry, name)) }
         else { execute(.create(parent, kind, name)) }
       }
@@ -89,7 +91,7 @@ struct FileOperations: ViewModifier {
         form.presentationDetents([.height(195), .medium])
       }
     case .move(let entry):
-      DestinationPicker(folder: folder, entry: entry) {
+      DestinationPicker(folder: folder, entry: entry, waiting: busy, refusal: $refusal) {
         execute(.move(entry, $0))
       }
     case .share(let url):
@@ -119,7 +121,7 @@ struct FileOperations: ViewModifier {
     case .copyPath(let entry): copy(entry.path)
     case .copyLink(let entry):
       if let link = datalithLink(vault: folder.root.lastPathComponent, path: entry.path) { copy(link) }
-    case .share: afterEditing { run(command) }
+    case .share: afterEditing({}) { run(command) }
     default: run(command)
     }
   }
@@ -191,12 +193,14 @@ struct FileOperations: ViewModifier {
   }
 
   private func execute(_ operation: FileChange, undoing notice: FileNotice? = nil) {
-    afterEditing { commit(operation, undoing: notice) }
+    // The editor explains why it could not save. Leave it in view.
+    afterEditing({ prompt = nil }) { commit(operation, undoing: notice) }
   }
 
   private func commit(_ operation: FileChange, undoing notice: FileNotice?) {
     guard !busy else { return }
     busy = true
+    refusal = nil
     Task {
       defer { busy = false }
       do {
@@ -205,13 +209,20 @@ struct FileOperations: ViewModifier {
         let result = try await Task.detached { [folder, opened] in
           try operation.execute(in: folder, opened: opened)
         }.value
+        prompt = nil
         report(operation, result, undoing: notice)
         complete(result, closed)
       } catch {
-        let issue = error as? VaultError ?? .Unavailable
-        show(issue.message, error: true)
+        let message = (error as? VaultError ?? .Unavailable).message
+        if prompt == nil { show(message, error: true) } else { refuse(message) }
       }
     }
+  }
+
+  private func refuse(_ message: String) {
+    refusal = message
+    Feedback.reject()
+    UIAccessibility.post(notification: .announcement, argument: message)
   }
 
   private func report(_ operation: FileChange, _ result: FileChange.Result, undoing notice: FileNotice?) {
@@ -240,6 +251,8 @@ struct FileOperations: ViewModifier {
 private struct NamePrompt: View {
   let kind: TextKey
   let entry: Entry?
+  let waiting: Bool
+  @Binding var refusal: String?
   let submit: (String) -> Void
   @Environment(\.dismiss) private var dismiss
   @FocusState private var focused: Bool
@@ -265,7 +278,7 @@ private struct NamePrompt: View {
         Button(action: confirm) { PixelIcon(.check) }
           .buttonStyle(RoundControl(.inner, prominent: true))
           .accessibilityLabel("Confirm")
-          .disabled(invalidNameText(name: name) != nil)
+          .disabled(waiting || invalidNameText(name: name) != nil)
       }
       TextField("Name", text: $name)
         .focused($focused)
@@ -274,11 +287,12 @@ private struct NamePrompt: View {
         .padding(.horizontal, Tokens.fib13)
         .frame(minHeight: Tokens.rowIos)
         .background(Colors.surfaceControl, in: .capsule)
-      if !name.isEmpty, let reason = invalidNameText(name: name) {
+      if !name.isEmpty, let reason = invalidNameText(name: name) ?? refusal {
         Text(reason).textStyle(.uiSecondary).foregroundStyle(Colors.danger)
       }
     }
     .padding(Tokens.marginIos)
+    .onChange(of: name) { refusal = nil }
     .onAppear {
       name = entry?.title ?? ""
       focused = true
@@ -286,8 +300,8 @@ private struct NamePrompt: View {
   }
 
   private func confirm() {
-    guard invalidNameText(name: name) == nil else { return }
-    dismiss()
+    focused = true
+    guard !waiting, invalidNameText(name: name) == nil else { return }
     submit(name)
   }
 }
@@ -295,8 +309,9 @@ private struct NamePrompt: View {
 private struct DestinationPicker: View {
   let folder: OpenFolder
   let entry: Entry
+  let waiting: Bool
+  @Binding var refusal: String?
   let submit: (String) -> Void
-  @Environment(\.dismiss) private var dismiss
 
   @State private var selected: String?
   @State private var expanded: Set<String> = []
@@ -324,6 +339,13 @@ private struct DestinationPicker: View {
           }
         }.padding(.horizontal, Tokens.marginIos)
       }
+      .safeAreaBar(edge: .top, spacing: 0) {
+        if let refusal {
+          Text(refusal).textStyle(.uiSecondary).foregroundStyle(Colors.danger)
+            .padding(.horizontal, Tokens.marginIos)
+            .padding(.bottom, Tokens.fib8)
+        }
+      }
       .folderActionBar(editing: finding) { _ in
         HStack {
           PixelIcon(.search)
@@ -346,12 +368,10 @@ private struct DestinationPicker: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button {
-            guard let selected else { return }
-            dismiss()
-            submit(selected)
+            if let selected { submit(selected) }
           } label: { PixelIcon(.check) }
           .accessibilityLabel("Move")
-          .disabled(selected == nil)
+          .disabled(waiting || selected == nil)
           .buttonStyle(.glassProminent).tint(Colors.accent)
         }
       }
@@ -374,6 +394,7 @@ private struct DestinationPicker: View {
     let nested = path == entry.path || path.hasPrefix(entry.path + "/")
     return HStack(spacing: 0) {
       Button {
+        refusal = nil
         selected = path
         expand(path)
       } label: {
