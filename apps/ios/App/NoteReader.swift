@@ -17,7 +17,12 @@ struct ReadingBlock: View, @MainActor Equatable {
 
   var body: some View {
     if ruled {
-      VStack(alignment: .leading, spacing: Tokens.fib13) { rule; row }
+      VStack(alignment: .leading, spacing: Tokens.fib13) {
+        Colors.textMuted.frame(height: Tokens.fib2)
+        Text("Footnotes").textStyle(.uiStrong).foregroundStyle(Colors.text).accessibilityAddTraits(.isHeader)
+        row
+      }
+      .padding(.top, Tokens.fib21)
     } else {
       row
     }
@@ -104,7 +109,6 @@ struct NoteText: View {
   var edit: ((Int, Int) -> Void)?
   var follow: ((Footnote) -> Void)?
   @Environment(\.dynamicTypeSize) private var textSize
-  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     if runs.contains(where: { $0.media != nil }) {
@@ -151,23 +155,16 @@ struct NoteText: View {
         let missing = destination == nil
         if run.showsLinkArrow { part += AttributedString("↗") }
         part.link = destination
-        part.foregroundColor = missing ? Colors.textMuted : linkColor
+        part.foregroundColor = missing ? Colors.textMuted : Colors.textLink
         part.underlineStyle = .init(pattern: missing ? .dot : .solid)
       }
-      if run.footnote != nil { part.foregroundColor = linkColor }
+      if run.footnote != nil { part.foregroundColor = Colors.textLink }
       string += part
     }
     let offset = runs[..<slice.startIndex].visibleText.utf16.count
     let body = Text(marks.marked(content, row: row, column: column, offset: offset)).textStyle(style)
     body.modifier(SourcePosition(runs: slice, edit: edit, follow: follow))
   }
-
-  private var linkColor: Color {
-    let mockBlue = Color(red: 22 / 255, green: 102 / 255, blue: 184 / 255)
-    let standard = Preferences.shared.light?.variant.family == "Datalith"
-    return scheme == .light && standard ? mockBlue : Colors.textLink
-  }
-
 }
 
 private struct MarkdownTable: View {
