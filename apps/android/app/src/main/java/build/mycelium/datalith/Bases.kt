@@ -10,9 +10,60 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
 
 data class Section(val name: String, val rows: List<BaseRecord>, val summaries: List<BaseSummary>, val board: Int? = null)
 data class SelectedCell(val row: BaseRecord, val column: Int)
+
+private fun summaryMath(title: String): String? = when (title.lowercase()) {
+    "average", "mean", "roundedaverage" -> "x̄"
+    "sum" -> "Σ"
+    "median" -> "x̃"
+    "stddev" -> "σ"
+    "range", "daterange" -> "Δ"
+    "unique", "distinct" -> "≠"
+    else -> null
+}
+
+internal fun summaryOperation(title: String): String = summaryMath(title) ?: when (title.lowercase()) {
+    "max", "min" -> title.lowercase()
+    else -> title
+}
+
+internal fun summaryIcon(title: String): String = summaryMath(title) ?: when (title.lowercase()) {
+    "max" -> "↑"
+    "min" -> "↓"
+    "filled" -> "●"
+    "empty" -> "○"
+    "checked" -> "✓"
+    "unchecked" -> "□"
+    "earliest" -> "←"
+    "latest" -> "→"
+    else -> "ƒ"
+}
+
+internal fun summaryLabel(title: String): String = when (title.lowercase()) {
+    "roundedaverage" -> "Rounded average"
+    "stddev" -> "Standard deviation"
+    "daterange" -> "Date range"
+    else -> title
+}
+
+private val summaryTimestamp = DateTimeFormatter.ofPattern("d MMM · HH:mm", Locale.ENGLISH)
+private val summaryDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+internal fun summaryValue(text: String): String {
+    if (text.isEmpty()) return "–"
+    if (text.getOrNull(4) != '-' || text.getOrNull(7) != '-') return text
+    return try {
+        if (text.length == 10) summaryDate.format(DateTimeFormatter.ISO_LOCAL_DATE.parse(text))
+        else summaryTimestamp.format(DateTimeFormatter.ISO_DATE_TIME.parse(text))
+    } catch (_: DateTimeParseException) {
+        text
+    }
+}
 
 class BaseData(val request: BaseRequest, val info: BaseInfo) {
     val views = request.views()

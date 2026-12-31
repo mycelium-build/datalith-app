@@ -16,6 +16,30 @@ class LayoutTest {
         assertEquals("customScore", summaryOperation("customScore"))
     }
 
+    @Test fun summaryTilesKeepOperationNamesSeparateFromTheirIcons() {
+        assertEquals("Σ", summaryIcon("Sum"))
+        assertEquals("x̄", summaryIcon("roundedAverage"))
+        assertEquals("Rounded average", summaryLabel("roundedAverage"))
+        assertEquals("Standard deviation", summaryLabel("Stddev"))
+        assertEquals("↑", summaryIcon("Max"))
+        assertEquals("↓", summaryIcon("Min"))
+        assertEquals("●", summaryIcon("Filled"))
+        assertEquals("→", summaryIcon("Latest"))
+        assertEquals("Latest", summaryLabel("Latest"))
+        assertEquals("ƒ", summaryIcon("customScore"))
+        assertEquals("customScore", summaryLabel("customScore"))
+    }
+
+    @Test fun summaryDatesKeepTheSourceClockAndLeaveOtherValuesAlone() {
+        assertEquals("29 Dec · 13:00", summaryValue("2026-12-29T13:00:00Z"))
+        assertEquals("29 Dec · 13:00", summaryValue("2026-12-29T13:00:01.123+02:00"))
+        assertEquals("29 Dec · 13:00", summaryValue("2026-12-29T13:00"))
+        assertEquals("29 Dec 2026", summaryValue("2026-12-29"))
+        assertEquals("2026-02-31", summaryValue("2026-02-31"))
+        assertEquals("545", summaryValue("545"))
+        assertEquals("–", summaryValue(""))
+    }
+
     @Test fun onlyShortSearchWindowsWithTheKeyboardOpenNeedCompactRows() {
         assertEquals(true, compactSearch(126.dp, keyboardVisible = true))
         assertEquals(false, compactSearch(126.dp, keyboardVisible = false))

@@ -24,7 +24,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 
 @Composable
@@ -45,10 +45,9 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
     val cols = data.names.indices.filter { it !in options.hidden && it != data.first }
     if (table) TableLine(actions, null, cols, horizontal)
     if (sections.none { it.rows.isNotEmpty() }) NoRecords()
-    val summaries = summaryColumns(actions.data)
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = pageBottom())) {
         sections.forEach { section ->
-            if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
+            if (section.name.isNotEmpty()) item { GroupRow(section, options) }
             if (section.name !in options.collapsed) itemsIndexed(section.rows) { index, row ->
                 if (table) TableLine(actions, row, cols, horizontal)
                 else NumberedRow(actions, row, cols, index)
@@ -56,71 +55,72 @@ fun Records(actions: BaseActions, sections: List<Section>, options: BaseOptions,
             }
         }
         if (options.group == -1 && data.groups.isEmpty() && data.info.summaries.isNotEmpty() && sections.sumOf { it.rows.size } == data.rows.size)
-            item { SummaryRow(data.info.summaries, summaries) }
+            item { SummaryRow(data.info.summaries) }
     }
 }
 
 @Composable
-private fun GroupRow(section: Section, options: BaseOptions, summaries: List<SummaryColumn>) {
+private fun GroupRow(section: Section, options: BaseOptions) {
     val folded = section.name in options.collapsed
-    Column(Modifier.fillMaxWidth().background(colors.surfaceControl).clickable {
-        if (folded) options.collapsed.remove(section.name) else options.collapsed.add(section.name)
-    }.padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(colors.surfaceControl), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clickable {
+            if (folded) options.collapsed.remove(section.name) else options.collapsed.add(section.name)
+        }.heightIn(min = Tokens.rowAndroid).padding(horizontal = Tokens.marginAndroid, vertical = Tokens.fib8),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(if (folded) "chevron-right" else "chevron-down", small = true)
-            Text(section.name, style = styles.uiStrong)
+            Text(section.name, Modifier.weight(1f, fill = false), style = styles.uiStrong)
             Text(section.rows.size.toString(), color = colors.textMuted, style = styles.caption)
         }
-        if (!folded && section.summaries.isNotEmpty()) SummaryRow(section.summaries, summaries)
+        SummaryButton(section)
     }
 }
 
-private data class SummaryColumn(val source: String, val title: String, val label: String, val width: Dp)
-
-internal fun summaryOperation(title: String): String = when (title.lowercase()) {
-    "average", "mean", "roundedaverage" -> "x̄"
-    "sum" -> "Σ"
-    "median" -> "x̃"
-    "stddev" -> "σ"
-    "range", "daterange" -> "Δ"
-    "unique", "distinct" -> "≠"
-    "max", "min" -> title.lowercase()
-    else -> title
-}
-
 @Composable
-private fun summaryColumns(data: BaseData): List<SummaryColumn> {
-    val measure = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val style = styles.uiSecondary
-    val valueStyle = styles.uiStrong.copy(fontFeatureSettings = "tnum")
-    return remember(data, measure, density, style, valueStyle) {
-        val values = data.info.summaries + data.groups.flatMap { it.summaries }
-        val operationStyle = style.copy(fontWeight = FontWeight.SemiBold)
-        values.groupBy { it.source }.map { (source, items) ->
-            val first = items.first()
-            val operation = measure.measure(summaryOperation(first.title), operationStyle).size.width
-            val property = measure.measure(first.label, style).size.width
-            val widest = (items.map { it.text } + "–").distinct().maxOf { measure.measure(it, valueStyle).size.width }
-            val width = with(density) { maxOf((operation + property).toDp() + Tokens.fib5, widest.toDp()) }
-            SummaryColumn(source, first.title, first.label, width)
+private fun SummaryButton(section: Section) {
+    if (section.summaries.isEmpty()) return
+    var open by remember(section.name) { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true }, contentPadding = PaddingValues(horizontal = Tokens.fib13, vertical = Tokens.fib3)) {
+            Text("Σ Summary", style = styles.uiSecondary, color = colors.textMuted)
+        }
+        AppMenu(open, { open = false }, Modifier.width(312.dp)) {
+            section.summaries.forEachIndexed { index, summary ->
+                if (index > 0) HorizontalDivider(color = colors.hairline)
+                SummaryDetail(summary)
+            }
         }
     }
 }
 
 @Composable
-private fun SummaryRow(summary: List<BaseSummary>, columns: List<SummaryColumn>) {
-    val values = remember(summary) { summary.associate { it.source to it.text } }
+private fun SummaryDetail(summary: BaseSummary) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib8), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp).background(colors.text.copy(alpha = .06f), MaterialTheme.shapes.extraSmall)
+            .clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            Text(summaryIcon(summary.title), style = styles.uiSecondary, color = colors.textMuted)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(summary.label, style = styles.uiSecondary)
+            Text(summaryLabel(summary.title), style = styles.caption, color = colors.textMuted)
+        }
+        Text(summaryValue(summary.text), Modifier.widthIn(max = 156.dp), textAlign = TextAlign.End,
+            style = styles.uiStrong.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SummaryRow(summaries: List<BaseSummary>) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
         horizontalArrangement = Arrangement.spacedBy(Tokens.fib21), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
-        columns.forEach { column ->
-            Column(Modifier.widthIn(min = column.width)) {
+        summaries.forEach { summary ->
+            Column {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5)) {
-                    Text(summaryOperation(column.title), Modifier.clearAndSetSemantics { contentDescription = column.title },
+                    Text(summaryOperation(summary.title), Modifier.clearAndSetSemantics { contentDescription = summary.title },
                         style = styles.uiSecondary, fontWeight = FontWeight.SemiBold, color = colors.textSelected)
-                    Text(column.label, style = styles.uiSecondary, color = colors.textMuted)
+                    Text(summary.label, style = styles.uiSecondary, color = colors.textMuted)
                 }
-                Text(values[column.source].orEmpty().ifEmpty { "–" }, Modifier.horizontalScroll(rememberScrollState()),
+                Text(summary.text.ifEmpty { "–" }, Modifier.horizontalScroll(rememberScrollState()),
                     style = styles.uiStrong.copy(fontFeatureSettings = "tnum"), color = colors.text)
             }
         }
@@ -205,14 +205,13 @@ private fun Cell(actions: BaseActions, row: BaseRecord, index: Int) {
 
 @Composable
 fun CardGrid(actions: BaseActions, sections: List<Section>, options: BaseOptions, scroll: LazyListState) {
-    val summaries = summaryColumns(actions.data)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = gridColumns(maxWidth - Tokens.fib13 * 2)
         LazyColumn(Modifier.fillMaxSize(), state = scroll,
             contentPadding = PaddingValues(start = Tokens.fib13, end = Tokens.fib13, bottom = pageBottom()),
             verticalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
             sections.forEach { section ->
-                if (section.name.isNotEmpty()) item { GroupRow(section, options, summaries) }
+                if (section.name.isNotEmpty()) item { GroupRow(section, options) }
                 if (section.name !in options.collapsed) items(section.rows.chunked(columns)) { group ->
                     Row(horizontalArrangement = Arrangement.spacedBy(Tokens.fib13)) {
                         group.forEach { row ->
@@ -289,6 +288,7 @@ private fun BoardColumn(actions: BaseActions, section: Section, options: BaseOpt
             verticalAlignment = Alignment.CenterVertically) {
             Text(section.name, Modifier.weight(1f, fill = false), style = styles.uiStrong)
             Text(rows.size.toString(), style = styles.caption, color = colors.textMuted)
+            SummaryButton(section)
         }
         ListWithControls(Modifier.weight(1f).fillMaxWidth(), controlsColor = colors.surfaceSidebar, controls = {
             if (column != null && board != null && board.createReason == null && actions.writable) {
