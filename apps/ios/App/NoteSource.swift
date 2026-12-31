@@ -86,6 +86,12 @@ struct ReadingRow {
   var prefix: String { block.list.prefix }
   var checkbox: Checkbox? { block.list.checkbox }
 
+  func checked(pending: [UInt32]) -> Bool {
+    guard let checkbox else { return false }
+    let flips = pending.count { $0 == checkbox.offset }
+    return flips.isMultiple(of: 2) ? checkbox.checked : !checkbox.checked
+  }
+
   var heading: UInt32 {
     if case .heading(let level, _) = block.content { return level }
     return 0

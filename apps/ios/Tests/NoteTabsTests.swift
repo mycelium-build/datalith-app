@@ -61,3 +61,21 @@ import Testing
   #expect(reader.tabs.current.place == place)
   #expect(reader.barsHidden)
 }
+
+@Test func pendingChecksOnlyFlipTheirOwnRowUntilTheSaveFinishes() throws {
+  let catalog = try documentationCatalog()
+  let note = NoteSource("- [ ] First\n- [x] Second", path: "Plan.md", catalog: catalog, editable: true)
+  let first = try #require(note.paragraphs.first)
+  let second = try #require(note.paragraphs.last)
+  let a = try #require(first.checkbox?.offset)
+  let b = try #require(second.checkbox?.offset)
+  #expect(first.checked(pending: [a]))
+  #expect(second.checked(pending: [a]))
+  #expect(!first.checked(pending: [a, b, a]))
+  #expect(!second.checked(pending: [a, b, a]))
+  #expect(!first.checked(pending: []))
+  let saved = try #require(toggleCheckbox(source: note.text, offset: a))
+  let row = try #require(NoteSource(saved, path: "Plan.md", catalog: catalog, editable: true).paragraphs.first)
+  #expect(row.checked(pending: []))
+  #expect(!row.checked(pending: [a]))
+}

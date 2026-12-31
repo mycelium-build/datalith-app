@@ -6,6 +6,7 @@ struct ReadingBlock: View, @MainActor Equatable {
 
   @Environment(\.readingMarks) private var marks
   @Environment(\.fileCommands) private var commands
+  @Environment(\.pendingChecks) private var pendingChecks
   let document: UUID
   let index: Int
   let paragraph: ReadingRow
@@ -34,7 +35,7 @@ struct ReadingBlock: View, @MainActor Equatable {
     HStack(alignment: .top, spacing: Tokens.fib8) {
       if let box = paragraph.checkbox {
         Button { toggle(box.offset) } label: {
-          CheckMark(checked: box.checked)
+          CheckMark(checked: checked)
             .padding(Tokens.fib8).contentShape(Rectangle())
         }
         .buttonStyle(TouchStyle())
@@ -53,8 +54,10 @@ struct ReadingBlock: View, @MainActor Equatable {
     .foregroundStyle(muted ? Colors.textMuted : Colors.text)
   }
 
+  private var checked: Bool { paragraph.checked(pending: pendingChecks) }
+
   private var muted: Bool {
-    paragraph.heading > 4 || paragraph.quoteDepth > 0 || paragraph.checkbox?.checked == true
+    paragraph.heading > 4 || paragraph.quoteDepth > 0 || checked
   }
 
   @ViewBuilder private var content: some View {
@@ -67,7 +70,7 @@ struct ReadingBlock: View, @MainActor Equatable {
       MarkdownTable(rows: [headers] + rows, follow: follow)
     default:
       NoteText(runs: paragraph.runs, style: style, edit: edit, follow: follow)
-        .strikethrough(paragraph.checkbox?.checked == true)
+        .strikethrough(checked)
         .accessibilityAddTraits(paragraph.heading > 0 ? .isHeader : [])
     }
   }

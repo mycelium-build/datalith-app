@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var pendingChecks: [UInt32] = []
+}
+
 struct FileOperations: ViewModifier {
   let folder: OpenFolder
   let layout: PanelLayout
@@ -32,7 +36,7 @@ struct FileOperations: ViewModifier {
   @State private var newName = ""
   @State private var removing: Entry?
   @State private var busy = false
-  @State private var checks: [String: String] = [:]
+  @State private var checks: [String: [UInt32]] = [:]
   @State private var notices: [FileNotice] = []
 
   private var fileTitleWidth: CGFloat {
@@ -53,6 +57,7 @@ struct FileOperations: ViewModifier {
   func body(content: Content) -> some View {
     content
       .environment(\.fileTitleWidth, fileTitleWidth)
+      .environment(\.pendingChecks, checks[navigation.document?.entry.path ?? ""] ?? [])
       .environment(\.fileCommands, commands.update(readOnly: folder.readOnly, perform: perform))
       .disabled(busy)
       .overlay { if busy { ProgressView() } }
@@ -169,26 +174,27 @@ struct FileOperations: ViewModifier {
   // Checkmarks change a single byte. Further taps still address the same offsets while a save runs.
   private func toggle(_ entry: Entry, _ source: String, _ offset: UInt32) {
     let path = entry.path
-    let pending = checks[path]
-    guard let next = toggleCheckbox(source: pending ?? source, offset: offset) else {
-      show(VaultError.Unavailable.message, error: true)
-      return
-    }
-    checks[path] = next
-    guard pending == nil else { return }
+    checks[path, default: []].append(offset)
+    Feedback.tick()
+    guard checks[path]?.count == 1 else { return }
     Task {
+      // Removing the pending marks on failure reveals the last successful save.
       defer { checks[path] = nil }
       var previous = source
       do {
-        while let text = checks[path] {
+        while let batch = checks[path], !batch.isEmpty {
           let note = try await Task.detached { [folder, previous] in
+            var text = previous
+            for offset in batch {
+              guard let next = toggleCheckbox(source: text, offset: offset) else { throw VaultError.Unavailable }
+              text = next
+            }
             try folder.vault.save(path: path, expected: previous, data: text)
             return NoteSource(text, path: path, catalog: folder.catalog, editable: true)
           }.value
-          Feedback.tick()
+          checks[path]?.removeFirst(batch.count)
           navigation.update(OpenDocument(entry: entry, content: .note(note), headings: note.headings))
-          if checks[path] == text { break }
-          previous = text
+          previous = note.text
         }
       } catch {
         show(((error as? VaultError) ?? .Unavailable).message, error: true)
