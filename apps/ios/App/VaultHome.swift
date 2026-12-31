@@ -6,6 +6,7 @@ enum VaultChoice {
 }
 
 struct VaultHome: View {
+  @Environment(\.closeAtEnd) private var closeAtEnd
   private static let columnWidth: CGFloat = 570
   let recent: [SavedFolder]
   let current: String?
@@ -29,8 +30,8 @@ struct VaultHome: View {
           .navigationBarTitleDisplayMode(.inline)
           .sheetClose()
           .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-              Button("Home") { pick(.home) }
+            ToolbarItem(placement: closeAtEnd ? .topBarLeading : .topBarTrailing) {
+              Button("Home") { pick(.home) }.tint(Colors.text)
             }
           }
       }
