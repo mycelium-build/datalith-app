@@ -19,6 +19,30 @@ fn rebase_event_paths(event: &mut notify::Event, observed_root: &Path, logical_r
     }
 }
 
+fn observe(
+    root: &Path,
+) -> notify::Result<(
+    notify::RecommendedWatcher,
+    mpsc::Receiver<notify::Result<notify::Event>>,
+)> {
+    let (notify_tx, notify_rx) = mpsc::channel();
+    let observed_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let watched_root = observed_root.clone();
+    let logical_root = root.to_path_buf();
+    let mut watcher =
+        notify::recommended_watcher(move |mut event: notify::Result<notify::Event>| {
+            if let Ok(event) = &mut event {
+                rebase_event_paths(event, &observed_root, &logical_root);
+            }
+            if let Err(error) = notify_tx.send(event) {
+                // Background task there can be no UI
+                eprintln!("Vault Catalog watcher stopped: {error}");
+            }
+        })?;
+    watcher.watch(&watched_root, RecursiveMode::Recursive)?;
+    Ok((watcher, notify_rx))
+}
+
 pub(super) fn sync_on_background_thread(
     inner: &Arc<CatalogInner>,
     file_types: &RegisteredFileTypes,
@@ -29,6 +53,10 @@ pub(super) fn sync_on_background_thread(
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Catalog reconciler"))?;
         let root = inner.source.root();
+        // Queue changes from before the walk until both indexes have committed.
+        let observation =
+            matches!(&inner.source, VaultSource::Directory(_)).then(|| observe(&root));
+
         let initial = walk_tracked_files(&root, file_types)?;
         let stored = pollster::block_on(inner.database.stored_paths())?;
         let removed = stored
@@ -46,23 +74,8 @@ pub(super) fn sync_on_background_thread(
         search.indexer.synchronize(&sync_result.all)?;
         drop(search);
 
-        if matches!(&inner.source, VaultSource::Directory(_)) {
-            let (notify_tx, notify_rx) = mpsc::channel();
-            let observed_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-            let watched_root = observed_root.clone();
-            let logical_root = root.to_path_buf();
-            let mut watcher =
-                notify::recommended_watcher(move |mut event: notify::Result<notify::Event>| {
-                    if let Ok(event) = &mut event {
-                        rebase_event_paths(event, &observed_root, &logical_root);
-                    }
-                    if let Err(error) = notify_tx.send(event) {
-                        // Background task there can be no UI
-                        eprintln!("Vault Catalog watcher stopped: {error}");
-                    }
-                })?;
-            watcher.watch(&watched_root, RecursiveMode::Recursive)?;
-
+        // Even when watching fails, keep the initial catalog and search usable.
+        if let Some((watcher, notify_rx)) = observation.transpose()? {
             if let Ok(mut guard) = inner.watcher.lock() {
                 *guard = Some(watcher);
             }

@@ -55,6 +55,45 @@ fn changed_paths_reconcile_catalog_and_search_index() {
 }
 
 #[test]
+fn files_created_between_the_initial_inventory_and_search_commit_are_observed() {
+    use std::time::{Duration, Instant};
+
+    let root =
+        std::env::temp_dir().join(format!("datalith-initial-watch-{}", rand::random::<u64>()));
+    std::fs::create_dir(&root).unwrap();
+    let first = root.join("First.md");
+    std::fs::write(&first, "initial content").unwrap();
+    let catalog =
+        VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+    let events = catalog.events();
+    // Hold the search commit while the initial inventory is written to SQL.
+    let search = catalog.inner.search.lock().unwrap();
+    let limit = Duration::from_secs(5);
+    let start = Instant::now();
+    while !catalog.paths().contains(&first) {
+        assert!(start.elapsed() < limit, "initial inventory was not stored");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let arrival = root.join("Arrival.md");
+    std::fs::write(&arrival, "watercolour").unwrap();
+    drop(search);
+
+    let start = Instant::now();
+    loop {
+        let event = events
+            .recv_timeout(limit.saturating_sub(start.elapsed()))
+            .expect("missing change after the initial inventory");
+        if event.paths.contains(&arrival) {
+            break;
+        }
+    }
+    assert!(catalog.paths().contains(&arrival));
+    assert_eq!(searched_paths(catalog.search("watercolour")), vec![arrival]);
+    drop(catalog);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn directory_observation_publishes_only_tracked_files() {
     let root = std::env::temp_dir().join(format!(
         "datalith-catalog-observed-paths-{}",
