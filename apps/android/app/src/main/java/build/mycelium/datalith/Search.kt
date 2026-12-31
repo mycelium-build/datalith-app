@@ -43,11 +43,20 @@ internal fun searchResults(
     partial: List<SearchRow>? = null,
 ): List<SearchRow> {
     val ranked = hits.mapNotNull { hit -> files[hit.item.path]?.let { SearchRow(it, hit) } }
-    if (partial == null) return ranked
-    val remaining = ranked.associateBy { it.entry.path }.toMutableMap()
-    return partial.mapNotNull { row ->
-        remaining.remove(row.entry.path) ?: row.takeIf { it.hit == null && it.entry.path in files }
-    } + remaining.values
+    return mergeRows(files, partial.orEmpty(), ranked, ranked = true)
+}
+
+private fun mergeRows(
+    files: Map<String, Entry>,
+    previous: List<SearchRow>,
+    incoming: List<SearchRow>,
+    ranked: Boolean,
+): List<SearchRow> {
+    val old = previous.filter { it.entry.path in files }
+    val keys = old.map { SearchCandidate(it.entry.path, it.hit != null) }
+    return mergeSearchResults(keys, incoming.map { it.entry.path }, ranked).mapNotNull { position ->
+        position.incoming?.let { incoming[it.toInt()] } ?: position.previous?.let { old[it.toInt()] }
+    }
 }
 
 private suspend fun Folder.searchRows(term: String, limit: Int, previous: List<SearchRow>, publish: suspend (List<SearchRow>) -> Unit) {
@@ -56,7 +65,7 @@ private suspend fun Folder.searchRows(term: String, limit: Int, previous: List<S
     if (catalog.state() == IndexState.LOADING) {
         rows = withContext(Dispatchers.Default) {
             val names = searchNames(index.values.toList(), term).map { SearchRow(it) }
-            (previous.filter { it.entry.path in index } + names).distinctBy { it.entry.path }
+            mergeRows(index, previous, names, ranked = false)
         }
         if (catalog.state() == IndexState.LOADING && rows.isNotEmpty()) publish(rows)
     }
@@ -309,79 +318,13 @@ private fun matchedName(name: String, term: String): AnnotatedString {
     }
 }
 
-private val viewName = Regex("""\bname:\s*["']?(.+?)["']?(?=\s+(?:- |[\w.]+:)|…?$)""")
-private val metadata = Regex("""^\s*---\s+[\w.-]+:\s+.*?\s+---(?:\s+|$)""", RegexOption.DOT_MATCHES_ALL)
-private val markup = Regex(
-    """!\[\[[^\[\]|]+\|\d+(?:x\d+)?]]|(?:!?\[\[|^(?=…))([^\[\]|]+)(?:\|([^\[\]]+))?]]|(?:!?\[|^(?=…))([^\[\]]+)]\(([^)]*?)(?:\)|(?=…$))""" +
-        """|(?<!\w)(\*\*|__|~~|\x60+)(\S(?:[^\n]*?\S)?)\5(?!\w)""" +
-        """|(?:!?\[\[|!\[)(?=[^]]*…$)|(?<!\S)#{1,6}(?=\s)""" +
-        """|(?i:(?<=\.(?:png|jpe?g|gif|webp|heic|avif)\))\s+>(?=\s))|(?m:^[ \t]*(?:>|[-*]\s+\[[ xX]]|[-*])(?=\s))|\s+"""
-)
-
-private val tableBreak = Regex("""\s*\|(?:\s*(?::?-{2,}:?)?\s*\|)*\s*""")
-private val taskPrefix = Regex("""(?:^|\s+(?=x\s|\([A-Z]\)\s))(?:x\s+)?(?:\([A-Z]\)\s+)?\d{4}-\d\d-\d\d(?:\s+\d{4}-\d\d-\d\d)?\s+""")
-
-private fun AnnotatedString.separateBy(pattern: Regex) = buildAnnotatedString {
-    var start = 0
-    fun copy(end: Int) {
-        if (start >= end) return
-        if (length > 0) append(" · ")
-        append(this@separateBy.subSequence(start, end))
-    }
-    pattern.findAll(this@separateBy).forEach {
-        copy(it.range.first)
-        start = it.range.last + 1
-    }
-    copy(this@separateBy.length)
-}
-
 internal fun readableExcerpt(raw: AnnotatedString, icon: String): AnnotatedString {
-    val labels = if (icon == "base") viewName.findAll(raw).map { it.groups[1]!!.range }.toList() else emptyList()
-    val text = if (labels.isEmpty()) cleanMarkdown(raw) else buildAnnotatedString {
-        for (name in labels) {
-            if (length > 0) append(" · ")
-            append(raw.subSequence(name.first, name.last + 1))
-        }
-    }
-    val body = when {
-        icon == "todo" -> text.separateBy(taskPrefix)
-        text.count { it == '|' } >= 2 -> text.separateBy(tableBreak)
-        else -> text
-    }
-    val missing = raw.spanStyles.map { raw.subSequence(it.start, it.end) }
-        .distinctBy { it.text }.filterNot { term ->
-            body.spanStyles.any { body.text.substring(it.start, it.end) == term.text }
-        }
-    if (missing.isEmpty()) return body
+    val terms = raw.spanStyles.map { raw.text.substring(it.start, it.end) }
+    val excerpt = readableSearchExcerpt(raw.text, icon, terms)
     return buildAnnotatedString {
-        append(body)
-        for (term in missing) {
-            if (length > 0) append(" · ")
-            append(term)
+        append(excerpt.text)
+        raw.spanStyles.firstOrNull()?.item?.let { style ->
+            excerpt.highlights.forEach { addStyle(style, it.start.toInt(), it.end.toInt()) }
         }
     }
-}
-
-private fun cleanMarkdown(raw: AnnotatedString): AnnotatedString = buildAnnotatedString {
-    var start = metadata.find(raw)?.value?.length ?: 0
-    var space = false
-    fun copy(from: Int, end: Int) {
-        if (from >= end) return
-        if (space && length > 0) append(" ")
-        append(raw.subSequence(from, end))
-        space = false
-    }
-    markup.findAll(raw, start).forEach { match ->
-        copy(start, match.range.first)
-        val label = match.groups[2] ?: match.groups[1] ?: match.groups[3] ?: match.groups[6]
-        if (label != null) copy(label.range.first, label.range.last + 1)
-        else if (match.value.first().isWhitespace()) space = true
-        val target = match.groups[4] ?: match.groups[1]?.takeIf { match.groups[2] != null }
-        if (target != null && raw.spanStyles.any { it.start <= target.range.last && it.end > target.range.first }) {
-            space = true
-            copy(target.range.first, target.range.last + 1)
-        }
-        start = match.range.last + 1
-    }
-    copy(start, raw.length)
 }
