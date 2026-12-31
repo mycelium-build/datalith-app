@@ -312,6 +312,7 @@ final class FolderIndex {
         }
         replace(result.folder)
         for document in result.documents.values { navigation.update(document) }
+        if draft == nil { await navigation.resolveImages(in: result.folder) }
       } catch VaultError.Indexing {
         pendingRefresh = pendingRefresh ?? request
         continue

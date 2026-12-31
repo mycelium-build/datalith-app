@@ -153,6 +153,16 @@ final class ReaderNavigation {
     update(OpenDocument(entry: entry, content: .note(note), headings: note.headings))
   }
 
+  /// An image can reach the vault after the note that shows it.
+  func resolveImages(in folder: OpenFolder) async {
+    guard let shown = document, case .note(let note) = shown.content, note.missingImages > 0 else { return }
+    let next = await Task.detached {
+      NoteSource(note.text, path: shown.entry.path, catalog: folder.catalog, editable: note.editable)
+    }.value
+    guard next.missingImages < note.missingImages, document?.id == shown.id else { return }
+    update(OpenDocument(entry: shown.entry, content: .note(next), headings: next.headings))
+  }
+
   func tabActions(_ layout: PanelLayout, folder: OpenFolder, openWindow: OpenWindowAction) -> TabActions {
     TabActions(select: { [self] index in
       if index != tabs.selected {

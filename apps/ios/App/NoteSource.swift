@@ -35,6 +35,12 @@ struct NoteSource {
     headings = zip(indices, model.headings).map { Heading(id: $0, level: $1.level, title: $1.text) }
   }
 
+  var missingImages: Int {
+    paragraphs.lazy.flatMap(\.spans).count {
+      if case .missing = $0.media { true } else { false }
+    }
+  }
+
   func position(_ index: Int, run: Int = 0, offset: Int = 0) -> Int {
     guard paragraphs.indices.contains(index) else { return 0 }
     let row = paragraphs[index]

@@ -19,12 +19,19 @@ struct LoadedImage<Content: View>: View {
           bitmap = nil
           return
         }
-        let image = await Self.read(source, provider: provider)
-        guard !Task.isCancelled else { return }
-        if let image { sizes?[source] = image.size }
-        bitmap = image
-        failed = image == nil
+        await load(source)
+        // A file can be listed before its contents arrive.
+        guard failed, let path = source.path, !Task.isCancelled else { return }
+        try? await provider?.followDownloads([path]) { @MainActor in await load(source) }
       }
+  }
+
+  private func load(_ source: Destination) async {
+    let image = await Self.read(source, provider: provider)
+    guard !Task.isCancelled else { return }
+    if let image { sizes?[source] = image.size }
+    bitmap = image
+    failed = image == nil
   }
 
   private static func read(_ source: Destination, provider: FolderProvider?) async -> UIImage? {

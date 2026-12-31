@@ -338,3 +338,24 @@ func externalChangesSurviveAnActionDuringListing(create: Bool) async throws {
   _ = missing.withLock { $0.insert("Ready.md") }
   try await open(#require(index.current.files["Ready.md"]), "Pine and larch")
 }
+
+@MainActor @Test func anOpenNoteShowsTheImageThatArrivesAfterIt() async throws {
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data("![[Shore.png]]".utf8).write(to: root.appending(path: "Shore.md"))
+  var folder = try await OpenFolder(root: root, provider: FolderProvider(root: root), streamDownloads: true)
+  let navigation = ReaderNavigation()
+  await navigation.load(.open(try #require(folder.files["Shore.md"])), PanelLayout(insets: .init(), size: .zero), folder: folder)
+  #expect(navigation.document?.source?.missingImages == 1)
+  let opened = navigation.document?.id
+  await navigation.resolveImages(in: folder)
+  #expect(navigation.document?.id == opened)
+
+  try Data().write(to: root.appending(path: "Shore.png"))
+  try await folder.prepareSearch(retry: false)
+  try folder.refresh(folder.catalog.refreshTree())
+  await navigation.resolveImages(in: folder)
+  let image = navigation.document?.source?.paragraphs.first?.runs.first?.media
+  #expect(image == .local(path: "Shore.png"))
+}
