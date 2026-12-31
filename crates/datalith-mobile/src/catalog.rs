@@ -73,7 +73,7 @@ impl MobileVault {
                 ProviderFile {
                     body,
                     size_bytes,
-                    modified_ns: None,
+                    ..ProviderFile::default()
                 },
             );
         }
@@ -173,6 +173,7 @@ impl MobileVault {
             let file = ProviderFile {
                 size_bytes: entry.size_bytes,
                 modified_ns: entry.modified_ns,
+                created_ns: entry.created_ns,
                 body: None,
             };
             if !seen.track(&path, file, entry.revision, entry.weak_metadata) {
@@ -215,7 +216,7 @@ impl MobileVault {
                 .then(|| std::str::from_utf8(data).ok().map(str::to_owned))
                 .flatten(),
             size_bytes: u64::try_from(data.len()).ok(),
-            modified_ns: None,
+            ..ProviderFile::default()
         };
         self.changed(Vec::new(), Snapshot::from([(path, file)]));
     }

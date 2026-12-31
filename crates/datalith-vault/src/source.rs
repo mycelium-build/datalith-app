@@ -63,6 +63,7 @@ pub struct ProviderFile {
     pub body: Option<String>,
     pub size_bytes: Option<u64>,
     pub modified_ns: Option<i64>,
+    pub created_ns: Option<i64>,
 }
 
 impl From<Option<String>> for ProviderFile {
