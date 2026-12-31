@@ -101,9 +101,15 @@ impl TrackedDocument {
             .map_or_default(|duration| i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX));
         let created_ns = metadata
             .as_ref()
-            .and_then(|metadata| metadata.created().ok())
-            .and_then(|created| created.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or_default(|duration| i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX));
+            .map_or(super::UNKNOWN_CREATION, |metadata| {
+                metadata
+                    .created()
+                    .ok()
+                    .and_then(|created| created.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or_default(|duration| {
+                        i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX)
+                    })
+            });
         let size_bytes = match (&embedded_bytes, &metadata) {
             (Some(bytes), _) => i64::try_from(bytes.len()).unwrap_or(i64::MAX),
             (_, Some(metadata)) => i64::try_from(metadata.len()).unwrap_or(i64::MAX),
