@@ -130,6 +130,12 @@ pub struct NoteHeading {
     pub position: u32,
 }
 
+#[uniffi::export]
+#[must_use]
+pub fn heading_anchor(titles: &[String], anchor: &str) -> Option<u32> {
+    u32::try_from(markdown::heading_anchor(titles, anchor)?).ok()
+}
+
 /// Index in the ordered reader outline, or None before its first heading.
 #[uniffi::export]
 #[must_use]
