@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result, anyhow};
-use notify::{RecursiveMode, Watcher};
+use notify::{Config, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::{CatalogEvent, CatalogInner, CatalogState};
 use crate::DATALITH_DIR_NAME;
@@ -19,6 +19,35 @@ fn rebase_event_paths(event: &mut notify::Event, observed_root: &Path, logical_r
     }
 }
 
+fn observe(
+    root: &Path,
+) -> notify::Result<(
+    RecommendedWatcher,
+    mpsc::Receiver<notify::Result<notify::Event>>,
+)> {
+    let (notify_tx, notify_rx) = mpsc::channel();
+    let observed_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let watched_root = observed_root.clone();
+    let logical_root = root.to_path_buf();
+    // Opening a directory during reconciliation must not queue another walk.
+    let config =
+        Config::default().with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE);
+    let mut watcher = RecommendedWatcher::new(
+        move |mut event: notify::Result<notify::Event>| {
+            if let Ok(event) = &mut event {
+                rebase_event_paths(event, &observed_root, &logical_root);
+            }
+            if let Err(error) = notify_tx.send(event) {
+                // Background task there can be no UI
+                eprintln!("Vault Catalog watcher stopped: {error}");
+            }
+        },
+        config,
+    )?;
+    watcher.watch(&watched_root, RecursiveMode::Recursive)?;
+    Ok((watcher, notify_rx))
+}
+
 pub(super) fn sync_on_background_thread(
     inner: &Arc<CatalogInner>,
     file_types: &RegisteredFileTypes,
@@ -29,6 +58,10 @@ pub(super) fn sync_on_background_thread(
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Catalog reconciler"))?;
         let root = inner.source.root();
+        // Queue changes from before the walk until both indexes have committed.
+        let observation =
+            matches!(&inner.source, VaultSource::Directory(_)).then(|| observe(&root));
+
         let initial = walk_tracked_files(&root, file_types)?;
         let stored = pollster::block_on(inner.database.stored_paths())?;
         let removed = stored
@@ -46,23 +79,8 @@ pub(super) fn sync_on_background_thread(
         search.indexer.synchronize(&sync_result.all)?;
         drop(search);
 
-        if matches!(&inner.source, VaultSource::Directory(_)) {
-            let (notify_tx, notify_rx) = mpsc::channel();
-            let observed_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-            let watched_root = observed_root.clone();
-            let logical_root = root.to_path_buf();
-            let mut watcher =
-                notify::recommended_watcher(move |mut event: notify::Result<notify::Event>| {
-                    if let Ok(event) = &mut event {
-                        rebase_event_paths(event, &observed_root, &logical_root);
-                    }
-                    if let Err(error) = notify_tx.send(event) {
-                        // Background task there can be no UI
-                        eprintln!("Vault Catalog watcher stopped: {error}");
-                    }
-                })?;
-            watcher.watch(&watched_root, RecursiveMode::Recursive)?;
-
+        // Even when watching fails, keep the initial catalog and search usable.
+        if let Some((watcher, notify_rx)) = observation.transpose()? {
             if let Ok(mut guard) = inner.watcher.lock() {
                 *guard = Some(watcher);
             }
@@ -218,4 +236,24 @@ fn walk_tracked_files(root: &Path, file_types: &RegisteredFileTypes) -> Result<B
         .into_iter()
         .filter(|path| file_types.is_tracked(path))
         .collect())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reading_a_watched_directory_does_not_trigger_reconciliation() {
+    let root = std::env::temp_dir().join(format!("datalith-inotify-{}", rand::random::<u64>()));
+    std::fs::create_dir(&root).unwrap();
+    let (watcher, events) = observe(&root).unwrap();
+
+    // inotify delivers events in order. The creation must be first, even after a walk.
+    drop(std::fs::read_dir(&root).unwrap());
+    let note = root.join("Arrival.md");
+    std::fs::write(&note, "new note").unwrap();
+    let event = events
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    drop(watcher);
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(event.paths, vec![note]);
 }
