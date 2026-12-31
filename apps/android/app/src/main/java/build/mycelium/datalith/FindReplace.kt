@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.EditorChange
+import build.mycelium.datalith.core.replaceAllLiterals
 
 private class Hit(color: Int) : BackgroundColorSpan(color)
 
@@ -48,7 +49,7 @@ fun FindReplace(field: SourceField, source: String, close: () -> Unit) {
     fun replace(all: Boolean) {
         current ?: return
         keepPlace = all
-        val updated = if (all) source.replace(query, replacement, ignoreCase = true)
+        val updated = if (all) replaceAllLiterals(source, query, replacement)
             else source.replaceRange(current, replacement)
         val cursor = if (all) field.replaceKeepingPlace(updated, matches, replacement.length)
         else (current.first + replacement.length).also {

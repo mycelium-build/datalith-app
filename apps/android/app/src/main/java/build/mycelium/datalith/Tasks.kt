@@ -141,7 +141,7 @@ internal fun TaskPage(page: Page, scroll: LazyListState, editor: TaskEditor) {
     val ghostAfter = remember(form, source, rows) {
         if (form?.child == true) {
             val parent = checkNotNull(form.line)
-            val end = childPosition(source, parent) ?: parent + 1uL
+            val end = subtaskPosition(source, parent) ?: parent + 1uL
             rows.lastOrNull { it.line in parent..<end }?.line
         } else null
     }
@@ -239,7 +239,8 @@ private fun Modifier.taskSelection(): Modifier {
 }
 
 private fun TaskForm.preview(row: TaskRow): TaskRow {
-    val tags = fields.copy(title = "", due = "").body()
+    val input = fields.input()
+    val tags = listOf(input.project, input.context).filter { it.isNotEmpty() }.joinToString(" ")
     return row.copy(description = fields.title, tags = tags, priority = fields.priority, due = fields.due)
 }
 

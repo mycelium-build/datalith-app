@@ -12,47 +12,12 @@ internal data class TaskFields(
     val title: String = "", val priority: String = "", val due: String = "",
     val project: String = "", val context: String = "",
 ) {
-    fun body(extra: List<String> = emptyList(), editing: Boolean = false): String {
-        val text = title.trim()
-        val words = text.split(Regex("\\s+"))
-        return buildList {
-            add(text)
-            if (project.isNotEmpty() && (editing || words.none { it.startsWith('+') })) add("+$project")
-            if (context.isNotEmpty() && (editing || words.none { it.startsWith('@') })) add("@$context")
-            if (due.isNotEmpty() && words.none { it.startsWith("due:") }) add("due:$due")
-            addAll(extra)
-        }.joinToString(" ").trim()
-    }
+    constructor(input: TaskInput) : this(input.title, input.priority, input.due,
+        input.project.removePrefix("+"), input.context.removePrefix("@"))
 
-    fun newTask(today: String): String {
-        val text = body()
-        val typed = Regex("^\\([A-Z]\\) ").find(text)?.value
-        val prefix = typed ?: priority.takeIf { it.isNotEmpty() }?.let { "($it) " }.orEmpty()
-        return prefix + today + " " + text.removePrefix(typed.orEmpty())
-    }
-}
-
-private val extension = Regex("""[a-zA-Z][\w-]*:[^/\s]\S*""")
-
-private class AuthoredTask(source: String, row: TaskRow) {
-    private val words = (taskDescription(source, row.line) ?: row.description).split(Regex("\\s+"))
-    private val project = words.indexOfFirst { it.startsWith('+') && it.length > 1 }
-    private val context = words.indexOfFirst { it.startsWith('@') && it.length > 1 }
-    private val metadata = words.filter { it.matches(extension) }
-    private val text = words.filterIndexed { i, word -> i != project && i != context && word !in metadata }
-    val fields = TaskFields(text.joinToString(" "), row.priority, row.due,
-        words.getOrNull(project).orEmpty().drop(1), words.getOrNull(context).orEmpty().drop(1))
-
-    fun apply(source: String, line: ULong, next: TaskFields): String? {
-        var result = source
-        if (next.title != fields.title || next.project != fields.project || next.context != fields.context) {
-            val body = next.copy(due = "").body(metadata, editing = true)
-            result = setTaskDescription(result, line, body) ?: return null
-        }
-        if (next.priority != fields.priority) result = setTaskPriority(result, line, next.priority) ?: return null
-        if (next.due != fields.due) result = setTaskDue(result, line, next.due) ?: return null
-        return result
-    }
+    fun input() = TaskInput(title, priority, due,
+        project.takeIf { it.isNotEmpty() }?.let { "+$it" }.orEmpty(),
+        context.takeIf { it.isNotEmpty() }?.let { "@$it" }.orEmpty())
 }
 
 internal fun matchingDeletion(original: TaskDeletion, line: ULong, current: String): TaskDeletion? {
@@ -65,24 +30,6 @@ internal fun matchingDeletion(original: TaskDeletion, line: ULong, current: Stri
     return next.takeIf { removed(original) == removed(it) }
 }
 
-internal fun childPosition(source: String, line: ULong) = deleteTask(source, line)?.removed?.lastOrNull()?.plus(1uL)
-
-private fun appendChild(source: String, parent: ULong, index: ULong, fields: TaskFields, today: String): String? {
-    val first = addSubtask(source, parent, today, fields.body()) ?: return null
-    val result = if (index == parent + 1uL) first else {
-        val lines = source.split('\n').toMutableList()
-        val child = first.lineSequence().elementAt(parent.toInt() + 1)
-        val suffix = if ("\r\n" in source) "\r" else ""
-        if (index.toInt() == lines.size) {
-            lines[lines.lastIndex] += suffix
-            lines.add("")
-        }
-        lines.add(index.toInt(), child + suffix)
-        lines.joinToString("\n")
-    }
-    return if (fields.priority.isEmpty()) result else setTaskPriority(result, index, fields.priority)
-}
-
 internal class TaskForm(
     val page: Page, val row: TaskRow?, private val writes: TaskWrites, val child: Boolean = false,
     private val prefs: SharedPreferences? = null, private val close: () -> Unit,
@@ -91,8 +38,8 @@ internal class TaskForm(
     var line = row?.line
         private set
     val editing get() = row != null && !child
-    private val original = row?.takeUnless { child }?.let { AuthoredTask(source, it) }
-    private val initial = original?.fields ?: TaskFields()
+    private val initial = row?.takeUnless { child }?.let { taskInput(source, it.line) }
+        ?.let { TaskFields(it) } ?: TaskFields()
     private val key = "task/" + page.entry.path
     var fields by mutableStateOf(initial)
     var error by mutableStateOf<String?>(null)
@@ -146,17 +93,17 @@ internal class TaskForm(
     private fun revision(): (String) -> Pair<String, ULong?>? {
         val before = source
         val target = line
-        val next = fields
+        val next = fields.input()
         val today = LocalDate.now().toString()
         return fun(current: String): Pair<String, ULong?>? {
             if (target == null) {
-                val result = addTask(current, next.newTask(today))
+                val result = addTask(current, composeTask(next, today) ?: return null)
                 return result to (result.count { it == '\n' } - 1).toULong()
             }
             val at = unchangedTaskLine(before, target, current) ?: return null
-            if (!child) return (original?.apply(current, at, next) ?: return null) to null
-            val index = childPosition(current, at) ?: return null
-            return (appendChild(current, at, index, next, today) ?: return null) to index
+            if (!child) return (applyTaskInput(current, at, next) ?: return null) to null
+            val change = appendSubtask(current, at, today, next) ?: return null
+            return change.source to change.line
         }
     }
 

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.mycelium.datalith.core.TaskRow
+import build.mycelium.datalith.core.taskTagSlug
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -55,8 +56,6 @@ internal enum class Option(val label: String, val prefix: String = "") {
     }
 }
 
-private fun String.slug() = trim().trimStart('+', '@').replace(Regex("\\s+"), "-")
-
 private fun TaskForm.choices(option: Option, rows: List<TaskRow>): Map<String, String> {
     val today = LocalDate.now()
     if (option == Option.Priority) return priorities.associateWith { it.ifEmpty { "–" } }
@@ -66,7 +65,7 @@ private fun TaskForm.choices(option: Option, rows: List<TaskRow>): Map<String, S
         put(today.plusDays(7).toString(), "In 7 Days")
         if (fields.due.isNotEmpty()) put("", "None")
     }
-    val typed = query.slug()
+    val typed = taskTagSlug(query)
     val tags = rows.tags(option.prefix).map { it.drop(1) }
     return buildMap {
         if (typed.isNotEmpty() && typed !in tags) put(typed, "Create " + option.prefix + typed)
@@ -85,7 +84,7 @@ private fun TaskEditor.confirm(enter: Boolean) {
     val current = form ?: return
     when {
         current.option != null -> {
-            val name = current.query.slug()
+            val name = taskTagSlug(current.query)
             if (name.isEmpty()) current.open(null) else current.choose(name)
         }
         !current.editing && current.fields.title.isBlank() -> if (current.child) hide()

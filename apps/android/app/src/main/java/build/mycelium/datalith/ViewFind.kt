@@ -29,10 +29,11 @@ import androidx.compose.ui.graphics.Color
 
 val searchKeyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
 
-class TextMatches(query: String) {
-    private val pattern = query.takeIf { it.isNotEmpty() }?.let { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+class TextMatches(private val query: String, private val ignoreAccents: Boolean = false) {
     private var index by mutableIntStateOf(0)
-    fun find(text: CharSequence) = pattern?.findAll(text)?.map { it.range }?.toList().orEmpty()
+    fun find(text: CharSequence) = literalMatches(text.toString(), query, ignoreAccents).map {
+        it.start.toInt() until it.end.toInt()
+    }
     fun position(matches: List<IntRange>) = index.coerceAtMost(matches.lastIndex)
     fun current(matches: List<IntRange>) = matches.getOrNull(position(matches))
     fun selectAfter(text: String, cursor: Int) {
@@ -68,9 +69,9 @@ class ViewFind(val page: Page?) {
     var flash by mutableStateOf<Passage?>(null)
     val terms get() = flash?.excerpt ?: query
     private fun results(note: NoteLayout, title: String): List<Match> = buildList {
-        val regex = TextMatches(terms)
+        val results = TextMatches(terms, ignoreAccents = true)
         fun collect(text: String, item: Int, group: Pair<Int, Int> = 0 to 0) {
-            regex.find(text).forEach { add(Match(item, it, group)) }
+            results.find(text).forEach { add(Match(item, it, group)) }
         }
         collect(title, 0)
         note.properties.forEachIndexed { index, field ->
@@ -220,7 +221,7 @@ fun highlighted(text: AnnotatedString): AnnotatedString {
     return remember(text, find.terms, current, item, group, palette) {
         buildAnnotatedString {
             append(text)
-            TextMatches(find.terms).find(text).forEach { range ->
+            TextMatches(find.terms, ignoreAccents = true).find(text).forEach { range ->
                 val selected = current == Match(item, range, group)
                 val style = if (selected) SpanStyle(color = Color(0xff131313),
                     background = if (palette.dark) Color(0xffffd60a) else Color(0xffffc600))
