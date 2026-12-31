@@ -3214,9 +3214,42 @@ views:
     assert!(names.move_card_error(0, 0).unwrap().contains("File"));
     assert!(names.move_card(0, 0, original.into()).is_err());
     assert_eq!(folders.create_card(col).unwrap(), "Books/New Note.md");
+    let scoped = check_filtered_cards(&catalog, &dir);
     fs::rename(&folder, dir.join("Moved")).unwrap();
     assert!(folders.create_card(col).is_err());
+    assert!(scoped.create_card(0).is_err());
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_filtered_cards(catalog: &Arc<MobileCatalog>, dir: &Path) -> Arc<BaseRequest> {
+    let filtered = |global: &str, local: &str| {
+        let yaml = format!(
+            "filters: {global}
+views:
+  - type: kanban
+    name: Board
+    groupBy: {{property: status}}
+    filters: {local}"
+        );
+        base(catalog, &yaml, None, BaseState::Ready)
+    };
+    let books = r#"'file.inFolder("Books")'"#;
+    let markdown = r#"'file.ext == "md"'"#;
+    let scoped = filtered(books, markdown);
+    for request in [&scoped, &filtered(markdown, books)] {
+        let column = (0..request.info().unwrap().group_count)
+            .find(|i| request.board_column(*i).unwrap().raw == "Todo")
+            .unwrap();
+        let path = request.create_card(column).unwrap();
+        assert_eq!(Path::new(&path).parent(), Some(Path::new("Books")));
+        assert_eq!(
+            fs::read_to_string(dir.join(path)).unwrap(),
+            "---\n\"status\": \"Todo\"\n---\n"
+        );
+    }
+    let either = filtered(&format!("{{or: [{books}, {markdown}]}}"), "null");
+    assert!(!either.create_card(0).unwrap().contains('/'));
+    scoped
 }
 
 mod ranges {
