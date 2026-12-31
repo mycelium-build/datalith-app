@@ -117,7 +117,11 @@ fun NoteScreen(folder: Folder, page: Page, scroll: LazyListState, navigate: (Ent
             }
             itemsIndexed(note?.paragraphs.orEmpty()) { index, paragraph ->
                 if (index == note?.firstFootnote) {
-                    NoteDivider(Modifier.padding(horizontal = Tokens.marginAndroid).padding(top = Tokens.fib13))
+                    val divider = Modifier.padding(horizontal = Tokens.marginAndroid)
+                    if (colors.dark) {
+                        HorizontalDivider(divider.padding(top = Tokens.fib21, bottom = Tokens.fib5),
+                            thickness = Tokens.fib2, color = colors.textMuted)
+                    } else NoteDivider(divider.padding(top = Tokens.fib13))
                 }
                 CompositionLocalProvider(LocalItem provides index + 1) { ParagraphView(reader, paragraph) }
             }

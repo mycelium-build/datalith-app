@@ -51,7 +51,11 @@ fun RichText(reader: Reader, runs: List<Inline>, style: TextStyle, ink: Color, m
         buildAnnotatedString {
             runs.forEach { run ->
                 withStyle(SpanStyle(
-                    fontWeight = if (run.strong) FontWeight.Bold else null,
+                    fontWeight = when {
+                        run.strong -> FontWeight.Bold
+                        palette.dark && run.footnote?.definition == true -> FontWeight.SemiBold
+                        else -> null
+                    },
                     fontStyle = if (run.emphasis) FontStyle.Italic else null,
                     fontFamily = if (run.code) code.fontFamily else null,
                     fontFeatureSettings = if (run.code) "liga off" else null,
