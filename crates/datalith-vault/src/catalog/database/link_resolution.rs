@@ -4,21 +4,15 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use turso::Value;
 
-use super::{
-    Backlink, CatalogDatabase, FILE_BASENAME_SQL, FILE_NAME_SQL, PATH_WITHOUT_EXTENSION_SQL,
-    escape_like_pattern, path_text,
-};
+use super::{Backlink, CatalogDatabase, escape_like_pattern, link_key, path_text};
 use datalith_core::links;
 
 impl CatalogDatabase {
     pub(crate) async fn resolve_path(&self, authored: &str) -> Result<Option<PathBuf>> {
-        self.db
-            .read(async |connection| {
-                Ok(resolve_path_on(connection, authored)
-                    .await?
-                    .map(|path| self.root.join(path)))
-            })
-            .await
+        let mut answers = self
+            .resolve_paths(BTreeSet::from([authored.into()]))
+            .await?;
+        Ok(answers.remove(authored).flatten())
     }
 
     pub(crate) async fn resolve_paths(
@@ -27,11 +21,14 @@ impl CatalogDatabase {
     ) -> Result<BTreeMap<String, Option<PathBuf>>> {
         self.db
             .read(async |connection| {
-                Ok(resolve_paths_on(connection, targets)
-                    .await?
-                    .into_iter()
-                    .map(|(target, path)| (target, path.map(|path| self.root.join(path))))
-                    .collect())
+                let mut statement = connection.prepare(RESOLVE_SQL).await?;
+                let mut answers = BTreeMap::new();
+                for target in targets {
+                    let key = link_key(&links::normalized_target(&target));
+                    let path = resolve_key(&mut statement, &key).await?;
+                    answers.insert(target, path.map(|path| self.root.join(path)));
+                }
+                Ok(answers)
             })
             .await
     }
@@ -69,141 +66,53 @@ impl CatalogDatabase {
     }
 }
 
-pub(super) async fn resolve_path_on(
-    connection: &turso::Connection,
-    authored: &str,
-) -> Result<Option<PathBuf>> {
-    let target = links::normalized_target(authored);
-    if target.is_empty() {
-        return Ok(None);
-    }
-    let sql = resolve_sql(
-        target.contains('/'),
-        Path::new(&target).extension().is_some(),
-    );
-    let mut rows = connection
-        .query(sql, turso::params_from_iter(resolve_params(&target)))
-        .await?;
-    rows.next()
-        .await?
-        .map(|row| row.get::<String>(0).map(PathBuf::from))
-        .transpose()
-        .map_err(Into::into)
-}
+const RESOLVE_SQL: &str = "SELECT path FROM documents \
+    WHERE stem_key = ?1 \
+    ORDER BY length(path) - length(replace(path, '/', '')) ASC, \
+             CASE WHEN lower(extension) = 'md' THEN 0 ELSE 1 END ASC, \
+             lower(path) ASC, path ASC";
 
-fn resolve_params(target: &str) -> Vec<Value> {
-    let mut params = vec![Value::Text(target.to_string())];
-    if target.contains('/') {
-        params.push(Value::Text(format!("%/{}", escape_like_pattern(target))));
-    }
-    params
-}
-
-/// Resolves every normalized target with one compile per statement shape
-/// (path/basename x extension), instead of one per target.
-async fn resolve_paths_on(
-    connection: &turso::Connection,
-    targets: BTreeSet<String>,
-) -> Result<BTreeMap<String, Option<PathBuf>>> {
-    // Two authored spellings may normalize to the same catalog entry.
-    let mut unique: BTreeMap<String, Option<PathBuf>> = targets
-        .iter()
-        .map(|authored| (links::normalized_target(authored), None))
-        .filter(|(normalized, _)| !normalized.is_empty())
-        .collect();
-
-    let mut shapes: BTreeMap<(bool, bool), Vec<String>> = BTreeMap::new();
-    for target in unique.keys() {
-        shapes
-            .entry((
-                target.contains('/'),
-                Path::new(target).extension().is_some(),
-            ))
-            .or_default()
-            .push(target.clone());
-    }
-    for ((qualified, has_extension), bucket) in shapes {
-        let mut statement = connection
-            .prepare(resolve_sql(qualified, has_extension))
-            .await?;
-        for target in bucket {
-            let mut rows = statement
-                .query(turso::params_from_iter(resolve_params(&target)))
-                .await?;
-            let path = match rows.next().await? {
-                Some(row) => Some(PathBuf::from(row.get::<String>(0)?)),
-                None => None,
-            };
-            drop(rows);
-            if let Some(entry) = unique.get_mut(&target) {
-                *entry = path;
+async fn resolve_key(statement: &mut turso::Statement, key: &str) -> Result<Option<String>> {
+    let name = key.rsplit('/').next().unwrap_or(key);
+    if let Some((stem, _)) = name.rsplit_once('.') {
+        let mut rows = statement.query([stem]).await?;
+        while let Some(row) = rows.next().await? {
+            let path = row.get::<String>(0)?;
+            if Path::new(&link_key(&path)).ends_with(key) {
+                return Ok(Some(path));
             }
         }
     }
-    Ok(targets
-        .into_iter()
-        .map(|authored| {
-            let normalized = links::normalized_target(&authored);
-            let answer = if normalized.is_empty() {
-                None
-            } else {
-                unique.get(&normalized).cloned().flatten()
-            };
-            (authored, answer)
-        })
-        .collect())
-}
-
-fn resolve_sql(qualified: bool, target_has_extension: bool) -> String {
-    let compared_field = match (qualified, target_has_extension) {
-        (true, true) => "path",
-        (true, false) => PATH_WITHOUT_EXTENSION_SQL,
-        (false, true) => FILE_BASENAME_SQL,
-        (false, false) => FILE_NAME_SQL,
-    };
-    // A qualified target like `[[covers/x.png]]`  may live at any depth (`notes/covers/x.png`),
-    // so accept exact paths first, then any path ending in the target.
-    // Exact wins because the slash-count ordering below prefers paths with fewer segments.
-    let predicate = if qualified {
-        format!(
-            "lower({compared_field}) = lower(?1) \
-             OR {compared_field} LIKE ?2 ESCAPE '\\'"
-        )
-    } else {
-        format!("lower({compared_field}) = lower(?1)")
-    };
-    format!(
-        "SELECT path FROM documents \
-         WHERE {predicate} \
-         ORDER BY \
-            length(path) - length(replace(path, '/', '')) ASC, \
-            CASE WHEN lower(extension) = 'md' THEN 0 ELSE 1 END ASC, \
-            lower(path) ASC, \
-            path ASC \
-         LIMIT 1"
-    )
+    let mut rows = statement.query([name]).await?;
+    while let Some(row) = rows.next().await? {
+        let path = row.get::<String>(0)?;
+        if Path::new(&link_key(&path))
+            .with_extension("")
+            .ends_with(key)
+        {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 pub(super) async fn resolve_links(
     connection: &turso::Connection,
     targets: BTreeSet<String>,
 ) -> Result<()> {
-    for target in targets {
-        let resolved = resolve_path_on(connection, &target).await?;
-        let resolved = resolved
-            .as_deref()
-            .map_or(Value::Null, |resolved| Value::Text(path_text(resolved)));
-        connection
-            .execute(
-                "UPDATE wiki_links SET target_path = ? WHERE target = ? COLLATE NOCASE",
-                turso::params![resolved, target],
-            )
-            .await?;
+    let mut lookup = connection.prepare(RESOLVE_SQL).await?;
+    let mut update = connection
+        .prepare("UPDATE wiki_links SET target_path = ? WHERE target_key = ?")
+        .await?;
+    for key in targets {
+        let path = resolve_key(&mut lookup, &key).await?;
+        let path = path.map_or(Value::Null, Value::Text);
+        update.execute(turso::params![path, key]).await?;
     }
     Ok(())
 }
 
-pub(super) fn link_target_candidates(path: &Path) -> BTreeSet<String> {
+fn link_target_candidates(path: &Path) -> BTreeSet<String> {
     let mut candidates = BTreeSet::new();
     candidates.insert(path_text(path));
     candidates.insert(path_text(&path.with_extension("")));
@@ -218,18 +127,24 @@ pub(super) fn link_target_candidates(path: &Path) -> BTreeSet<String> {
 
 pub(super) async fn collect_matching_targets(
     connection: &turso::Connection,
-    candidates: BTreeSet<String>,
+    added: &BTreeSet<String>,
     targets: &mut BTreeSet<String>,
 ) -> Result<()> {
-    for candidate in candidates {
-        let mut rows = connection
-            .query(
-                "SELECT DISTINCT target FROM wiki_links WHERE target = ? COLLATE NOCASE",
-                [candidate],
-            )
-            .await?;
-        while let Some(row) = rows.next().await? {
-            targets.insert(row.get::<String>(0)?);
+    let mut statement = connection
+        .prepare("SELECT 1 FROM wiki_links WHERE target_key = ? LIMIT 1")
+        .await?;
+    for path in added {
+        for candidate in link_target_candidates(Path::new(path)) {
+            let key = link_key(&candidate);
+            if statement
+                .query([key.as_str()])
+                .await?
+                .next()
+                .await?
+                .is_some()
+            {
+                targets.insert(key);
+            }
         }
     }
     Ok(())
@@ -252,20 +167,63 @@ mod tests {
         let label = super::super::document::display_label(Path::new(path), extension);
         connection
             .execute(
-                "INSERT INTO documents(path, extension, folder, label, label_key, path_key, \
+                "INSERT INTO documents(path, extension, folder, label, label_key, path_key, stem_key, \
                                         size_bytes, modified_ns, metadata) \
-                 VALUES (?, ?, ?, ?, ?, ?, 0, 0, NULL)",
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, NULL)",
                 params![
                     path,
                     extension,
                     folder,
                     label.clone(),
                     label.to_lowercase(),
-                    path.to_lowercase()
+                    path.to_lowercase(),
+                    super::super::stem_key(Path::new(path))
                 ],
             )
             .await
             .unwrap();
+    }
+
+    #[test]
+    fn resolves_dotted_and_accented_targets() {
+        let root =
+            std::env::temp_dir().join(format!("datalith-catalog-dotted-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        pollster::block_on(async {
+            let database = CatalogDatabase::open(&root).await.unwrap();
+            let connection = database.connection().await.unwrap();
+            for (path, extension, folder) in [
+                ("a/Projets/v1.2 notes.md", "md", "a/Projets"),
+                ("photo.png.md", "md", ""),
+                ("images/photo.png", "png", "images"),
+                ("École.md", "md", ""),
+                ("Re\u{301}sume\u{301}.md", "md", ""),
+                ("ΛΟΓΟΣ.md", "md", ""),
+            ] {
+                insert_document(&connection, path, extension, folder).await;
+            }
+            for (target, path) in [
+                ("v1.2 notes", Some("a/Projets/v1.2 notes.md")),
+                (
+                    "Projets/v1.2 notes#Plan|title",
+                    Some("a/Projets/v1.2 notes.md"),
+                ),
+                ("photo.png", Some("images/photo.png")),
+                ("école", Some("École.md")),
+                ("ecole", None),
+                ("Résumé", Some("Re\u{301}sume\u{301}.md")),
+                ("ΛΟΓΟΣ", Some("ΛΟΓΟΣ.md")),
+                ("ΛΟΓΟΣ.md", Some("ΛΟΓΟΣ.md")),
+            ] {
+                assert_eq!(
+                    database.resolve_path(target).await.unwrap(),
+                    path.map(|path| root.join(path)),
+                    "{target}"
+                );
+            }
+        });
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -370,9 +328,9 @@ mod tests {
             }
             connection
                 .execute(
-                    "INSERT INTO wiki_links(source_path, ordinal, target, target_path) \
-                     VALUES ('Source.md', 0, '%_/Target', '%_/Target.md'), \
-                            ('Other.md', 0, 'ab/Target', 'ab/Target.md')",
+                    "INSERT INTO wiki_links(source_path, ordinal, target, target_key, target_path) \
+                     VALUES ('Source.md', 0, '%_/Target', '%_/target', '%_/Target.md'), \
+                            ('Other.md', 0, 'ab/Target', 'ab/target', 'ab/Target.md')",
                     (),
                 )
                 .await
