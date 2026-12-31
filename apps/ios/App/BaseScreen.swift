@@ -201,7 +201,7 @@ struct BaseScreen: View {
         Button { fit += 1 } label: { PixelIcon(.fit) }.accessibilityLabel("Fit")
       }
       BaseMenu(data: data, options: place.settings, find: { findingNode = true },
-        yaml: { finishCell { yaml = true } }, writable: !folder.readOnly)
+        yaml: { finishCell { yaml = true } }, writable: !folder.readOnly, popover: layout.tablet || layout.split)
         .disabled(cell != nil)
     }
   }

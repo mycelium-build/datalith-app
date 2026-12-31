@@ -82,13 +82,21 @@ import UIKit
   while request.state() == .loading { try await Task.sleep(for: .milliseconds(5)) }
   let data = try #require(BaseSnapshot(request))
   #expect(!data.rows.isEmpty)
-  let menu = BaseMenu(data: data, options: .constant(BaseOptions()), find: {}, yaml: {}, writable: false).menu
-  let filter = try #require(menu.children.first as? UIMenu)
-  let columns = filter.children.compactMap { $0 as? UIMenu }
-  #expect(columns.map(\.title) == data.info.columns.map(\.label))
-  let entries = columns.flatMap(\.children)
-  #expect(entries.count == 2)
-  #expect(entries.allSatisfy { $0 is UIDeferredMenuElement })
+  let place = BasePlace()
+  let menu = BaseMenu(data: data, options: place.settings, find: {}, yaml: {}, writable: false, popover: true)
+  let filters = menu.filters
+  #expect(filters.map(\.name) == data.info.columns.map(\.label))
+  let deferred = filters.map(\.load)
+  #expect(deferred.count == 2)
+  let folder = try #require(filters.last)
+  let choices = folder.load()
+  #expect(choices == request.filterChoices(column: 1))
+  let choice = try #require(choices.last)
+  folder.selected = choice
+  #expect(place.options.filters == [1: choice])
+  #expect(menu.filters.last?.selected == choice)
+  folder.selected = nil
+  #expect(!place.options.active)
 }
 
 @MainActor @Test func literalFindKeepsOriginalUTF16RangesAndReplacesOnlyEditorHits() throws {
