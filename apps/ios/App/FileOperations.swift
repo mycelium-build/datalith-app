@@ -38,7 +38,8 @@ struct FileOperations: ViewModifier {
     let buttons: CGFloat = entry.icon == "note" ? 1 : 2
     // Past this width, the system folds the title and the tools into its overflow menu.
     if layout.phone {
-      return layout.size.width - 2 * Tokens.marginIos - buttons * (Tokens.barIos + Tokens.fib8) - Tokens.fib13
+      // The widest iPhones have larger margins around the bar.
+      return layout.size.width - 2 * Tokens.marginIos - buttons * (Tokens.barIos + Tokens.fib8) - Tokens.fib21
     }
     // Use the resting panel, never the reader's animated width.
     let panel = navigation.panel(layout)
