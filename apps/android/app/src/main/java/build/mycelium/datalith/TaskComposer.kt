@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.*
 import androidx.compose.foundation.text.input.*
@@ -12,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.*
@@ -58,7 +58,7 @@ internal enum class Option(val label: String, val prefix: String = "") {
 
 private fun TaskForm.choices(option: Option, rows: List<TaskRow>): Map<String, String> {
     val today = LocalDate.now()
-    if (option == Option.Priority) return priorities.associateWith { it.ifEmpty { "–" } }
+    if (option == Option.Priority) return priorities.associateWith { it.ifEmpty { "None" } }
     if (option == Option.Date) return buildMap {
         put(today.toString(), "Today")
         put(today.plusDays(1).toString(), "Tomorrow")
@@ -195,9 +195,11 @@ private fun TaskInput(form: TaskForm, focus: FocusRequester, modifier: Modifier,
             LaunchedEffect(form.busy) {
                 if (!form.busy && text.isEmpty() && value.text.isNotEmpty()) value.clearText()
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tag) Text(option?.prefix.orEmpty(), style = styles.ui)
-                BasicTextField(value, inputTransformation = InputTransformation {
+            TextField(value, shape = TextFieldDefaults.roundedShape,
+                colors = TextFieldDefaults.tonalColors().copy(
+                    focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface),
+                prefix = if (tag) { { Text(option?.prefix.orEmpty(), style = styles.ui) } } else null,
+                inputTransformation = InputTransformation {
                     if (form.busy) revertAllChanges()
                     else for (i in 0 until length) {
                         if (asCharSequence()[i] == '\n' || asCharSequence()[i] == '\r') replace(i, i + 1, " ")
@@ -209,10 +211,9 @@ private fun TaskInput(form: TaskForm, focus: FocusRequester, modifier: Modifier,
                         if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) enter()
                         true
                     },
-                    textStyle = styles.ui.copy(color = colors.text), cursorBrush = SolidColor(colors.accent),
-                    lineLimits = if (tag) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), onKeyboardAction = { enter() })
-            }
+                textStyle = styles.ui,
+                lineLimits = if (tag) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), onKeyboardAction = { enter() })
         }
     }
 }
@@ -295,15 +296,18 @@ private fun Modifier.reveal(index: Int, duration: Int, delay: Int, step: Int): M
 private fun Choices(option: Option, options: Map<String, String>, selected: String, pick: (String) -> Unit, cancel: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(cancel) { PixelIcon("chevron-left", "Back to task") }
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        if (option == Option.Priority || option == Option.Date) {
+            Box(Modifier.weight(1f).selectableGroup()) {
+                ConnectedChoices(option.label, options.keys.toList(), selected, ink = {
+                    if (option == Option.Priority) priorityColor(it).readableOn(colors.surfaceControl) else colors.text
+                }, label = options::getValue, choose = pick)
+            }
+        } else Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            val chipColors = taskChipColors()
             options.entries.forEachIndexed { i, (key, label) ->
-                val priority = option == Option.Priority
-                val chipColors = taskChipColors(key.takeIf { priority && it.isNotEmpty() })
                 TextButton({ pick(key) }, Modifier.reveal(i.coerceAtMost(7), 260, 50, 22)
-                    .semantics {
-                        this.selected = key == selected
-                        if (priority) contentDescription = "Priority " + key.ifEmpty { "None" }
-                    }.defaultMinSize(minWidth = 44.dp), contentPadding = PaddingValues(horizontal = 6.dp),
+                    .semantics { this.selected = key == selected }
+                    .defaultMinSize(minWidth = 44.dp), contentPadding = PaddingValues(horizontal = 6.dp),
                     shape = FilterChipDefaults.shape, colors = ButtonDefaults.textButtonColors(
                         containerColor = if (key == selected) chipColors.selectedContainerColor else androidx.compose.ui.graphics.Color.Transparent,
                         contentColor = if (key == selected) chipColors.selectedLabelColor else chipColors.labelColor)) {

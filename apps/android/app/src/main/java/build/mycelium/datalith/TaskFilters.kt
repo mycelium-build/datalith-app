@@ -141,13 +141,13 @@ private fun FilterGroup(title: String, values: List<String>, current: String,
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         FilterToggle(title, "All", current == values.first(), Modifier.width(64.dp),
             ToggleButtonShapes(CircleShape, CircleShape, CircleShape), colors.text) { choose(values.first()) }
-        ConnectedChoices(title, values.drop(1), current, ink, choose)
+        ConnectedChoices(title, values.drop(1), current, ink, choose = choose)
     }
 }
 
 @Composable
 internal fun ConnectedChoices(title: String, values: List<String>, current: String,
-    ink: @Composable (String) -> Color, choose: (String) -> Unit) {
+    ink: @Composable (String) -> Color, label: (String) -> String = { it }, choose: (String) -> Unit) {
     ButtonGroup(overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
         modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         values.forEachIndexed { index, value ->
@@ -158,11 +158,11 @@ internal fun ConnectedChoices(title: String, values: List<String>, current: Stri
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 }
                 val source = remember { MutableInteractionSource() }
-                FilterToggle(title, value, current == value, Modifier.weight(1f).animateWidth(source), shapes, ink(value), source) {
+                FilterToggle(title, label(value), current == value, Modifier.weight(1f).animateWidth(source), shapes, ink(value), source) {
                     choose(value)
                 }
             }, menuContent = { menu ->
-                DropdownMenuItem({ Text(value) }, { choose(value); menu.dismiss() })
+                DropdownMenuItem({ Text(label(value)) }, { choose(value); menu.dismiss() })
             })
         }
     }
