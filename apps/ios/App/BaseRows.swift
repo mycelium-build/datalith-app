@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct BaseRows: View {
-  @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.imagePreview) private var preview
   let data: BaseSnapshot
   let place: BasePlace
@@ -37,12 +36,11 @@ struct BaseRows: View {
   }
 
   @ViewBuilder private func content(_ sections: [BaseSection]) -> some View {
-    let grid = summaryGrid(sections, size: textSize)
     switch data.view.kind {
     case .list, .cards:
       LazyVStack(alignment: .leading, spacing: Tokens.fib13) {
         ForEach(sections) { section in
-          group(section, grid)
+          group(section)
           if !options.collapsed.contains(section.id) { collection(section.rows) }
         }
       }
@@ -68,27 +66,10 @@ struct BaseRows: View {
     return result
   }
 
-  // Every section uses the same columns, even when the widest group is collapsed.
-  func summaryGrid(_ sections: [BaseSection], size textSize: DynamicTypeSize) -> [GridItem] {
-    let font = TypeStyle.uiSecondary.uiFont(at: textSize)
-    let bold = TypeStyle.uiStrong.uiFont(at: textSize)
-    var minimum: CGFloat = 122
-    for section in sections {
-      for stat in section.stats {
-        let label = "\(stat.symbol) \(stat.label)" as NSString
-        let name = label.size(withAttributes: [.font: font]).width
-        let value = (stat.text as NSString).size(withAttributes: [.font: bold]).width
-        minimum = max(minimum, ceil(name) + Tokens.fib21, ceil(value))
-      }
-    }
-    let available = width - 2 * Tokens.marginIos - Tokens.iconSm - Tokens.fib8
-    return [GridItem(.adaptive(minimum: max(1, min(minimum, available))), spacing: Tokens.fib13, alignment: .leading)]
-  }
-
-  @ViewBuilder func group(_ section: BaseSection, _ grid: [GridItem]) -> some View {
+  @ViewBuilder func group(_ section: BaseSection) -> some View {
     let collapsed = options.collapsed.contains(section.id)
     if section.name != nil || !section.stats.isEmpty {
-      VStack(alignment: .leading, spacing: Tokens.fib5) {
+      HStack(spacing: Tokens.fib8) {
         if section.name != nil {
           Button {
             if !options.collapsed.insert(section.id).inserted { options.collapsed.remove(section.id) }
@@ -96,34 +77,18 @@ struct BaseRows: View {
             HStack(spacing: Tokens.fib8) {
               PixelIcon(collapsed ? .chevronRight : .chevronDown, size: Tokens.iconSm)
               Text(section.title).textStyle(.uiStrong)
-              Text(section.rows.count.formatted()).textStyle(.caption)
-                .padding(.horizontal, Tokens.fib8).background(Colors.hairline)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
           }
         }
         if !collapsed && !section.stats.isEmpty {
-          LazyVGrid(columns: grid, alignment: .leading, spacing: Tokens.fib13) {
-            ForEach(section.stats, id: \.source) { stat in
-              VStack(alignment: .leading, spacing: Tokens.fib5) {
-                HStack(spacing: Tokens.fib8) {
-                  Text(stat.symbol).textStyle(.uiSecondary).fontWeight(.semibold)
-                    .padding(.horizontal, Tokens.fib5).padding(.vertical, Tokens.fib2)
-                    .background(Colors.surface, in: .rect(cornerRadius: Tokens.fib5))
-                  Text(stat.label).textStyle(.uiSecondary).foregroundStyle(Colors.textMuted)
-                }
-                Text(stat.text).textStyle(.uiStrong).monospacedDigit()
-              }
-              .accessibilityElement(children: .ignore)
-              .accessibilityLabel("\(stat.title) \(stat.label), \(stat.text)")
-            }
-          }
-          .padding(.top, Tokens.fib5)
-          .padding(.leading, Tokens.iconSm + Tokens.fib8)
+          if section.name == nil { Spacer(minLength: 0) }
+          SummaryButton(stats: section.stats).id(section.id)
         }
       }
-      .padding(.horizontal, Tokens.marginIos).padding(.vertical, Tokens.fib13)
+      .padding(.horizontal, Tokens.marginIos)
+      .padding(.vertical, !collapsed && !section.stats.isEmpty ? Tokens.fib2 : Tokens.fib13)
       .background(Colors.surfaceControl)
     }
   }
@@ -233,18 +198,94 @@ private struct CardCover: View {
   }
 }
 
-private extension BaseSummary {
-  var symbol: String {
+private struct SummaryButton: View {
+  let stats: [BaseSummary]
+  @State private var showing = false
+
+  var body: some View {
+    Button { showing = true } label: {
+      HStack(spacing: Tokens.fib5) {
+        Text("Σ").fontWeight(.semibold)
+        Text("Summary")
+      }
+      .textStyle(.uiSecondary)
+      .foregroundStyle(Colors.textMuted)
+      .padding(.horizontal, Tokens.fib8).padding(.vertical, Tokens.fib5)
+      .background(Colors.hairline, in: .capsule)
+      .fixedSize()
+      .frame(minHeight: Tokens.rowIos)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .popover(isPresented: $showing) {
+      ScrollView {
+        VStack(spacing: Tokens.fib8) {
+          ForEach(stats.indices, id: \.self) { index in
+            if index != 0 { Divider() }
+            row(stats[index])
+          }
+        }
+        .padding(Tokens.fib13)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(idealWidth: 310, idealHeight: min(420, CGFloat(stats.count) * 55 + Tokens.fib13), maxHeight: 420)
+      .presentationCompactAdaptation(.popover)
+    }
+  }
+
+  private func row(_ stat: BaseSummary) -> some View {
+    HStack(spacing: Tokens.fib8) {
+      Group {
+        if let symbol = stat.symbol { Text(symbol) }
+        else { Image(systemName: stat.operationIcon) }
+      }
+      .font(.caption.weight(.medium))
+      .foregroundStyle(Colors.textMuted)
+      .frame(width: 20, height: 20)
+      .background(Colors.hairline, in: .rect(cornerRadius: 6))
+      VStack(alignment: .leading, spacing: Tokens.fib2) {
+        Text(stat.label).textStyle(.uiSecondary).foregroundStyle(Colors.text)
+        Text(stat.title).textStyle(.caption).foregroundStyle(Colors.textMuted)
+      }
+      Spacer(minLength: 0)
+      Text(stat.summaryValue).textStyle(.uiStrong).monospacedDigit()
+        .multilineTextAlignment(.trailing).layoutPriority(1)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(stat.label), \(stat.title), \(stat.text)")
+  }
+}
+
+extension BaseSummary {
+  var symbol: String? {
     switch title {
     case "Sum": "Σ"
-    case "Average": "x̄"
-    case "Min": "min"
-    case "Max": "max"
+    case "Average", "roundedAverage": "x̄"
     case "Median": "x̃"
     case "Range": "Δ"
     case "Stddev": "σ"
-    case "DateRange": "Dates"
-    default: title
+    default: nil
     }
+  }
+
+  var operationIcon: String {
+    switch title {
+    case "Min": "arrow.down.to.line"
+    case "Max": "arrow.up.to.line"
+    case "Latest", "Earliest", "DateRange": "calendar"
+    case "Filled": "square.fill"
+    case "Empty", "Unchecked": "square"
+    case "Checked": "checkmark.square"
+    case "Unique": "square.on.square"
+    default: "function"
+    }
+  }
+
+  var summaryValue: String {
+    let iso = #/(\d{4}-\d{2}-\d{2})(?:[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?/#
+    guard let match = text.wholeMatch(of: iso),
+      let day = TaskDate.parse(String(match.1)), TaskDate.stamp(day) == match.1 else { return text }
+    let short = day.formatted(.dateTime.locale(Locale(identifier: "en_GB")).day().month(.abbreviated))
+    return short + (match.2.map { " · " + $0 } ?? "")
   }
 }

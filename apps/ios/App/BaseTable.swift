@@ -48,7 +48,6 @@ struct BaseTable<Title: View>: UIViewRepresentable {
     private var options = BaseOptions()
     private var groups: [BaseSection] = []
     private var columns: [Int] = []
-    private var grid: [GridItem] = []
     private var appearance: Appearance?
     private var cellStyle = BaseTableCell.Style(.large)
     private var title: UIContentConfiguration?
@@ -143,7 +142,6 @@ struct BaseTable<Title: View>: UIViewRepresentable {
     }
 
     private func arrange(_ size: DynamicTypeSize) {
-      grid = rows.summaryGrid(groups, size: size)
       layout.reset()
       layout.columns = columns.count
       let scale = max(1, TypeStyle.ui.points(at: size) / TypeStyle.ui.size)
@@ -153,9 +151,8 @@ struct BaseTable<Title: View>: UIViewRepresentable {
       layout.append(heading: measure(title))
       layout.append(heading: groups.isEmpty ? 0 : ceil(46 * scale))
       let name = TypeStyle.uiStrong.uiFont(at: size)
-      let count = TypeStyle.caption.uiFont(at: size)
       for group in groups {
-        let height = headingHeight(group, name: name, count: count)
+        let height = headingHeight(group, name: name)
         layout.append(heading: height, rows: options.collapsed.contains(group.id) ? 0 : group.rows.count)
       }
       if groups.isEmpty || rows.data.info.omitted > 0 { layout.append(heading: measure(footer)) }
@@ -172,14 +169,13 @@ struct BaseTable<Title: View>: UIViewRepresentable {
     }
 
     // Grouping by name can produce one heading per file. Only measure SwiftUI
-    // content when the name wraps or the group has a summary grid.
-    private func headingHeight(_ group: BaseSection, name: UIFont, count: UIFont) -> CGFloat {
+    // content when the name wraps or the group has a summary button.
+    private func headingHeight(_ group: BaseSection, name: UIFont) -> CGFloat {
       if !group.stats.isEmpty && !options.collapsed.contains(group.id) { return measure(heading(group)) }
       guard group.name != nil else { return 0 }
       let label = (group.title as NSString).size(withAttributes: [.font: name])
-      let digits = (group.rows.count.formatted() as NSString).size(withAttributes: [.font: count])
-      let insets = 2 * Tokens.marginIos + Tokens.iconSm + 4 * Tokens.fib8
-      if ceil(label.width) + ceil(digits.width) + insets > rows.width || group.title.contains("\n") {
+      let insets = 2 * Tokens.marginIos + Tokens.iconSm + Tokens.fib8
+      if ceil(label.width) + insets > rows.width || group.title.contains("\n") {
         return measure(heading(group))
       }
       return 2 * Tokens.fib13 + max(Tokens.iconSm, (name.pointSize * TypeStyle.uiStrong.leading).rounded())
@@ -195,7 +191,7 @@ struct BaseTable<Title: View>: UIViewRepresentable {
 
     private func heading(_ group: BaseSection) -> UIContentConfiguration {
       UIHostingConfiguration {
-        rows.group(group, grid).dynamicTypeSize(appearance?.size ?? .large)
+        rows.group(group).dynamicTypeSize(appearance?.size ?? .large)
           .frame(maxWidth: .infinity, alignment: .leading)
           .foregroundStyle(Colors.text).background(Colors.surfaceControl)
       }.margins(.all, 0)

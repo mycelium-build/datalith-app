@@ -135,3 +135,19 @@ import UIKit
   let repeated = menu.dismissed()
   #expect(edit && !repeated)
 }
+
+@Test func librarySummaryValuesKeepTheDisplayedClockAndOnlyShortenDates() {
+  func summary(_ title: String, _ text: String) -> BaseSummary {
+    BaseSummary(source: "file.mtime", label: "Updated", title: title, text: text)
+  }
+  for date in ["2026-12-29 13:00:00", "2026-12-29T13:00:00.123Z", "2026-12-29T13:00+02:00"] {
+    #expect(summary("Latest", date).summaryValue == "29 Dec · 13:00")
+  }
+  #expect(summary("Earliest", "2026-12-29").summaryValue == "29 Dec")
+  for raw in ["545", "2026-02-31", "2026-12-29 draft", "2026-12-29 27:00:00"] {
+    #expect(summary("Max", raw).summaryValue == raw)
+  }
+  #expect(summary("Sum", "545").symbol == "Σ")
+  #expect(summary("roundedAverage", "4").symbol == "x̄")
+  #expect(summary("Latest", "").operationIcon == "calendar")
+}
