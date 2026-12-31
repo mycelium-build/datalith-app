@@ -1,6 +1,9 @@
 //! Source-level Markdown edits. Offsets in this module are UTF-8 bytes.
 use std::ops::Range;
 
+mod find;
+pub use find::{literal_matches, replace_all_literals};
+
 mod panel;
 pub use panel::{NoteAction, active_note_actions, apply_note_action, continue_list_in_context};
 

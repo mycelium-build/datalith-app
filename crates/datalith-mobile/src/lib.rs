@@ -53,7 +53,7 @@ mod editing;
 pub use editing::{
     ActiveStyles, EditorChange, LinkSuggestion, ListIndentation, NoteAction, NoteFormat,
     active_note_actions, active_styles, apply_note_action, continue_list, format_selection,
-    indent_list, list_indentation,
+    indent_list, list_indentation, literal_matches, replace_all_literals,
 };
 
 mod bases;
