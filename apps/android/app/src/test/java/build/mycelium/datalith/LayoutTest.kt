@@ -5,6 +5,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LayoutTest {
+    @Test fun baseSummariesDistinguishMathFromNamedOperations() {
+        assertEquals("Σ", summaryOperation("Sum"))
+        assertEquals("x̄", summaryOperation("roundedAverage"))
+        assertEquals("x̃", summaryOperation("Median"))
+        assertEquals("σ", summaryOperation("Stddev"))
+        assertEquals("Δ", summaryOperation("Range"))
+        assertEquals("Filled", summaryOperation("Filled"))
+        assertEquals("Latest", summaryOperation("Latest"))
+        assertEquals("customScore", summaryOperation("customScore"))
+    }
+
     @Test fun onlyShortSearchWindowsWithTheKeyboardOpenNeedCompactRows() {
         assertEquals(true, compactSearch(126.dp, keyboardVisible = true))
         assertEquals(false, compactSearch(126.dp, keyboardVisible = false))

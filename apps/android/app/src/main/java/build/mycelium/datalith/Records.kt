@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -73,18 +75,17 @@ private fun GroupRow(section: Section, options: BaseOptions, summaries: List<Sum
     }
 }
 
-private data class SummaryColumn(val source: String, val label: String, val width: Dp)
+private data class SummaryColumn(val source: String, val title: String, val label: String, val width: Dp)
 
-private fun BaseSummary.caption(): String {
-    val sign = when (title.lowercase()) {
-        "average", "mean" -> "x̄"
-        "sum" -> "Σ"
-        "median" -> "med"
-        "unique", "distinct" -> "≠"
-        "max", "min" -> title.lowercase()
-        else -> title
-    }
-    return "$sign $label"
+internal fun summaryOperation(title: String): String = when (title.lowercase()) {
+    "average", "mean", "roundedaverage" -> "x̄"
+    "sum" -> "Σ"
+    "median" -> "x̃"
+    "stddev" -> "σ"
+    "range", "daterange" -> "Δ"
+    "unique", "distinct" -> "≠"
+    "max", "min" -> title.lowercase()
+    else -> title
 }
 
 @Composable
@@ -92,14 +93,17 @@ private fun summaryColumns(data: BaseData): List<SummaryColumn> {
     val measure = rememberTextMeasurer()
     val density = LocalDensity.current
     val style = styles.uiSecondary
-    return remember(data, measure, density, style) {
+    val valueStyle = styles.uiStrong.copy(fontFeatureSettings = "tnum")
+    return remember(data, measure, density, style, valueStyle) {
         val values = data.info.summaries + data.groups.flatMap { it.summaries }
-        val bold = style.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        val operationStyle = style.copy(fontWeight = FontWeight.SemiBold)
         values.groupBy { it.source }.map { (source, items) ->
-            val label = items.first().caption()
-            val name = measure.measure(label, style).size.width
-            val widest = (items.map { it.text } + "–").distinct().maxOf { measure.measure(it, bold).size.width }
-            SummaryColumn(source, label, with(density) { (name + widest).toDp() + 6.dp })
+            val first = items.first()
+            val operation = measure.measure(summaryOperation(first.title), operationStyle).size.width
+            val property = measure.measure(first.label, style).size.width
+            val widest = (items.map { it.text } + "–").distinct().maxOf { measure.measure(it, valueStyle).size.width }
+            val width = with(density) { maxOf((operation + property).toDp() + Tokens.fib5, widest.toDp()) }
+            SummaryColumn(source, first.title, first.label, width)
         }
     }
 }
@@ -107,14 +111,17 @@ private fun summaryColumns(data: BaseData): List<SummaryColumn> {
 @Composable
 private fun SummaryRow(summary: List<BaseSummary>, columns: List<SummaryColumn>) {
     val values = remember(summary) { summary.associate { it.source to it.text } }
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib5),
-        horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Tokens.fib13, vertical = Tokens.fib8),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.fib21), verticalArrangement = Arrangement.spacedBy(Tokens.fib8)) {
         columns.forEach { column ->
-            FlowRow(Modifier.widthIn(min = column.width), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(column.label, Modifier.horizontalScroll(rememberScrollState()),
-                    style = styles.uiSecondary, color = colors.textMuted)
+            Column(Modifier.widthIn(min = column.width)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Tokens.fib5)) {
+                    Text(summaryOperation(column.title), Modifier.clearAndSetSemantics { contentDescription = column.title },
+                        style = styles.uiSecondary, fontWeight = FontWeight.SemiBold, color = colors.textSelected)
+                    Text(column.label, style = styles.uiSecondary, color = colors.textMuted)
+                }
                 Text(values[column.source].orEmpty().ifEmpty { "–" }, Modifier.horizontalScroll(rememberScrollState()),
-                    style = styles.uiSecondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"))
+                    style = styles.uiStrong.copy(fontFeatureSettings = "tnum"), color = colors.text)
             }
         }
     }
