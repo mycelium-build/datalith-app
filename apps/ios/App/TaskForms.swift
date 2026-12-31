@@ -43,6 +43,34 @@ struct TaskCalendar: UIViewRepresentable {
   }
 }
 
+extension View {
+  func filterForm(_ title: LocalizedStringKey, active: Bool, reset: @escaping () -> Void) -> some View {
+    self
+      .scrollContentBackground(.hidden)
+      .background(Colors.surface)
+      .listSectionSpacing(.compact)
+      .contentMargins(.top, Tokens.fib8, for: .scrollContent)
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .horizontalSheetBar()
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button(action: reset) {
+            HStack(spacing: Tokens.fib5) {
+              PixelIcon(.undo, size: Tokens.iconSm)
+              Text("Reset").font(.subheadline.weight(.semibold))
+            }
+            .fixedSize()
+          }
+          .buttonStyle(.glass)
+          .fixedSize()
+          .disabled(!active)
+        }
+        .sharedBackgroundVisibility(.hidden)
+      }
+  }
+}
+
 struct FilterTasks: View {
   @Environment(\.displayScale) private var scale
   @Environment(\.colorScheme) private var scheme
@@ -86,28 +114,7 @@ struct FilterTasks: View {
         }
         .listRowBackground(card)
       }
-      .scrollContentBackground(.hidden)
-      .background(Colors.surface)
-      .listSectionSpacing(.compact)
-      .contentMargins(.top, Tokens.fib8, for: .scrollContent)
-      .navigationTitle("Filter")
-      .navigationBarTitleDisplayMode(.inline)
-      .horizontalSheetBar()
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button { filters = TaskFilters() } label: {
-            HStack(spacing: Tokens.fib5) {
-              PixelIcon(.undo, size: Tokens.iconSm)
-              Text("Reset").font(.subheadline.weight(.semibold))
-            }
-            .fixedSize()
-          }
-          .buttonStyle(.glass)
-          .fixedSize()
-          .disabled(filters == TaskFilters())
-        }
-        .sharedBackgroundVisibility(.hidden)
-      }
+      .filterForm("Filter", active: filters != TaskFilters()) { filters = TaskFilters() }
     }
     .tint(.primary)
     .frame(idealWidth: 364)

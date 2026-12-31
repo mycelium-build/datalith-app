@@ -83,7 +83,8 @@ import UIKit
   let data = try #require(BaseSnapshot(request))
   #expect(!data.rows.isEmpty)
   let place = BasePlace()
-  let menu = BaseMenu(data: data, options: place.settings, find: {}, yaml: {}, writable: false, popover: true)
+  let menu = BaseMenu(data: data, options: place.settings, menu: .constant(BaseMenuPresentation()),
+    find: {}, yaml: {}, writable: false, popover: true)
   let filters = menu.filters
   #expect(filters.map(\.name) == data.info.columns.map(\.label))
   let deferred = filters.map(\.load)
@@ -111,4 +112,26 @@ import UIKit
   controls.replaceAll("ÉTÉ", with: "🌻", matches: hits.ranges)
   #expect(editor.text == "🍎🌻 🌻 ete 👋")
   #expect(editor.selectedRange == NSRange(location: 4, length: 0))
+}
+
+@Test func closingBaseOptionsFromAChildReopensAtTheRoot() {
+  var menu = BaseMenuPresentation()
+  for page in [BaseMenuPresentation.Page.filter(1), .columns, .filter(0)] {
+    menu.showing = true
+    #expect(menu.path.isEmpty)
+    menu.path.append(page)
+    #expect(menu.showing)
+    let edit = menu.dismissed()
+    #expect(!edit)
+    #expect(!menu.showing)
+  }
+  menu.showing = true
+  menu.path.append(.filter(0))
+  menu.showing = false
+  #expect(menu.path.isEmpty)
+  menu.showing = true
+  menu.editAfterDismiss = true
+  let edit = menu.dismissed()
+  let repeated = menu.dismissed()
+  #expect(edit && !repeated)
 }

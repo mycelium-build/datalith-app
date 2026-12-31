@@ -27,6 +27,7 @@ struct BaseScreen: View {
   @State private var saving = false
   @State private var moving = false
   @State private var fit = 0
+  @State private var menu = BaseMenuPresentation()
   @State private var findingNode = false
 
   var body: some View {
@@ -200,7 +201,7 @@ struct BaseScreen: View {
       if data.graph != nil {
         Button { fit += 1 } label: { PixelIcon(.fit) }.accessibilityLabel("Fit")
       }
-      BaseMenu(data: data, options: place.settings, find: { findingNode = true },
+      BaseMenu(data: data, options: place.settings, menu: $menu, find: { findingNode = true },
         yaml: { finishCell { yaml = true } }, writable: !folder.readOnly, popover: layout.tablet || layout.split)
         .disabled(cell != nil)
     }
