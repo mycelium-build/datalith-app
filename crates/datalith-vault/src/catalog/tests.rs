@@ -215,3 +215,61 @@ fn searchable_files_and_child_dirs_keep_prefix_and_guard_symlinks() {
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(outside);
 }
+
+fn catalog_with(files: &[(&str, &str)]) -> (PathBuf, VaultCatalog) {
+    let root = std::env::temp_dir().join(format!("catalog-names-{:032x}", rand::random::<u128>()));
+    std::fs::create_dir(&root).unwrap();
+    for (name, content) in files {
+        std::fs::write(root.join(name), content).unwrap();
+    }
+    let file_types = datalith_core::file_types::registered_file_types();
+    let catalog = VaultCatalog::open(&root, file_types).unwrap();
+    catalog.wait_until_ready(std::time::Duration::from_secs(5));
+    (root, catalog)
+}
+
+#[test]
+fn image_names_are_indexed_and_backfilled_without_content() {
+    let (root, catalog) = catalog_with(&[("Corail.png", "hiddenword")]);
+    let path = root.join("Corail.png");
+    let image = std::slice::from_ref(&path);
+    assert_eq!(searched_paths(catalog.search("corail")), image);
+
+    let added = root.join("Lagune.png");
+    std::fs::write(&added, "hiddenword").unwrap();
+    reconcile_paths(&catalog.inner, vec![added.clone()]);
+    assert_eq!(searched_paths(catalog.search("lagune")), [added]);
+
+    let search = catalog.inner.search.lock().unwrap();
+    search.indexer.apply(image, &[]).unwrap();
+    search.indexer.synchronize(&catalog.paths()).unwrap();
+    drop(search);
+    assert_eq!(searched_paths(catalog.search("corail")), image);
+    assert!(catalog.search("hiddenword").is_empty());
+    drop(catalog);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn extensions_do_not_match_images_or_bases() {
+    let (root, catalog) = catalog_with(&[
+        ("Photo.webp", ""),
+        ("Projets.base", ""),
+        ("Note.md", "web base"),
+    ]);
+    let note = [root.join("Note.md")];
+    assert_eq!(searched_paths(catalog.search("web")), note);
+    assert_eq!(searched_paths(catalog.search("base")), note);
+    drop(catalog);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn full_file_names_find_images_and_bases() {
+    let (root, catalog) = catalog_with(&[("Corail.png", ""), ("Projets.base", "")]);
+    for name in ["Corail.png", "Projets.base"] {
+        assert_eq!(searched_paths(catalog.search(name)), [root.join(name)]);
+    }
+    drop(catalog);
+    let _ = std::fs::remove_dir_all(root);
+}
