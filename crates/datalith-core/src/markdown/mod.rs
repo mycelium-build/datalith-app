@@ -11,7 +11,7 @@ pub use self::frontmatter::{
 };
 pub use footnotes::Footnote;
 pub use frontmatter::{PropertyValue, TypedProperty};
-pub use links::{find_link_at_offset, is_external_url};
+pub use links::{find_link_at_offset, heading_anchor, is_external_url};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MarkdownDocument {

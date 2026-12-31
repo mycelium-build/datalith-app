@@ -2021,6 +2021,7 @@ name = "datalith-core"
 version = "1.1.2"
 dependencies = [
  "anyhow",
+ "icu_normalizer",
  "percent-encoding",
  "pulldown-cmark",
  "serde",

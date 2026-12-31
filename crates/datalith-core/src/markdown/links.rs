@@ -13,6 +13,39 @@ const ENCODE_IN_VAULT_PATH: &AsciiSet = &CONTROLS
 
 const ENCODE_IN_URL: &AsciiSet = &CONTROLS.add(b' ').add(b'"').add(b'<').add(b'>').add(b'`');
 
+/// Locate a decoded fragment in outline order. A literal title takes precedence
+/// over a space-to-hyphen alias. Preserve accents, punctuation and authored hyphens.
+#[must_use]
+pub fn heading_anchor(titles: &[impl AsRef<str>], anchor: &str) -> Option<usize> {
+    fn key(value: &str) -> String {
+        icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+            .normalize_iter(value.trim().chars())
+            .flat_map(char::to_lowercase)
+            .flat_map(char::to_uppercase)
+            .collect()
+    }
+
+    let anchor = key(anchor);
+    if anchor.is_empty() {
+        return None;
+    }
+    let mut alias = None;
+    for (index, title) in titles.iter().enumerate() {
+        let title = key(title.as_ref());
+        if title == anchor {
+            return Some(index);
+        }
+        if alias.is_none()
+            && (title.replace(' ', "-") == anchor
+                || title.split_whitespace().eq(anchor.split_whitespace())
+                || title.split_whitespace().collect::<Vec<_>>().join("-") == anchor)
+        {
+            alias = Some(index);
+        }
+    }
+    alias
+}
+
 fn encode_wiki_target(inner: &str) -> String {
     let target = crate::links::before_alias(inner).trim();
     if is_external_url(target) {
@@ -191,6 +224,43 @@ fn scan_inline_code(content: &str, line_start: usize, mask: &mut [bool]) {
             index = index.saturating_add(1);
         }
     }
+}
+
+#[test]
+fn heading_anchors_preserve_spelling_and_allow_hyphenated_links() {
+    let titles = [
+        "Été : déjà !",
+        "Mon  titre",
+        "Straße",
+        "Καφές",
+        "A-B",
+        "A\tB",
+    ];
+    for (anchor, index) in [
+        (" E\u{301}TÉ : DÉJÀ ! ", Some(0)),
+        ("été-:-déjà-!", Some(0)),
+        ("ete : deja !", None),
+        ("Été déjà", None),
+        ("mon titre", Some(1)),
+        ("mon--titre", Some(1)),
+        ("mon-titre", Some(1)),
+        ("STRASSE", Some(2)),
+        ("ΚΑΦΈΣ", Some(3)),
+        ("a b", Some(5)),
+        ("  ", None),
+    ] {
+        assert_eq!(heading_anchor(&titles, anchor), index, "{anchor}");
+    }
+}
+
+#[test]
+fn heading_anchors_prefer_literal_titles_then_first_matching_alias() {
+    let titles = ["Mon titre", "Mon-Titre", "MON-TITRE", "mon titre"];
+    assert_eq!(heading_anchor(&titles, "mon-titre"), Some(1));
+    assert_eq!(heading_anchor(&titles, "mon titre"), Some(0));
+    assert_eq!(heading_anchor(&["A B", "a b"], "a-b"), Some(0));
+    assert_eq!(heading_anchor(&["A-B"], "a b"), None);
+    assert_eq!(heading_anchor(&Vec::<String>::new(), "absent"), None);
 }
 
 #[cfg(test)]
