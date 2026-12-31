@@ -248,3 +248,28 @@ pub fn task_input(source: &str, line: u64) -> Option<TaskInput> {
 pub fn apply_task_input(source: &str, line: u64, input: &TaskInput) -> Option<String> {
     todo_txt::apply_task_input(source, line, input)
 }
+
+pub use todo_txt::TaskInsertion;
+
+#[uniffi::remote(Record)]
+pub struct TaskInsertion {
+    pub source: String,
+    pub line: u64,
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn subtask_position(source: &str, line: u64) -> Option<u64> {
+    todo_txt::subtask_position(source, line)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn append_subtask(
+    source: &str,
+    line: u64,
+    today: &str,
+    input: &TaskInput,
+) -> Option<TaskInsertion> {
+    todo_txt::append_subtask(source, line, today, input)
+}
