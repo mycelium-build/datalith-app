@@ -77,9 +77,9 @@ struct NoteTabs {
           base = BasePlace()
         }
       }
-      if case .heading(_, let name) = action,
-        let heading = next.headings?.first(where: { $0.title.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
-        place = .paragraph(heading.id, anchor: 0)
+      if case .heading(_, let name) = action, let headings = next.headings,
+        let index = headingAnchor(titles: headings.map(\.title), anchor: name) {
+        place = .paragraph(headings[Int(index)].id, anchor: 0)
       }
       document = next
     }

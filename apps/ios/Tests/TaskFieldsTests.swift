@@ -11,6 +11,13 @@ import Testing
   #expect(taskAfterFiltering(5, order: order, remaining: [5, 1]) == 5)
 }
 
+@Test func theUndatedFilterExcludesDatedTasks() {
+  var filters = TaskFilters()
+  filters.deadline = .none
+  let list = filters.list("Water plants\nSow basil due:2026-03-08", collapsed: [], query: "", doneLast: false)
+  #expect(list.rows.map(\.line) == [0])
+}
+
 @Test func changingTaskDeadlineKeepsOtherDatesAndLines() throws {
   let first = "(B) 2026-03-12 Sow basil +garden due:2026-05-01 rec:1y"
   let next = "\r\n  2026-03-12 Find seeds\r\n"

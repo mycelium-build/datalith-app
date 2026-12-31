@@ -71,27 +71,22 @@ struct TaskFilters: Equatable {
     case all = "All", overdue = "Overdue", today = "Today", week = "Next 7 Days"
     case month = "This Month", later = "After This Month", none = "No Due Date"
 
-    var bounds: (from: String, before: String) {
-      let now = Date.now
-      let calendar = Calendar.current
-      let start = TaskDate.stamp(now)
-      let month = calendar.dateInterval(of: .month, for: now)
+    var preset: TaskDeadline {
       switch self {
-      case .all, .none: return ("", "")
-      case .overdue: return ("", start)
-      case .today, .week:
-        let end = calendar.date(byAdding: .day, value: self == .today ? 1 : 7, to: now)
-        return (start, TaskDate.stamp(end ?? now))
-      case .month: return (TaskDate.stamp(month?.start ?? now), TaskDate.stamp(month?.end ?? now))
-      case .later: return (TaskDate.stamp(month?.end ?? now), "")
+      case .all: .all
+      case .overdue: .overdue
+      case .today: .today
+      case .week: .week
+      case .month: .month
+      case .later: .later
+      case .none: .undated
       }
     }
   }
 
   func list(_ source: String, collapsed: Set<UInt64>, query: String, doneLast: Bool) -> TaskList {
-    let range = deadline.bounds
-    let options = TaskViewOptions(project: project, context: context, dueFrom: range.from,
-      dueBefore: range.before, undated: deadline == .none, doneLast: doneLast)
+    let options = taskViewOptions(project: project, context: context, deadline: deadline.preset,
+      today: TaskDate.today, doneLast: doneLast)
     return tasksCollapsed(source: source, filter: status, priority: priority, sort: sort,
       reverse: reverse, query: query, collapsed: query.isEmpty ? Array(collapsed) : [], options: options)
   }

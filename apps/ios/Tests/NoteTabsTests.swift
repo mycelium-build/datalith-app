@@ -29,6 +29,19 @@ import Testing
   #expect(tabs.current.destination(.forward) == second.entry)
 }
 
+@Test func aHyphenatedLinkFindsTheParagraphAfterANestedList() throws {
+  let entry = Entry(path: "Plan.md", parent: "", title: "Plan", icon: "note", folder: false, readable: true)
+  let source = "3. First\n    - [x] Child\n4. Last\n\n## Mon été"
+  let note = NoteSource(source, path: entry.path, catalog: try documentationCatalog(), editable: false)
+  #expect(note.paragraphs.map(\.prefix) == ["3.", "•", "4.", ""])
+  #expect(note.paragraphs.map(\.listDepth) == [1, 2, 1, 0])
+  #expect(note.paragraphs.compactMap(\.checkbox).map(\.checked) == [true])
+  var tabs = NoteTabs()
+  tabs.open(OpenDocument(entry: entry, content: .note(note), headings: note.headings),
+    for: .heading(entry, "mon-été"))
+  #expect(tabs.current.place == .paragraph(3, anchor: 0))
+}
+
 @MainActor @Test func reopeningRestoresTheActiveNoteAndItsReadingPlace() async throws {
   let folder = try await OpenFolder.documentation()
   let entry = try #require(folder.files["Welcome.md"])

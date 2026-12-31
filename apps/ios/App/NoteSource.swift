@@ -81,10 +81,10 @@ struct FootnoteRows: Equatable {
 
 struct ReadingRow {
   let block: NoteBlock
-  let listDepth: Int
   let quoteDepth: Int
-  var prefix = ""
-  var checkbox: Checkbox?
+  var listDepth: Int { Int(block.list.depth) }
+  var prefix: String { block.list.prefix }
+  var checkbox: Checkbox? { block.list.checkbox }
 
   var heading: UInt32 {
     if case .heading(let level, _) = block.content { return level }
@@ -116,38 +116,19 @@ struct ReadingRow {
 
   static func rows(_ blocks: [NoteBlock]) -> [ReadingRow] {
     var rows: [Self] = []
-    var lists: [UInt32: Counter] = [:]
     var quotes: Set<UInt32> = []
-    var marker = ""
-    var task: Checkbox?
     for block in blocks {
-      lists = lists.filter { $0.key < block.depth }
       quotes = quotes.filter { $0 < block.depth }
       switch block.content {
-      case .items(let start):
-        lists[block.depth] = Counter(number: start)
-      case .item(let checkbox):
-        task = checkbox
-        if let depth = lists.keys.max() { marker = lists[depth]?.next() ?? "" }
+      case .items, .item:
+        continue
       case .quote:
         quotes.insert(block.depth)
       default:
-        rows.append(Self(block: block, listDepth: lists.count, quoteDepth: quotes.count, prefix: marker, checkbox: task))
-        marker = ""
-        task = nil
+        rows.append(Self(block: block, quoteDepth: quotes.count))
       }
     }
     return rows
-  }
-
-  private struct Counter {
-    var number: UInt64?
-
-    mutating func next() -> String {
-      guard let value = number else { return "•" }
-      number = value &+ 1
-      return "\(value)."
-    }
   }
 }
 
