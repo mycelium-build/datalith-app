@@ -36,7 +36,10 @@ struct FileOperations: ViewModifier {
   private var fileTitleWidth: CGFloat {
     guard layout.phone || layout.duoBar, let entry = navigation.document?.entry else { return 0 }
     let buttons: CGFloat = entry.icon == "note" ? 1 : 2
-    if layout.phone { return layout.size.width - 2 * Tokens.marginIos - buttons * Tokens.barIos }
+    // Past this width, the system folds the title and the tools into its overflow menu.
+    if layout.phone {
+      return layout.size.width - 2 * Tokens.marginIos - buttons * (Tokens.barIos + Tokens.fib8) - Tokens.fib13
+    }
     // Use the resting panel, never the reader's animated width.
     let panel = navigation.panel(layout)
     guard panel != .files else { return 0 }
