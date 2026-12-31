@@ -89,7 +89,7 @@ struct BaseScreen: View {
     Group {
       if let data, data.view.kind == .table {
         BaseTable(rows: records(data, width: size.width, underBar: underBar),
-          title: tableTitle(data), finding: finding, phone: layout.phone, hideBars: hideBars,
+          title: tableTitle(data, inBar: false), finding: finding, phone: layout.phone, hideBars: hideBars,
           pull: $pull, find: {
             if pull > 110 { finding = true }
             pull = 0
@@ -97,7 +97,8 @@ struct BaseScreen: View {
           .id(data.view.name)
           .overlay(alignment: .top) { if pull > 0 { FindPreview(pull: pull) } }
           .padding(.top, top)
-          .overlay { FileTitle(entry: entry, toolbarOnly: true) }
+          // The heading cell leaves the table while scrolling, so the bar takes its title from here.
+          .overlay { FileTitle(entry: entry, inContent: false) }
       } else {
         verticalRows(size, underBar: underBar)
       }
@@ -120,12 +121,12 @@ struct BaseScreen: View {
       writable: !folder.readOnly, width: width, bottomInset: bottom + underBar, wide: layout.split, moving: moving)
   }
 
-  private func tableTitle(_ data: BaseSnapshot?) -> some View {
+  private func tableTitle(_ data: BaseSnapshot?, inBar: Bool = true) -> some View {
     VStack(alignment: .leading, spacing: Tokens.fib13) {
       if finding {
         FindInView(query: place.settings.query) { finding = false }.padding(.horizontal, Tokens.marginIos)
       }
-      header(data)
+      header(data, inBar: inBar)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -158,9 +159,9 @@ struct BaseScreen: View {
     })
   }
 
-  private func header(_ snapshot: BaseSnapshot?) -> some View {
+  private func header(_ snapshot: BaseSnapshot?, inBar: Bool = true) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      FileTitle(entry: entry, spacing: 0)
+      FileTitle(entry: entry, spacing: 0, inBar: inBar)
       if let snapshot {
         HStack {
           BaseViewMenu(views: snapshot.views, current: snapshot.view, select: selectView)

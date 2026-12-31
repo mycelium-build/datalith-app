@@ -49,7 +49,8 @@ struct FileTitle: View {
   @Environment(\.dynamicTypeSize) private var size
   let entry: Entry
   var spacing: CGFloat = Tokens.fib13
-  var toolbarOnly = false
+  var inBar = true
+  var inContent = true
 
   @Environment(\.readingMarks) private var marks
 
@@ -62,12 +63,14 @@ struct FileTitle: View {
 
   var body: some View {
     if fitsToolbar {
-      Color.clear.frame(height: 0)
-        .toolbar {
-          ToolbarItem(placement: .topBarLeading) { menu.fixedSize() }
-            .sharedBackgroundVisibility(.hidden)
-        }
-    } else if !toolbarOnly {
+      if inBar {
+        Color.clear.frame(height: 0)
+          .toolbar {
+            ToolbarItem(placement: .topBarLeading) { menu.fixedSize() }
+              .sharedBackgroundVisibility(.hidden)
+          }
+      }
+    } else if inContent {
       menu.padding(.bottom, spacing)
     }
   }
